@@ -34,5 +34,18 @@
   "auth.activateWithCode": "Koresha ikode y'ubwemerere (Access Code)",
   "auth.approvalNotice": "Konti z'abayobozi (Intara, Akarere, Umurenge, Security) bisaba kwemezwa n'urwego rubakuriye. Nyuma yo kwemezwa, ubona ikode y'ubwemerere.",
   "auth.farmerOtpNotice": "Abahinzi binjira bakoresheje nimero ya terefone na OTP.",
-  "auth.customerNotice": "Abaguzi biyandikisha mu buryo buzdirect bakoresheje email/password."
+  "auth.customerNotice": "Abaguzi biyandikisha mu buryo buzdirect bakoresheje email/password.",
+  "nav.language": "Hitamo ururimi",
+  "nav.toggleNavigation": "Fungura cyangwa ufunge menu",
+  "about.badge": "Ibyerekeye Ikoranabuhanga ry'Ubuhinzi",
+  "about.heading": "Guhuza imirima, inzego z'ubuyobozi n'amasoko mu Rwanda.",
+  "about.description": "AHub ihuza abahinzi, abaguzi, abashinzwe ubuvuzi bw'amatungo n'abayobozi b'ubuhinzi mu Rwanda. Uru rubuga rutuma kwemeza konti bikorwa mu mucyo, gukurikirana ibikorwa byo mu murima no kugera ku isoko byoroha.",
+  "about.backHome": "Subira ku ntangiriro",
+  "landing.badge": "Ubuhinzi bw'u Rwanda buhujwe",
+  "landing.titleStart": "Iyo dukoranye,",
+  "landing.titleEnd": "turatera imbere.",
+  "landing.description": "AHub ihuza abahinzi, abaguzi n'inzego za Leta zishinzwe ubuhinzi mu Rwanda, binyuze muri konti zizewe zijyanye n'uturere, kwemeza mu mucyo no guhuza ibikorwa byihuse.",
+  "landing.trustApprovals": "Kwemeza konti mu nzego za NSG na RAB",
+  "landing.trustVeterinary": "Serivisi z'ubuvuzi bw'amatungo ku rwego rw'akarere n'umurenge",
+  "landing.trustMarketplace": "Isoko rihuza umuhinzi n'umuguzi"
 }
