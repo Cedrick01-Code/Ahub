@@ -6,12 +6,14 @@ interface NavbarProps {
   onNavigate: (path: string) => void
   variant?: "default" | "overlay"
   showNotifications?: boolean
+  hidePublicLinks?: boolean
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
   onNavigate,
   variant = "default",
   showNotifications = false,
+  hidePublicLinks = false,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false)
   const [lang, setLang] = useState<SupportedLanguage>(getLanguage())
@@ -40,22 +42,26 @@ export const Navbar: React.FC<NavbarProps> = ({
         className={menuOpen ? "nav open" : "nav"}
         aria-label="Primary navigation"
       >
-        <button
-          onClick={() => {
-            onNavigate("/about")
-            setMenuOpen(false)
-          }}
-        >
-          About
-        </button>
-        <button
-          onClick={() => {
-            onNavigate("/sign-in")
-            setMenuOpen(false)
-          }}
-        >
-          Sign in
-        </button>
+        {!hidePublicLinks && (
+          <>
+            <button
+              onClick={() => {
+                onNavigate("/about")
+                setMenuOpen(false)
+              }}
+            >
+              About
+            </button>
+            <button
+              onClick={() => {
+                onNavigate("/sign-in")
+                setMenuOpen(false)
+              }}
+            >
+              Sign in
+            </button>
+          </>
+        )}
       </nav>
 
       <div className="header-actions">

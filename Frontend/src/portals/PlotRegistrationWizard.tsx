@@ -57,9 +57,24 @@ const COLORS = {
 }
 
 const STEPS = [
-  { key: "details", label: "Plot Details", icon: Building2, description: "Basic information and identification" },
-  { key: "location", label: "Location & Soil", icon: MapPin, description: "GPS coordinates and soil characteristics" },
-  { key: "setup", label: "Crop/Livestock Setup", icon: Sprout, description: "Planting, irrigation, and harvest planning" },
+  {
+    key: "details",
+    label: "Plot Details",
+    icon: Building2,
+    description: "Basic information and identification",
+  },
+  {
+    key: "location",
+    label: "Location & Soil",
+    icon: MapPin,
+    description: "GPS coordinates and soil characteristics",
+  },
+  {
+    key: "setup",
+    label: "Crop/Livestock Setup",
+    icon: Sprout,
+    description: "Planting, irrigation, and harvest planning",
+  },
 ]
 
 const OWNERSHIP_OPTIONS = [
@@ -88,10 +103,30 @@ const IRRIGATION_OPTIONS = [
 ]
 
 const STATUS_OPTIONS = [
-  { value: "planning", label: "Planning", color: COLORS.badgePlanning, textColor: COLORS.badgePlanningText },
-  { value: "active", label: "Active", color: COLORS.badgeActive, textColor: COLORS.badgeActiveText },
-  { value: "fallow", label: "Fallow", color: COLORS.badgeFallow, textColor: COLORS.badgeFallowText },
-  { value: "harvesting", label: "Harvesting", color: COLORS.badgeHarvesting, textColor: COLORS.badgeHarvestingText },
+  {
+    value: "planning",
+    label: "Planning",
+    color: COLORS.badgePlanning,
+    textColor: COLORS.badgePlanningText,
+  },
+  {
+    value: "active",
+    label: "Active",
+    color: COLORS.badgeActive,
+    textColor: COLORS.badgeActiveText,
+  },
+  {
+    value: "fallow",
+    label: "Fallow",
+    color: COLORS.badgeFallow,
+    textColor: COLORS.badgeFallowText,
+  },
+  {
+    value: "harvesting",
+    label: "Harvesting",
+    color: COLORS.badgeHarvesting,
+    textColor: COLORS.badgeHarvestingText,
+  },
 ]
 
 const CATEGORY_OPTIONS = [
@@ -132,7 +167,12 @@ interface PlotRegistrationWizardProps {
   isEditing?: boolean
 }
 
-export function PlotRegistrationWizard({ onSubmit, onCancel, initialData, isEditing = false }: PlotRegistrationWizardProps) {
+export function PlotRegistrationWizard({
+  onSubmit,
+  onCancel,
+  initialData,
+  isEditing = false,
+}: PlotRegistrationWizardProps) {
   const [currentStep, setCurrentStep] = useState(0)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -173,7 +213,7 @@ export function PlotRegistrationWizard({ onSubmit, onCancel, initialData, isEdit
   })
 
   if (initialData?.plotId) {
-    setFormData(prev => ({ ...prev, plotId: initialData.plotId! }))
+    setFormData((prev) => ({ ...prev, plotId: initialData.plotId! }))
   }
 
   const validateStep = (step: number) => {
@@ -187,15 +227,21 @@ export function PlotRegistrationWizard({ onSubmit, onCancel, initialData, isEdit
       if (!formData.unit) newErrors.unit = "Unit is required"
     } else if (step === 1) {
       if (!formData.soilType) newErrors.soilType = "Soil type is required"
-      if (!formData.irrigation) newErrors.irrigation = "Irrigation method is required"
+      if (!formData.irrigation)
+        newErrors.irrigation = "Irrigation method is required"
     } else if (step === 2) {
       if (formData.category === "plants") {
-        if (!formData.cropName.trim()) newErrors.cropName = "Crop name is required"
-        if (!formData.plantingDate) newErrors.plantingDate = "Planting date is required"
-        if (!formData.expectedHarvest) newErrors.expectedHarvest = "Expected harvest date is required"
+        if (!formData.cropName.trim())
+          newErrors.cropName = "Crop name is required"
+        if (!formData.plantingDate)
+          newErrors.plantingDate = "Planting date is required"
+        if (!formData.expectedHarvest)
+          newErrors.expectedHarvest = "Expected harvest date is required"
       } else {
-        if (!formData.animalType) newErrors.animalType = "Animal type is required"
-        if (!formData.population) newErrors.population = "Population is required"
+        if (!formData.animalType)
+          newErrors.animalType = "Animal type is required"
+        if (!formData.population)
+          newErrors.population = "Population is required"
       }
     }
 
@@ -240,7 +286,8 @@ export function PlotRegistrationWizard({ onSubmit, onCancel, initialData, isEdit
         setTimeout(() => setDraftSaved(false), 3000)
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Registration failed"
+      const message =
+        error instanceof Error ? error.message : "Registration failed"
       setErrors({ form: message })
     } finally {
       setIsSubmitting(false)
@@ -253,29 +300,55 @@ export function PlotRegistrationWizard({ onSubmit, onCancel, initialData, isEdit
   }
 
   const handleMapSelect = (lat: number, lng: number) => {
-    setFormData(prev => ({ ...prev, gpsLatitude: lat.toFixed(6), gpsLongitude: lng.toFixed(6) }))
+    setFormData((prev) => ({
+      ...prev,
+      gpsLatitude: lat.toFixed(6),
+      gpsLongitude: lng.toFixed(6),
+    }))
     setShowMapModal(false)
   }
 
   const updateField = (field: keyof PlotData, value: string) => {
-    setFormData(prev => ({ ...prev, [field]: value }))
+    setFormData((prev) => ({ ...prev, [field]: value }))
   }
 
   const renderStepContent = () => {
     switch (currentStep) {
       case 0:
-        return <StepPlotDetails formData={formData} updateField={updateField} errors={errors} />
+        return (
+          <StepPlotDetails
+            formData={formData}
+            updateField={updateField}
+            errors={errors}
+          />
+        )
       case 1:
-        return <StepLocationSoil formData={formData} updateField={updateField} errors={errors} onGpsPin={handleGpsPin} />
+        return (
+          <StepLocationSoil
+            formData={formData}
+            updateField={updateField}
+            errors={errors}
+            onGpsPin={handleGpsPin}
+          />
+        )
       case 2:
-        return <StepCropLivestock formData={formData} updateField={updateField} errors={errors} />
+        return (
+          <StepCropLivestock
+            formData={formData}
+            updateField={updateField}
+            errors={errors}
+          />
+        )
       default:
         return null
     }
   }
 
   return (
-    <div className="min-h-screen bg-[#F8FAF8] text-[#14532D]" style={{ fontFamily: "DM Sans, sans-serif" }}>
+    <div
+      className="min-h-screen bg-[#F8FAF8] text-[#14532D]"
+      style={{ fontFamily: "DM Sans, sans-serif" }}
+    >
       <div className="max-w-4xl mx-auto py-8 px-4">
         {/* Progress Steps */}
         <div className="mb-8">
@@ -289,8 +362,8 @@ export function PlotRegistrationWizard({ onSubmit, onCancel, initialData, isEdit
                       index < currentStep
                         ? COLORS.accent
                         : index === currentStep
-                        ? COLORS.accent
-                        : COLORS.bgInput,
+                          ? COLORS.accent
+                          : COLORS.bgInput,
                     border:
                       index === currentStep
                         ? `2px solid ${COLORS.accent}`
@@ -331,7 +404,10 @@ export function PlotRegistrationWizard({ onSubmit, onCancel, initialData, isEdit
         </div>
 
         {/* Step Content */}
-        <div className="bg-white rounded-2xl border p-6 md:p-8 shadow-sm" style={{ borderColor: COLORS.borderSubtle }}>
+        <div
+          className="bg-white rounded-2xl border p-6 md:p-8 shadow-sm"
+          style={{ borderColor: COLORS.borderSubtle }}
+        >
           {renderStepContent()}
         </div>
 
@@ -425,10 +501,21 @@ export function PlotRegistrationWizard({ onSubmit, onCancel, initialData, isEdit
   )
 }
 
-function StepPlotDetails({ formData, updateField, errors }: { formData: PlotData; updateField: (field: keyof PlotData, value: string) => void; errors: Record<string, string> }) {
+function StepPlotDetails({
+  formData,
+  updateField,
+  errors,
+}: {
+  formData: PlotData
+  updateField: (field: keyof PlotData, value: string) => void
+  errors: Record<string, string>
+}) {
   return (
     <div className="space-y-6">
-      <h3 className="text-lg font-semibold flex items-center gap-2" style={{ color: COLORS.accent }}>
+      <h3
+        className="text-lg font-semibold flex items-center gap-2"
+        style={{ color: COLORS.accent }}
+      >
         <Building2 className="w-5 h-5" /> Plot Details
       </h3>
 
@@ -443,21 +530,32 @@ function StepPlotDetails({ formData, updateField, errors }: { formData: PlotData
         />
 
         <div>
-          <label className="block text-sm font-medium mb-2" style={{ color: COLORS.textSecondary }}>
+          <label
+            className="block text-sm font-medium mb-2"
+            style={{ color: COLORS.textSecondary }}
+          >
             Plot ID
           </label>
           <input
             value={formData.plotId}
             readOnly
             className="w-full px-4 py-3 rounded-xl bg-[#F0FDF4] border text-[#14532D] cursor-not-allowed"
-            style={{ borderColor: COLORS.borderSubtle, backgroundColor: COLORS.bgInput }}
+            style={{
+              borderColor: COLORS.borderSubtle,
+              backgroundColor: COLORS.bgInput,
+            }}
           />
-          <p className="mt-1 text-xs" style={{ color: COLORS.textMuted }}>Auto-generated unique identifier</p>
+          <p className="mt-1 text-xs" style={{ color: COLORS.textMuted }}>
+            Auto-generated unique identifier
+          </p>
         </div>
       </div>
 
       <div>
-        <label className="block text-sm font-medium mb-2" style={{ color: COLORS.textSecondary }}>
+        <label
+          className="block text-sm font-medium mb-2"
+          style={{ color: COLORS.textSecondary }}
+        >
           Category *
         </label>
         <div className="grid grid-cols-2 gap-3">
@@ -486,12 +584,16 @@ function StepPlotDetails({ formData, updateField, errors }: { formData: PlotData
                 className="w-10 h-10 rounded-lg flex items-center justify-center"
                 style={{
                   backgroundColor:
-                    formData.category === opt.value
-                      ? opt.color
-                      : COLORS.bgCard,
+                    formData.category === opt.value ? opt.color : COLORS.bgCard,
                 }}
               >
-                <opt.icon className="w-5 h-5" style={{ color: formData.category === opt.value ? "#FFFFFF" : opt.color }} />
+                <opt.icon
+                  className="w-5 h-5"
+                  style={{
+                    color:
+                      formData.category === opt.value ? "#FFFFFF" : opt.color,
+                  }}
+                />
               </div>
               <span className="font-medium">{opt.label}</span>
             </button>
@@ -526,7 +628,7 @@ function StepPlotDetails({ formData, updateField, errors }: { formData: PlotData
           label="Unit *"
           value={formData.unit}
           onChange={updateField}
-          options={UNIT_OPTIONS.map(u => ({ value: u, label: u }))}
+          options={UNIT_OPTIONS.map((u) => ({ value: u, label: u }))}
           error={errors.unit}
         />
         <SelectField
@@ -534,12 +636,18 @@ function StepPlotDetails({ formData, updateField, errors }: { formData: PlotData
           label="Status"
           value={formData.status}
           onChange={updateField}
-          options={STATUS_OPTIONS.map(s => ({ value: s.value, label: s.label }))}
+          options={STATUS_OPTIONS.map((s) => ({
+            value: s.value,
+            label: s.label,
+          }))}
         />
       </div>
 
       <div>
-        <label className="block text-sm font-medium mb-2" style={{ color: COLORS.textSecondary }}>
+        <label
+          className="block text-sm font-medium mb-2"
+          style={{ color: COLORS.textSecondary }}
+        >
           Description
         </label>
         <textarea
@@ -548,23 +656,42 @@ function StepPlotDetails({ formData, updateField, errors }: { formData: PlotData
           rows={3}
           placeholder="Describe your plot..."
           className="w-full px-4 py-3 rounded-xl bg-[#F0FDF4] border text-[#14532D] placeholder-[#86BFA7] focus:outline-none focus:ring-2 resize-none transition-colors"
-          style={{ borderColor: COLORS.borderSubtle, backgroundColor: COLORS.bgInput }}
+          style={{
+            borderColor: COLORS.borderSubtle,
+            backgroundColor: COLORS.bgInput,
+          }}
         />
       </div>
     </div>
   )
 }
 
-function StepLocationSoil({ formData, updateField, errors, onGpsPin }: { formData: PlotData; updateField: (field: keyof PlotData, value: string) => void; errors: Record<string, string>; onGpsPin: () => void }) {
+function StepLocationSoil({
+  formData,
+  updateField,
+  errors,
+  onGpsPin,
+}: {
+  formData: PlotData
+  updateField: (field: keyof PlotData, value: string) => void
+  errors: Record<string, string>
+  onGpsPin: () => void
+}) {
   return (
     <div className="space-y-6">
-      <h3 className="text-lg font-semibold flex items-center gap-2" style={{ color: COLORS.accent }}>
+      <h3
+        className="text-lg font-semibold flex items-center gap-2"
+        style={{ color: COLORS.accent }}
+      >
         <MapPin className="w-5 h-5" /> Location & Soil
       </h3>
 
       <div className="grid md:grid-cols-2 gap-4">
         <div className="md:col-span-2">
-          <label className="block text-sm font-medium mb-2" style={{ color: COLORS.textSecondary }}>
+          <label
+            className="block text-sm font-medium mb-2"
+            style={{ color: COLORS.textSecondary }}
+          >
             GPS Location
           </label>
           <button
@@ -634,11 +761,22 @@ function StepLocationSoil({ formData, updateField, errors, onGpsPin }: { formDat
   )
 }
 
-function StepCropLivestock({ formData, updateField, errors }: { formData: PlotData; updateField: (field: keyof PlotData, value: string) => void; errors: Record<string, string> }) {
+function StepCropLivestock({
+  formData,
+  updateField,
+  errors,
+}: {
+  formData: PlotData
+  updateField: (field: keyof PlotData, value: string) => void
+  errors: Record<string, string>
+}) {
   if (formData.category === "plants") {
     return (
       <div className="space-y-6">
-        <h3 className="text-lg font-semibold flex items-center gap-2" style={{ color: COLORS.accent }}>
+        <h3
+          className="text-lg font-semibold flex items-center gap-2"
+          style={{ color: COLORS.accent }}
+        >
           <Sprout className="w-5 h-5" /> Crop Setup
         </h3>
 
@@ -694,7 +832,10 @@ function StepCropLivestock({ formData, updateField, errors }: { formData: PlotDa
             label="Yield Unit"
             value={formData.yieldUnit}
             onChange={updateField}
-            options={["kg", "tonnes", "bags", "crates", "pieces"].map(u => ({ value: u, label: u }))}
+            options={["kg", "tonnes", "bags", "crates", "pieces"].map((u) => ({
+              value: u,
+              label: u,
+            }))}
           />
         </div>
       </div>
@@ -702,7 +843,10 @@ function StepCropLivestock({ formData, updateField, errors }: { formData: PlotDa
   } else {
     return (
       <div className="space-y-6">
-        <h3 className="text-lg font-semibold flex items-center gap-2" style={{ color: COLORS.accent }}>
+        <h3
+          className="text-lg font-semibold flex items-center gap-2"
+          style={{ color: COLORS.accent }}
+        >
           <PawPrint className="w-5 h-5" /> Livestock Setup
         </h3>
 
@@ -713,8 +857,18 @@ function StepCropLivestock({ formData, updateField, errors }: { formData: PlotDa
             value={formData.animalType}
             onChange={updateField}
             options={[
-              "cattle", "goats", "sheep", "pigs", "poultry", "rabbits", "fish", "other"
-            ].map(v => ({ value: v, label: v.charAt(0).toUpperCase() + v.slice(1) }))}
+              "cattle",
+              "goats",
+              "sheep",
+              "pigs",
+              "poultry",
+              "rabbits",
+              "fish",
+              "other",
+            ].map((v) => ({
+              value: v,
+              label: v.charAt(0).toUpperCase() + v.slice(1),
+            }))}
             error={errors.animalType}
           />
           <InputField
@@ -739,85 +893,145 @@ function StepCropLivestock({ formData, updateField, errors }: { formData: PlotDa
   }
 }
 
-function MapModal({ initialLat, initialLng, onSelect, onClose }: { initialLat: number; initialLng: number; onSelect: (lat: number, lng: number) => void; onClose: () => void }) {
+function MapModal({
+  initialLat,
+  initialLng,
+  onSelect,
+  onClose,
+}: {
+  initialLat: number
+  initialLng: number
+  onSelect: (lat: number, lng: number) => void
+  onClose: () => void
+}) {
   const [mapInstance, setMapInstance] = useState<L.Map | null>(null)
   const [marker, setMarker] = useState<L.Marker | null>(null)
   const mapRef = useState<HTMLDivElement | null>(null)
   const [selectedLat, setSelectedLat] = useState(initialLat)
   const [selectedLng, setSelectedLng] = useState(initialLng)
 
-  const mapContainerRef = useCallback((el: HTMLDivElement | null) => {
-    if (el && !mapInstance) {
-      const map = L.map(el, {
-        center: [initialLat, initialLng],
-        zoom: 13,
-      })
+  const mapContainerRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (el && !mapInstance) {
+        const map = L.map(el, {
+          center: [initialLat, initialLng],
+          zoom: 13,
+        })
 
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '© OpenStreetMap contributors',
-      }).addTo(map)
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          maxZoom: 19,
+          attribution: "© OpenStreetMap contributors",
+        }).addTo(map)
 
-      const customIcon = L.divIcon({
-        className: 'custom-div-icon',
-        html: `<div style="background-color:#10b981;width:24px;height:24px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.3)"></div>`,
-        iconSize: [24, 24],
-        iconAnchor: [12, 12],
-      })
+        const customIcon = L.divIcon({
+          className: "custom-div-icon",
+          html: `<div style="background-color:#10b981;width:24px;height:24px;border-radius:50%;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.3)"></div>`,
+          iconSize: [24, 24],
+          iconAnchor: [12, 12],
+        })
 
-      const m = L.marker([initialLat, initialLng], { icon: customIcon, draggable: true }).addTo(map)
+        const m = L.marker([initialLat, initialLng], {
+          icon: customIcon,
+          draggable: true,
+        }).addTo(map)
 
-      m.on('dragend', (e) => {
-        const pos = e.target.getLatLng()
-        setSelectedLat(pos.lat)
-        setSelectedLng(pos.lng)
-      })
+        m.on("dragend", (e) => {
+          const pos = e.target.getLatLng()
+          setSelectedLat(pos.lat)
+          setSelectedLng(pos.lng)
+        })
 
-      map.on('click', (e) => {
-        m.setLatLng(e.latlng)
-        setSelectedLat(e.latlng.lat)
-        setSelectedLng(e.latlng.lng)
-      })
+        map.on("click", (e) => {
+          m.setLatLng(e.latlng)
+          setSelectedLat(e.latlng.lat)
+          setSelectedLng(e.latlng.lng)
+        })
 
-      setMapInstance(map)
-      setMarker(m)
+        setMapInstance(map)
+        setMarker(m)
 
-      setTimeout(() => map.invalidateSize(), 100)
+        setTimeout(() => map.invalidateSize(), 100)
 
-      return () => {
-        map.remove()
+        return () => {
+          map.remove()
+        }
       }
-    }
-  }, [mapInstance, initialLat, initialLng])
+    },
+    [mapInstance, initialLat, initialLng],
+  )
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" onClick={onClose}>
-      <div className="bg-white rounded-2xl border max-w-2xl w-full max-h-[80vh] overflow-hidden" onClick={(e) => e.stopPropagation()} style={{ borderColor: COLORS.borderSubtle }}>
-        <div className="sticky top-0 bg-white border-b p-4 flex items-center justify-between z-10" style={{ borderColor: COLORS.borderSubtle }}>
-          <h3 className="text-lg font-semibold flex items-center gap-2" style={{ color: COLORS.textPrimary }}>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-2xl border max-w-2xl w-full max-h-[80vh] overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+        style={{ borderColor: COLORS.borderSubtle }}
+      >
+        <div
+          className="sticky top-0 bg-white border-b p-4 flex items-center justify-between z-10"
+          style={{ borderColor: COLORS.borderSubtle }}
+        >
+          <h3
+            className="text-lg font-semibold flex items-center gap-2"
+            style={{ color: COLORS.textPrimary }}
+          >
             <Map className="w-5 h-5" /> Pin Plot Location
           </h3>
-          <button onClick={onClose} className="p-2 rounded-lg hover:bg-[#F0FDF4] transition-colors" style={{ color: COLORS.textMuted }}>
+          <button
+            onClick={onClose}
+            className="p-2 rounded-lg hover:bg-[#F0FDF4] transition-colors"
+            style={{ color: COLORS.textMuted }}
+          >
             <X className="w-5 h-5" />
           </button>
         </div>
         <div className="p-4">
-          <div ref={mapContainerRef} style={{ width: '100%', height: '400px', borderRadius: '12px' }} />
+          <div
+            ref={mapContainerRef}
+            style={{ width: "100%", height: "400px", borderRadius: "12px" }}
+          />
           <div className="mt-4 grid grid-cols-2 gap-4">
-            <div className="bg-[#F0FDF4] rounded-xl p-3" style={{ borderColor: COLORS.borderSubtle }}>
-              <p className="text-xs" style={{ color: COLORS.textMuted }}>Latitude</p>
+            <div
+              className="bg-[#F0FDF4] rounded-xl p-3"
+              style={{ borderColor: COLORS.borderSubtle }}
+            >
+              <p className="text-xs" style={{ color: COLORS.textMuted }}>
+                Latitude
+              </p>
               <p className="font-mono font-medium">{selectedLat.toFixed(6)}</p>
             </div>
-            <div className="bg-[#F0FDF4] rounded-xl p-3" style={{ borderColor: COLORS.borderSubtle }}>
-              <p className="text-xs" style={{ color: COLORS.textMuted }}>Longitude</p>
+            <div
+              className="bg-[#F0FDF4] rounded-xl p-3"
+              style={{ borderColor: COLORS.borderSubtle }}
+            >
+              <p className="text-xs" style={{ color: COLORS.textMuted }}>
+                Longitude
+              </p>
               <p className="font-mono font-medium">{selectedLng.toFixed(6)}</p>
             </div>
           </div>
           <div className="mt-4 flex justify-end gap-3">
-            <button onClick={onClose} className="px-4 py-2 rounded-xl font-medium border transition-colors" style={{ borderColor: COLORS.borderSubtle, color: COLORS.textSecondary }}>
+            <button
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl font-medium border transition-colors"
+              style={{
+                borderColor: COLORS.borderSubtle,
+                color: COLORS.textSecondary,
+              }}
+            >
               Cancel
             </button>
-            <button onClick={() => { onSelect(selectedLat, selectedLng); onClose(); }} className="px-4 py-2 rounded-xl font-semibold transition-colors flex items-center gap-2" style={{ backgroundColor: COLORS.accent, color: "#FFFFFF" }}>
+            <button
+              onClick={() => {
+                onSelect(selectedLat, selectedLng)
+                onClose()
+              }}
+              className="px-4 py-2 rounded-xl font-semibold transition-colors flex items-center gap-2"
+              style={{ backgroundColor: COLORS.accent, color: "#FFFFFF" }}
+            >
               <Check className="w-4 h-4" /> Confirm Location
             </button>
           </div>
@@ -828,10 +1042,22 @@ function MapModal({ initialLat, initialLng, onSelect, onClose }: { initialLat: n
 }
 
 // Reusable Field Components
-function InputField({ name, label, value, onChange, placeholder, type = "text", error, ...props }: any) {
+function InputField({
+  name,
+  label,
+  value,
+  onChange,
+  placeholder,
+  type = "text",
+  error,
+  ...props
+}: any) {
   return (
     <div>
-      <label className="block text-sm font-medium mb-2" style={{ color: COLORS.textSecondary }}>
+      <label
+        className="block text-sm font-medium mb-2"
+        style={{ color: COLORS.textSecondary }}
+      >
         {label}
       </label>
       <input
@@ -846,18 +1072,38 @@ function InputField({ name, label, value, onChange, placeholder, type = "text", 
           backgroundColor: COLORS.bgInput,
         }}
         onFocus={(e) => (e.target.style.borderColor = COLORS.accent)}
-        onBlur={(e) => (e.target.style.borderColor = error ? COLORS.error : COLORS.borderSubtle)}
+        onBlur={(e) =>
+          (e.target.style.borderColor = error
+            ? COLORS.error
+            : COLORS.borderSubtle)
+        }
         {...props}
       />
-      {error && <p className="mt-1 text-sm" style={{ color: COLORS.error }}>{error}</p>}
+      {error && (
+        <p className="mt-1 text-sm" style={{ color: COLORS.error }}>
+          {error}
+        </p>
+      )}
     </div>
   )
 }
 
-function SelectField({ name, label, value, onChange, options, placeholder, disabled, error }: any) {
+function SelectField({
+  name,
+  label,
+  value,
+  onChange,
+  options,
+  placeholder,
+  disabled,
+  error,
+}: any) {
   return (
     <div>
-      <label className="block text-sm font-medium mb-2" style={{ color: COLORS.textSecondary }}>
+      <label
+        className="block text-sm font-medium mb-2"
+        style={{ color: COLORS.textSecondary }}
+      >
         {label}
       </label>
       <select
@@ -872,20 +1118,37 @@ function SelectField({ name, label, value, onChange, options, placeholder, disab
           opacity: disabled ? 0.6 : 1,
           cursor: disabled ? "not-allowed" : "pointer",
         }}
-        onFocus={(e) => !disabled && (e.target.style.borderColor = COLORS.accent)}
-        onBlur={(e) => !disabled && (e.target.style.borderColor = error ? COLORS.error : COLORS.borderSubtle)}
+        onFocus={(e) =>
+          !disabled && (e.target.style.borderColor = COLORS.accent)
+        }
+        onBlur={(e) =>
+          !disabled &&
+          (e.target.style.borderColor = error
+            ? COLORS.error
+            : COLORS.borderSubtle)
+        }
       >
-        <option value="" disabled>{placeholder || "Select..."}</option>
+        <option value="" disabled>
+          {placeholder || "Select..."}
+        </option>
         {Array.isArray(options) &&
           options.map((opt) =>
             typeof opt === "string" ? (
-              <option key={opt} value={opt}>{opt.charAt(0).toUpperCase() + opt.slice(1).replace("_", " ")}</option>
+              <option key={opt} value={opt}>
+                {opt.charAt(0).toUpperCase() + opt.slice(1).replace("_", " ")}
+              </option>
             ) : (
-              <option key={opt.value} value={opt.value}>{opt.label}</option>
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
             ),
           )}
       </select>
-      {error && <p className="mt-1 text-sm" style={{ color: COLORS.error }}>{error}</p>}
+      {error && (
+        <p className="mt-1 text-sm" style={{ color: COLORS.error }}>
+          {error}
+        </p>
+      )}
     </div>
   )
 }
@@ -899,25 +1162,44 @@ interface PlotCardProps {
 }
 
 export function PlotCard({ plot, onEdit, onView, onDelete }: PlotCardProps) {
-  const categoryConfig = CATEGORY_OPTIONS.find(c => c.value === plot.category) || CATEGORY_OPTIONS[0]
-  const statusConfig = STATUS_OPTIONS.find(s => s.value === plot.status) || STATUS_OPTIONS[0]
+  const categoryConfig =
+    CATEGORY_OPTIONS.find((c) => c.value === plot.category) ||
+    CATEGORY_OPTIONS[0]
+  const statusConfig =
+    STATUS_OPTIONS.find((s) => s.value === plot.status) || STATUS_OPTIONS[0]
   const CategoryIcon = categoryConfig.icon
 
   return (
-    <div className="group bg-white rounded-2xl p-5 border transition-all hover:shadow-xl cursor-pointer" style={{ borderColor: COLORS.borderSubtle }}>
+    <div
+      className="group bg-white rounded-2xl p-5 border transition-all hover:shadow-xl cursor-pointer"
+      style={{ borderColor: COLORS.borderSubtle }}
+    >
       <div className="flex items-start justify-between mb-4">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ backgroundColor: `${categoryConfig.color}20` }}>
-            <CategoryIcon className="w-5 h-5" style={{ color: categoryConfig.color }} />
+          <div
+            className="w-10 h-10 rounded-xl flex items-center justify-center"
+            style={{ backgroundColor: `${categoryConfig.color}20` }}
+          >
+            <CategoryIcon
+              className="w-5 h-5"
+              style={{ color: categoryConfig.color }}
+            />
           </div>
           <div>
-            <h3 className="font-semibold text-lg" style={{ color: COLORS.textPrimary }}>
+            <h3
+              className="font-semibold text-lg"
+              style={{ color: COLORS.textPrimary }}
+            >
               {plot.name}
             </h3>
             <p className="text-xs" style={{ color: COLORS.textMuted }}>
-              {categoryConfig.label} • {plot.area} {plot.unit} • {plot.ownership}
+              {categoryConfig.label} • {plot.area} {plot.unit} •{" "}
+              {plot.ownership}
             </p>
-            <p className="text-xs font-mono" style={{ color: COLORS.textMuted }}>
+            <p
+              className="text-xs font-mono"
+              style={{ color: COLORS.textMuted }}
+            >
               ID: {plot.plotId}
             </p>
           </div>
@@ -936,55 +1218,165 @@ export function PlotCard({ plot, onEdit, onView, onDelete }: PlotCardProps) {
       <div className="grid grid-cols-2 gap-3 mb-4">
         {plot.category === "plants" ? (
           <>
-            <div className="bg-[#F0FDF4] rounded-xl p-3" style={{ borderColor: COLORS.borderSubtle }}>
-              <p className="text-xs font-medium" style={{ color: COLORS.textMuted }}>Crop</p>
-              <p className="font-medium" style={{ color: COLORS.textPrimary }}>{plot.cropName || "N/A"}</p>
+            <div
+              className="bg-[#F0FDF4] rounded-xl p-3"
+              style={{ borderColor: COLORS.borderSubtle }}
+            >
+              <p
+                className="text-xs font-medium"
+                style={{ color: COLORS.textMuted }}
+              >
+                Crop
+              </p>
+              <p className="font-medium" style={{ color: COLORS.textPrimary }}>
+                {plot.cropName || "N/A"}
+              </p>
             </div>
-            <div className="bg-[#F0FDF4] rounded-xl p-3" style={{ borderColor: COLORS.borderSubtle }}>
-              <p className="text-xs font-medium" style={{ color: COLORS.textMuted }}>Variety</p>
-              <p className="font-medium" style={{ color: COLORS.textPrimary }}>{plot.cropVariety || "N/A"}</p>
+            <div
+              className="bg-[#F0FDF4] rounded-xl p-3"
+              style={{ borderColor: COLORS.borderSubtle }}
+            >
+              <p
+                className="text-xs font-medium"
+                style={{ color: COLORS.textMuted }}
+              >
+                Variety
+              </p>
+              <p className="font-medium" style={{ color: COLORS.textPrimary }}>
+                {plot.cropVariety || "N/A"}
+              </p>
             </div>
-            <div className="bg-[#F0FDF4] rounded-xl p-3" style={{ borderColor: COLORS.borderSubtle }}>
-              <p className="text-xs font-medium" style={{ color: COLORS.textMuted }}>Soil</p>
-              <p className="font-medium capitalize" style={{ color: COLORS.textPrimary }}>{plot.soilType}</p>
+            <div
+              className="bg-[#F0FDF4] rounded-xl p-3"
+              style={{ borderColor: COLORS.borderSubtle }}
+            >
+              <p
+                className="text-xs font-medium"
+                style={{ color: COLORS.textMuted }}
+              >
+                Soil
+              </p>
+              <p
+                className="font-medium capitalize"
+                style={{ color: COLORS.textPrimary }}
+              >
+                {plot.soilType}
+              </p>
             </div>
-            <div className="bg-[#F0FDF4] rounded-xl p-3" style={{ borderColor: COLORS.borderSubtle }}>
-              <p className="text-xs font-medium" style={{ color: COLORS.textMuted }}>Irrigation</p>
-              <p className="font-medium capitalize" style={{ color: COLORS.textPrimary }}>{plot.irrigation.replace("_", " ")}</p>
+            <div
+              className="bg-[#F0FDF4] rounded-xl p-3"
+              style={{ borderColor: COLORS.borderSubtle }}
+            >
+              <p
+                className="text-xs font-medium"
+                style={{ color: COLORS.textMuted }}
+              >
+                Irrigation
+              </p>
+              <p
+                className="font-medium capitalize"
+                style={{ color: COLORS.textPrimary }}
+              >
+                {plot.irrigation.replace("_", " ")}
+              </p>
             </div>
-            <div className="bg-[#F0FDF4] rounded-xl p-3" style={{ borderColor: COLORS.borderSubtle }}>
-              <p className="text-xs font-medium" style={{ color: COLORS.textMuted }}>Planting</p>
-              <p className="font-medium" style={{ color: COLORS.textPrimary }}>{plot.plantingDate ? new Date(plot.plantingDate).toLocaleDateString() : "N/A"}</p>
+            <div
+              className="bg-[#F0FDF4] rounded-xl p-3"
+              style={{ borderColor: COLORS.borderSubtle }}
+            >
+              <p
+                className="text-xs font-medium"
+                style={{ color: COLORS.textMuted }}
+              >
+                Planting
+              </p>
+              <p className="font-medium" style={{ color: COLORS.textPrimary }}>
+                {plot.plantingDate
+                  ? new Date(plot.plantingDate).toLocaleDateString()
+                  : "N/A"}
+              </p>
             </div>
-            <div className="bg-[#F0FDF4] rounded-xl p-3" style={{ borderColor: COLORS.borderSubtle }}>
-              <p className="text-xs font-medium" style={{ color: COLORS.textMuted }}>Harvest</p>
-              <p className="font-medium" style={{ color: COLORS.textPrimary }}>{plot.expectedHarvest ? new Date(plot.expectedHarvest).toLocaleDateString() : "N/A"}</p>
+            <div
+              className="bg-[#F0FDF4] rounded-xl p-3"
+              style={{ borderColor: COLORS.borderSubtle }}
+            >
+              <p
+                className="text-xs font-medium"
+                style={{ color: COLORS.textMuted }}
+              >
+                Harvest
+              </p>
+              <p className="font-medium" style={{ color: COLORS.textPrimary }}>
+                {plot.expectedHarvest
+                  ? new Date(plot.expectedHarvest).toLocaleDateString()
+                  : "N/A"}
+              </p>
             </div>
           </>
         ) : (
           <>
-            <div className="bg-[#F0FDF4] rounded-xl p-3" style={{ borderColor: COLORS.borderSubtle }}>
-              <p className="text-xs font-medium" style={{ color: COLORS.textMuted }}>Species</p>
-              <p className="font-medium capitalize" style={{ color: COLORS.textPrimary }}>{plot.animalType}</p>
+            <div
+              className="bg-[#F0FDF4] rounded-xl p-3"
+              style={{ borderColor: COLORS.borderSubtle }}
+            >
+              <p
+                className="text-xs font-medium"
+                style={{ color: COLORS.textMuted }}
+              >
+                Species
+              </p>
+              <p
+                className="font-medium capitalize"
+                style={{ color: COLORS.textPrimary }}
+              >
+                {plot.animalType}
+              </p>
             </div>
-            <div className="bg-[#F0FDF4] rounded-xl p-3" style={{ borderColor: COLORS.borderSubtle }}>
-              <p className="text-xs font-medium" style={{ color: COLORS.textMuted }}>Breed</p>
-              <p className="font-medium" style={{ color: COLORS.textPrimary }}>{plot.breed || "N/A"}</p>
+            <div
+              className="bg-[#F0FDF4] rounded-xl p-3"
+              style={{ borderColor: COLORS.borderSubtle }}
+            >
+              <p
+                className="text-xs font-medium"
+                style={{ color: COLORS.textMuted }}
+              >
+                Breed
+              </p>
+              <p className="font-medium" style={{ color: COLORS.textPrimary }}>
+                {plot.breed || "N/A"}
+              </p>
             </div>
-            <div className="bg-[#F0FDF4] rounded-xl p-3" style={{ borderColor: COLORS.borderSubtle }}>
-              <p className="text-xs font-medium" style={{ color: COLORS.textMuted }}>Population</p>
-              <p className="font-medium" style={{ color: COLORS.textPrimary }}>{plot.population}</p>
+            <div
+              className="bg-[#F0FDF4] rounded-xl p-3"
+              style={{ borderColor: COLORS.borderSubtle }}
+            >
+              <p
+                className="text-xs font-medium"
+                style={{ color: COLORS.textMuted }}
+              >
+                Population
+              </p>
+              <p className="font-medium" style={{ color: COLORS.textPrimary }}>
+                {plot.population}
+              </p>
             </div>
           </>
         )}
       </div>
 
-      <div className="flex items-center justify-between pt-3 border-t" style={{ borderColor: COLORS.borderSubtle }}>
+      <div
+        className="flex items-center justify-between pt-3 border-t"
+        style={{ borderColor: COLORS.borderSubtle }}
+      >
         <div className="flex items-center gap-2">
           {plot.gpsLatitude && plot.gpsLongitude ? (
-            <span className="flex items-center gap-1 text-xs" style={{ color: COLORS.textMuted }}>
+            <span
+              className="flex items-center gap-1 text-xs"
+              style={{ color: COLORS.textMuted }}
+            >
               <MapPin className="w-3 h-3" />
-              {parseFloat(plot.gpsLatitude).toFixed(4)}, {parseFloat(plot.gpsLongitude).toFixed(4)}
+              {parseFloat(plot.gpsLatitude).toFixed(4)},{" "}
+              {parseFloat(plot.gpsLongitude).toFixed(4)}
             </span>
           ) : null}
         </div>
@@ -1004,13 +1396,28 @@ export function PlotCard({ plot, onEdit, onView, onDelete }: PlotCardProps) {
             <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
             <span>Gemini Guide</span>
           </button>
-          <button onClick={() => onView(plot)} className="p-2 rounded-lg hover:bg-[#F0FDF4] transition-colors" style={{ color: COLORS.textMuted }} title="View Details">
+          <button
+            onClick={() => onView(plot)}
+            className="p-2 rounded-lg hover:bg-[#F0FDF4] transition-colors"
+            style={{ color: COLORS.textMuted }}
+            title="View Details"
+          >
             <Eye className="w-4 h-4" />
           </button>
-          <button onClick={() => onEdit(plot)} className="p-2 rounded-lg hover:bg-[#F0FDF4] transition-colors" style={{ color: COLORS.textMuted }} title="Edit">
+          <button
+            onClick={() => onEdit(plot)}
+            className="p-2 rounded-lg hover:bg-[#F0FDF4] transition-colors"
+            style={{ color: COLORS.textMuted }}
+            title="Edit"
+          >
             <Edit className="w-4 h-4" />
           </button>
-          <button onClick={() => onDelete(plot.plotId)} className="p-2 rounded-lg hover:bg-[#FEF2F2] transition-colors" style={{ color: COLORS.error }} title="Delete">
+          <button
+            onClick={() => onDelete(plot.plotId)}
+            className="p-2 rounded-lg hover:bg-[#FEF2F2] transition-colors"
+            style={{ color: COLORS.error }}
+            title="Delete"
+          >
             <Trash2 className="w-4 h-4" />
           </button>
         </div>
@@ -1027,14 +1434,21 @@ interface EmptyStateProps {
 export function PlotEmptyState({ onRegister }: EmptyStateProps) {
   return (
     <div className="py-16 text-center">
-      <div className="mx-auto mb-6 w-32 h-32 rounded-full flex items-center justify-center" style={{ backgroundColor: `${COLORS.accent}15` }}>
+      <div
+        className="mx-auto mb-6 w-32 h-32 rounded-full flex items-center justify-center"
+        style={{ backgroundColor: `${COLORS.accent}15` }}
+      >
         <Sprout className="w-16 h-16" style={{ color: COLORS.accent }} />
       </div>
-      <h3 className="text-xl font-bold mb-2" style={{ color: COLORS.textPrimary }}>
+      <h3
+        className="text-xl font-bold mb-2"
+        style={{ color: COLORS.textPrimary }}
+      >
         You haven't registered any plots yet
       </h3>
       <p className="mb-6 max-w-md mx-auto" style={{ color: COLORS.textMuted }}>
-        Register your first plot to start tracking yields, costs, and soil health.
+        Register your first plot to start tracking yields, costs, and soil
+        health.
       </p>
       <button
         onClick={onRegister}
@@ -1062,7 +1476,14 @@ interface PlotListViewProps {
   loading?: boolean
 }
 
-export function PlotListView({ plots, onRegister, onEdit, onView, onDelete, loading }: PlotListViewProps) {
+export function PlotListView({
+  plots,
+  onRegister,
+  onEdit,
+  onView,
+  onDelete,
+  loading,
+}: PlotListViewProps) {
   if (loading) {
     return (
       <div className="py-12 text-center" style={{ color: COLORS.textMuted }}>

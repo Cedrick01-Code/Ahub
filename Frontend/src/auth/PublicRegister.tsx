@@ -320,7 +320,11 @@ export const PublicRegister: React.FC<PublicRegisterProps> = ({
             </p>
           )}
         </section>
-        <ChatbotWidget position="bottom-right" title="AHub Assistant" subtitle="Ask me about registration or AHub" />
+        <ChatbotWidget
+          position="bottom-right"
+          title="AHub Assistant"
+          subtitle="Ask me about registration or AHub"
+        />
       </div>
     </main>
   )

@@ -1,4 +1,12 @@
-import React, { useState, useEffect } from "react"
+import React, { useState, useEffect, Suspense, lazy } from "react"
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  Navigate,
+  useLocation,
+  useNavigate,
+} from "react-router-dom"
 import { PortalWorkspace } from "./PortalWorkspace"
 import { PORTAL_CONFIGS, PortalType } from "./shared"
 import { PortalLogin } from "./auth/PortalLogin"
@@ -9,17 +17,141 @@ import { PortalQuickSignIn } from "./auth/PortalQuickSignIn"
 import { Navbar } from "./components/Navbar"
 import { BackgroundSlideshow } from "./components/BackgroundSlideshow"
 import { ChatbotWidget } from "./components/ChatbotWidget"
+import { AIChat } from "./components/AIChat"
 import { FarmerProductionDashboard } from "./portals/FarmerProductionDashboard"
 import { SectorVeterinaryDashboard } from "./portals/SectorVeterinaryDashboard"
 import { GuideMe } from "./portals/GuideMe"
-import {
-  ArrowRight,
-  ShieldCheck,
-  Sprout,
-  Users,
-  MapPin,
-  Building2,
-} from "lucide-react"
+import { StaffLayout } from "./components/StaffLayout"
+import { CustomerLayout } from "./components/CustomerLayout"
+
+import { ArrowRight, ShieldCheck, Sprout, Users, MapPin } from "lucide-react"
+
+// Lazy-loaded pages
+const SectorOverviewPage = lazy(() =>
+  import("./pages/staff/SectorOverviewPage").then((m) => ({
+    default: m.SectorOverviewPage,
+  })),
+)
+const FarmersJurisdictionPage = lazy(() =>
+  import("./pages/staff/FarmersJurisdictionPage").then((m) => ({
+    default: m.FarmersJurisdictionPage,
+  })),
+)
+const DailyTasksPage = lazy(() =>
+  import("./pages/staff/DailyTasksPage").then((m) => ({
+    default: m.DailyTasksPage,
+  })),
+)
+const VetRequestsPage = lazy(() =>
+  import("./pages/staff/VetRequestsPage").then((m) => ({
+    default: m.VetRequestsPage,
+  })),
+)
+const ReportedProblemsPage = lazy(() =>
+  import("./pages/staff/ReportedProblemsPage").then((m) => ({
+    default: m.ReportedProblemsPage,
+  })),
+)
+const RegionalWeatherPage = lazy(() =>
+  import("./pages/staff/RegionalWeatherPage").then((m) => ({
+    default: m.RegionalWeatherPage,
+  })),
+)
+const SectorRankingsPage = lazy(() =>
+  import("./pages/staff/SectorRankingsPage").then((m) => ({
+    default: m.SectorRankingsPage,
+  })),
+)
+const AnnouncementsPublishPage = lazy(() =>
+  import("./pages/staff/AnnouncementsPublishPage").then((m) => ({
+    default: m.AnnouncementsPublishPage,
+  })),
+)
+const CropsLivestockPage = lazy(() =>
+  import("./pages/staff/CropsLivestockPage").then((m) => ({
+    default: m.CropsLivestockPage,
+  })),
+)
+const ExamResultsPage = lazy(() =>
+  import("./pages/staff/ExamResultsPage").then((m) => ({
+    default: m.ExamResultsPage,
+  })),
+)
+
+const CustomerBrowsePage = lazy(() =>
+  import("./pages/customer/CustomerBrowsePage").then((m) => ({
+    default: m.CustomerBrowsePage,
+  })),
+)
+const CustomerOrdersPage = lazy(() =>
+  import("./pages/customer/CustomerOrdersPage").then((m) => ({
+    default: m.CustomerOrdersPage,
+  })),
+)
+
+const FarmerWeatherPage = lazy(() =>
+  import("./pages/FarmerFullPages").then((m) => ({
+    default: m.FarmerWeatherPage,
+  })),
+)
+const FarmerPlotsPage = lazy(() =>
+  import("./pages/FarmerFullPages").then((m) => ({
+    default: m.FarmerPlotsPage,
+  })),
+)
+const FarmerGuideMePage = lazy(() =>
+  import("./pages/FarmerFullPages").then((m) => ({
+    default: m.FarmerGuideMePage,
+  })),
+)
+const FarmerTasksPage = lazy(() =>
+  import("./pages/FarmerFullPages").then((m) => ({
+    default: m.FarmerTasksPage,
+  })),
+)
+const FarmerMarketPage = lazy(() =>
+  import("./pages/FarmerFullPages").then((m) => ({
+    default: m.FarmerMarketPage,
+  })),
+)
+const FarmerOrdersPage = lazy(() =>
+  import("./pages/FarmerFullPages").then((m) => ({
+    default: m.FarmerOrdersPage,
+  })),
+)
+const FarmerMessagesPage = lazy(() =>
+  import("./pages/FarmerFullPages").then((m) => ({
+    default: m.FarmerMessagesPage,
+  })),
+)
+const FarmerIssuesPage = lazy(() =>
+  import("./pages/FarmerFullPages").then((m) => ({
+    default: m.FarmerIssuesPage,
+  })),
+)
+const FarmerVetVisitsPage = lazy(() =>
+  import("./pages/FarmerFullPages").then((m) => ({
+    default: m.FarmerVetVisitsPage,
+  })),
+)
+const FarmerUpdatesPage = lazy(() =>
+  import("./pages/FarmerFullPages").then((m) => ({
+    default: m.FarmerUpdatesPage,
+  })),
+)
+const FarmerAIAssistantPage = lazy(() =>
+  import("./pages/FarmerFullPages").then((m) => ({
+    default: m.FarmerAIAssistantPage,
+  })),
+)
+const FarmerCourses = lazy(() =>
+  import("./portals/FarmerCourses").then((m) => ({ default: m.FarmerCourses })),
+)
+const FarmerCoursesPage = lazy(() =>
+  import("./portals/FarmerCourses").then((m) => ({
+    default: m.FarmerCoursesPage,
+  })),
+)
 
 const normalizeRoute = (path: string): string => {
   return path.trim().replace(/\s+/g, "-").replace(/\/+/g, "/").toLowerCase()
@@ -67,46 +199,37 @@ const activateAliasMap: Record<string, PortalType> = {
   "/activate/nsgtopsec": PortalType.NSG,
 }
 
-export default function App() {
-  const [currentPath, setCurrentPath] = useState(window.location.pathname)
-  const [, setActivePortal] = useState("")
+// Check if user is authenticated
+function useAuth() {
+  const token = localStorage.getItem("ahub_token")
+  const userStr = localStorage.getItem("ahub_user")
+  const user = userStr ? JSON.parse(userStr) : null
+  return { token, user, isAuthenticated: !!token }
+}
 
-  useEffect(() => {
-    const handlePopState = () => {
-      setCurrentPath(window.location.pathname)
-    }
-    window.addEventListener("popstate", handlePopState)
-    return () => window.removeEventListener("popstate", handlePopState)
-  }, [])
+// Protected wrapper for routes that need authentication
+function ProtectedRoute({ children }: { children: React.ReactNode }) {
+  const { isAuthenticated } = useAuth()
+  const location = useLocation()
 
-  const navigate = (path: string) => {
-    if (path.startsWith("/#")) {
-      const elementId = path.substring(2)
-      const elem = document.getElementById(elementId)
-      if (elem) {
-        elem.scrollIntoView({ behavior: "smooth" })
-        return
-      }
-      window.history.pushState({}, "", path)
-      setCurrentPath("")
-      window.setTimeout(
-        () =>
-          document
-            .getElementById(elementId)
-            ?.scrollIntoView({ behavior: "smooth" }),
-        0,
-      )
-      return
-    }
+  if (!isAuthenticated) {
+    return <Navigate to="/get-started" state={{ from: location }} replace />
+  }
 
-    const nextPath = path || "/"
-    window.history.pushState({}, "", nextPath)
-    setCurrentPath(nextPath)
-    window.scrollTo(0, 0)
+  return <>{children}</>
+}
+
+// Public routes component (no auth needed)
+function PublicRoutes() {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const currentPath = location.pathname
+
+  const handleNavigate = (path: string) => {
+    navigate(path)
   }
 
   const handleLoginSuccess = (portal: string) => {
-    setActivePortal(portal)
     const config = PORTAL_CONFIGS[(portal as PortalType)]
     navigate(config ? config.appPath : "/get-started")
   }
@@ -120,19 +243,22 @@ export default function App() {
     resolvedPath === "/register/customer" ||
     resolvedPath === "/get-started"
   ) {
-    return <PublicRegister onNavigate={navigate} />
+    return <PublicRegister onNavigate={handleNavigate} />
   }
 
   if (resolvedPath === "/sign-in") {
     return (
-      <PortalQuickSignIn onSuccess={handleLoginSuccess} onNavigate={navigate} />
+      <PortalQuickSignIn
+        onSuccess={handleLoginSuccess}
+        onNavigate={handleNavigate}
+      />
     )
   }
 
   // Official portal login routes
   const loginPortalMatch =
     Object.values(PORTAL_CONFIGS).find(
-      (portal) => normalizeRoute(portal.loginPath) === resolvedPath,
+      (p) => normalizeRoute(p.loginPath) === resolvedPath,
     ) ??
     (portalAliasMap[resolvedPath]
       ? PORTAL_CONFIGS[portalAliasMap[resolvedPath]]
@@ -143,7 +269,7 @@ export default function App() {
       <PortalLogin
         portal={loginPortalMatch.id as PortalType}
         onSuccess={handleLoginSuccess}
-        onNavigate={navigate}
+        onNavigate={handleNavigate}
       />
     )
   }
@@ -151,7 +277,7 @@ export default function App() {
   // Official portal registration routes
   const registerPortalMatch =
     Object.values(PORTAL_CONFIGS).find(
-      (portal) => normalizeRoute(portal.registerPath) === resolvedPath,
+      (p) => normalizeRoute(p.registerPath) === resolvedPath,
     ) ??
     (registerAliasMap[resolvedPath]
       ? PORTAL_CONFIGS[registerAliasMap[resolvedPath]]
@@ -161,7 +287,7 @@ export default function App() {
     return (
       <PortalRegister
         portal={registerPortalMatch.id as PortalType}
-        onNavigate={navigate}
+        onNavigate={handleNavigate}
       />
     )
   }
@@ -169,7 +295,7 @@ export default function App() {
   // Official portal activation routes
   const activatePortalMatch =
     Object.values(PORTAL_CONFIGS).find(
-      (portal) => normalizeRoute(portal.activatePath ?? "") === resolvedPath,
+      (p) => normalizeRoute(p.activatePath ?? "") === resolvedPath,
     ) ??
     (activateAliasMap[resolvedPath]
       ? PORTAL_CONFIGS[activateAliasMap[resolvedPath]]
@@ -179,62 +305,17 @@ export default function App() {
     return (
       <PortalActivate
         portal={activatePortalMatch.id as PortalType}
-        onNavigate={navigate}
-        onActivated={(portal: string) => {
-          setActivePortal(portal)
-          const config = PORTAL_CONFIGS[(portal as PortalType)]
-          navigate(config ? config.appPath : "/get-started")
-        }}
+        onNavigate={handleNavigate}
+        onActivated={handleLoginSuccess}
       />
     )
   }
 
-  // App workspace routes
-  const appPortalMatch = Object.values(PORTAL_CONFIGS).find(
-    (portal) =>
-      normalizeRoute(portal.appPath) === resolvedPath ||
-      normalizeRoute(`${portal.loginPath}/workspace`) === resolvedPath,
-  )
-  if (appPortalMatch) {
-    return (
-      <div>
-        <PortalWorkspace
-          portal={appPortalMatch.id}
-          onExit={() => navigate("/get-started")}
-        />
-      </div>
-    )
-  }
-
-  if (resolvedPath === "/assistant" || resolvedPath === "/ai-chat") {
-    return (
-      <div className="h-screen w-screen bg-[#0A1A12] p-2 md:p-4 overflow-hidden">
-        <AIChat />
-      </div>
-    )
-  }
-
-  if (
-    resolvedPath === "/farmer/production-units" ||
-    resolvedPath === "/farmer/production-units/register"
-  ) {
-    return <FarmerProductionDashboard />
-  }
-
-  if (resolvedPath === "/sector/production-units") {
-    return <SectorVeterinaryDashboard />
-  }
-
-  if (resolvedPath === "/guide-me") {
-    return <GuideMe onBack={() => navigate("/farmer/production-units")} />
-  }
-
-  // About Page with 2-minute background slideshow
+  // About Page
   if (resolvedPath === "/about") {
     return (
       <main className="info-page min-h-screen bg-slate-50 text-slate-900">
-        <Navbar onNavigate={navigate} />
-
+        <Navbar onNavigate={handleNavigate} />
         <BackgroundSlideshow
           className="min-h-[60vh] flex items-center"
           overlayOpacity="bg-emerald-950/75"
@@ -255,133 +336,64 @@ export default function App() {
             <div className="mt-8 flex flex-wrap gap-4 justify-center sm:justify-start">
               <button
                 className="primary-button"
-                onClick={() => navigate("/get-started")}
+                onClick={() => handleNavigate("/get-started")}
               >
                 Get Started <ArrowRight size={18} />
               </button>
               <button
                 className="secondary-button"
-                onClick={() => navigate("/")}
+                onClick={() => handleNavigate("/")}
               >
                 Back to Home
               </button>
             </div>
           </div>
         </BackgroundSlideshow>
-
-        <section className="mx-auto max-w-6xl px-6 py-16">
-          <div className="text-center max-w-3xl mx-auto">
-            <span className="text-xs font-bold uppercase tracking-widest text-emerald-700">
-              Hierarchical Ecosystem
-            </span>
-            <h2 className="mt-2 text-3xl font-bold text-slate-900">
-              End-to-End Agricultural Governance
-            </h2>
-            <p className="mt-4 text-slate-600 leading-relaxed">
-              From security authorization down to sector-level veterinary care,
-              AHub ensures every participant works within a trusted,
-              region-verified network.
-            </p>
-          </div>
-
-          <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm hover:shadow-md transition">
-              <div className="grid size-12 place-items-center rounded-xl bg-emerald-50 text-emerald-800 text-2xl mb-4">
-                🛡️
-              </div>
-              <h3 className="text-lg font-bold text-slate-900">
-                Security Admin (NSG)
-              </h3>
-              <p className="mt-2 text-sm text-slate-600">
-                National security administrator responsible for approving RAB
-                Admin accounts and maintaining system integrity.
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm hover:shadow-md transition">
-              <div className="grid size-12 place-items-center rounded-xl bg-emerald-50 text-emerald-800 text-2xl mb-4">
-                🏛️
-              </div>
-              <h3 className="text-lg font-bold text-slate-900">RAB Admin</h3>
-              <p className="mt-2 text-sm text-slate-600">
-                Rwanda Agriculture Board overseeing national policy, learning
-                resources, and approving Province Veterinary Officers.
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm hover:shadow-md transition">
-              <div className="grid size-12 place-items-center rounded-xl bg-emerald-50 text-emerald-800 text-2xl mb-4">
-                🏢
-              </div>
-              <h3 className="text-lg font-bold text-slate-900">
-                Province & District Vets
-              </h3>
-              <p className="mt-2 text-sm text-slate-600">
-                Regional veterinary leadership approving local authorities
-                exclusively within their designated geographic bounds.
-              </p>
-            </div>
-
-            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm hover:shadow-md transition">
-              <div className="grid size-12 place-items-center rounded-xl bg-emerald-50 text-emerald-800 text-2xl mb-4">
-                🌾
-              </div>
-              <h3 className="text-lg font-bold text-slate-900">
-                Farmers & Buyers
-              </h3>
-              <p className="mt-2 text-sm text-slate-600">
-                Local producers logging farm work and buyers connecting directly
-                with fresh Rwandan agricultural produce.
-              </p>
-            </div>
-          </div>
-        </section>
-        <ChatbotWidget position="bottom-right" title="AHub Assistant" subtitle="Ask me anything about AHub" />
+        <ChatbotWidget
+          position="bottom-right"
+          title="AHub Assistant"
+          subtitle="Ask me anything about AHub"
+        />
       </main>
     )
   }
 
-  // Landing Page with 2-minute background slideshow & clean layout
+  // Landing Page
   return (
     <main className="landing-layout min-h-screen bg-slate-900 text-white flex flex-col justify-between">
-      <Navbar onNavigate={navigate} variant="overlay" />
-
+      <Navbar onNavigate={handleNavigate} variant="overlay" />
       <BackgroundSlideshow
         className="flex-1 min-h-[calc(100vh-76px)] flex items-center justify-center"
         overlayOpacity="bg-slate-950/65"
       >
         <div className="mx-auto max-w-4xl px-6 py-16 text-center">
           <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-xs font-bold uppercase tracking-widest text-lime-300 backdrop-blur-md border border-white/20">
-            <span className="size-2 rounded-full bg-lime-400 animate-pulse" />
+            <span className="size-2 rounded-full bg-lime-400 animate-pulse" />{" "}
             Rwanda's Agriculture, Connected
           </span>
-
           <h1 className="mt-6 text-5xl font-extrabold tracking-tight sm:text-7xl leading-tight">
             Good things grow{" "}
             <em className="not-italic text-lime-300">together.</em>
           </h1>
-
           <p className="mt-6 text-lg sm:text-xl text-slate-200 max-w-2xl mx-auto leading-relaxed">
             AHub connects Rwanda's farmers, buyers, and public agricultural
             authorities through secure region-matched accounts, transparent
             approvals, and fast field coordination.
           </p>
-
           <div className="mt-10 flex flex-wrap gap-4 justify-center">
             <button
               className="primary-button"
-              onClick={() => navigate("/get-started")}
+              onClick={() => handleNavigate("/get-started")}
             >
               Get started <ArrowRight size={18} />
             </button>
             <button
               className="secondary-button"
-              onClick={() => navigate("/about")}
+              onClick={() => handleNavigate("/about")}
             >
               About
             </button>
           </div>
-
           <div className="mt-12 flex flex-wrap items-center justify-center gap-6 text-sm text-slate-300">
             <span className="inline-flex items-center gap-2">
               <ShieldCheck size={18} className="text-lime-300" /> NSG & RAB
@@ -398,8 +410,350 @@ export default function App() {
           </div>
         </div>
       </BackgroundSlideshow>
-
-      <ChatbotWidget position="bottom-right" title="AHub Assistant" subtitle="Ask me anything about AHub" />
+      <ChatbotWidget
+        position="bottom-right"
+        title="AHub Assistant"
+        subtitle="Ask me anything about AHub"
+      />
     </main>
+  )
+}
+
+// Protected routes component - renders based on Route matching
+function ProtectedRoutes() {
+  const navigate = useNavigate()
+
+  return (
+    <Suspense
+      fallback={
+        <div className="flex h-screen items-center justify-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-4 border-emerald-600 border-t-transparent" />
+        </div>
+      }
+    >
+      <Routes>
+        {/* Sector Veterinary Routes */}
+        <Route
+          path="/sector"
+          element={<Navigate to="/sector/overview" replace />}
+        />
+        <Route
+          path="/sector-vet/workspace"
+          element={<Navigate to="/sector/overview" replace />}
+        />
+        <Route element={<StaffLayout portal="sector" />}>
+          <Route
+            path="/sector/overview"
+            element={<SectorOverviewPage portal="sector" />}
+          />
+          <Route path="/sector/farmers" element={<FarmersJurisdictionPage />} />
+          <Route
+            path="/sector/tasks"
+            element={<DailyTasksPage portal="sector" />}
+          />
+          <Route
+            path="/sector/vet-requests"
+            element={<VetRequestsPage portal="sector" />}
+          />
+          <Route path="/sector/problems" element={<ReportedProblemsPage />} />
+          <Route
+            path="/sector/weather"
+            element={<RegionalWeatherPage portal="sector" />}
+          />
+          <Route
+            path="/sector/rankings"
+            element={<SectorRankingsPage portal="sector" />}
+          />
+          <Route
+            path="/sector/learning"
+            element={<FarmerCourses announce={() => {}} />}
+          />
+          <Route
+            path="/sector/announcements"
+            element={<AnnouncementsPublishPage portal="sector" />}
+          />
+        </Route>
+
+        {/* District Veterinary Routes */}
+        <Route
+          path="/district"
+          element={<Navigate to="/district/overview" replace />}
+        />
+        <Route
+          path="/district-vet/workspace"
+          element={<Navigate to="/district/overview" replace />}
+        />
+        <Route element={<StaffLayout portal="district" />}>
+          <Route
+            path="/district/overview"
+            element={<SectorOverviewPage portal="district" />}
+          />
+          <Route
+            path="/district/farmers"
+            element={<FarmersJurisdictionPage />}
+          />
+          <Route
+            path="/district/crops-livestock"
+            element={<CropsLivestockPage />}
+          />
+          <Route
+            path="/district/tasks"
+            element={<DailyTasksPage portal="district" />}
+          />
+          <Route path="/district/problems" element={<ReportedProblemsPage />} />
+          <Route
+            path="/district/weather"
+            element={<RegionalWeatherPage portal="district" />}
+          />
+          <Route
+            path="/district/rankings"
+            element={<SectorRankingsPage portal="district" />}
+          />
+          <Route
+            path="/district/learning"
+            element={<FarmerCourses announce={() => {}} />}
+          />
+          <Route
+            path="/district/announcements"
+            element={<AnnouncementsPublishPage portal="district" />}
+          />
+          <Route
+            path="/district/account-requests"
+            element={
+              <PortalWorkspace
+                portal="district"
+                onExit={() => navigate("/get-started")}
+              />
+            }
+          />
+        </Route>
+
+        {/* Province Veterinary Routes */}
+        <Route
+          path="/province"
+          element={<Navigate to="/province/overview" replace />}
+        />
+        <Route
+          path="/province-vet/workspace"
+          element={<Navigate to="/province/overview" replace />}
+        />
+        <Route element={<StaffLayout portal="province" />}>
+          <Route
+            path="/province/overview"
+            element={<SectorOverviewPage portal="province" />}
+          />
+          <Route
+            path="/province/farmers"
+            element={<FarmersJurisdictionPage />}
+          />
+          <Route
+            path="/province/crops-livestock"
+            element={<CropsLivestockPage />}
+          />
+          <Route path="/province/problems" element={<ReportedProblemsPage />} />
+          <Route
+            path="/province/weather"
+            element={<RegionalWeatherPage portal="province" />}
+          />
+          <Route
+            path="/province/rankings"
+            element={<SectorRankingsPage portal="province" />}
+          />
+          <Route
+            path="/province/learning"
+            element={<FarmerCourses announce={() => {}} />}
+          />
+          <Route path="/province/exam-results" element={<ExamResultsPage />} />
+          <Route
+            path="/province/announcements"
+            element={<AnnouncementsPublishPage portal="province" />}
+          />
+          <Route
+            path="/province/account-requests"
+            element={
+              <PortalWorkspace
+                portal="province"
+                onExit={() => navigate("/get-started")}
+              />
+            }
+          />
+        </Route>
+
+        {/* RAB Admin Routes */}
+        <Route path="/rab" element={<Navigate to="/rab/overview" replace />} />
+        <Route
+          path="/rab/workspace"
+          element={<Navigate to="/rab/overview" replace />}
+        />
+        <Route element={<StaffLayout portal="rab" />}>
+          <Route
+            path="/rab/overview"
+            element={<SectorOverviewPage portal="rab" />}
+          />
+          <Route path="/rab/farmers" element={<FarmersJurisdictionPage />} />
+          <Route path="/rab/crops-livestock" element={<CropsLivestockPage />} />
+          <Route path="/rab/problems" element={<ReportedProblemsPage />} />
+          <Route
+            path="/rab/weather"
+            element={<RegionalWeatherPage portal="rab" />}
+          />
+          <Route
+            path="/rab/rankings"
+            element={<SectorRankingsPage portal="rab" />}
+          />
+          <Route path="/rab/exam-results" element={<ExamResultsPage />} />
+          <Route
+            path="/rab/announcements"
+            element={<AnnouncementsPublishPage portal="rab" />}
+          />
+          <Route
+            path="/rab/course-review"
+            element={
+              <PortalWorkspace
+                portal="rab"
+                onExit={() => navigate("/get-started")}
+              />
+            }
+          />
+          <Route
+            path="/rab/learning"
+            element={<FarmerCourses announce={() => {}} />}
+          />
+          <Route
+            path="/rab/account-requests"
+            element={
+              <PortalWorkspace
+                portal="rab"
+                onExit={() => navigate("/get-started")}
+              />
+            }
+          />
+        </Route>
+
+        {/* NSG Security Routes */}
+        <Route
+          path="/nsg"
+          element={<Navigate to="/nsg/account-requests" replace />}
+        />
+        <Route
+          path="/NSGtopsec/workspace"
+          element={<Navigate to="/nsg/account-requests" replace />}
+        />
+        <Route element={<StaffLayout portal="nsg" />}>
+          <Route
+            path="/nsg/account-requests"
+            element={
+              <PortalWorkspace
+                portal="nsg"
+                onExit={() => navigate("/get-started")}
+              />
+            }
+          />
+        </Route>
+
+        {/* Customer Marketplace Routes */}
+        <Route
+          path="/customer"
+          element={<Navigate to="/customer/browse" replace />}
+        />
+        <Route element={<CustomerLayout />}>
+          <Route path="/customer/browse" element={<CustomerBrowsePage />} />
+          <Route path="/customer/orders" element={<CustomerOrdersPage />} />
+        </Route>
+
+        {/* Farmer Portal Routes */}
+        <Route
+          path="/farmer"
+          element={<Navigate to="/farmer/plots" replace />}
+        />
+        <Route
+          path="/farmer/production-units"
+          element={<FarmerProductionDashboard />}
+        />
+        <Route
+          path="/farmer/production-units/register"
+          element={<FarmerProductionDashboard />}
+        />
+        <Route path="/farmer/weather" element={<FarmerWeatherPage />} />
+        <Route path="/farmer/plots" element={<FarmerPlotsPage />} />
+        <Route path="/farmer/guide-me" element={<FarmerGuideMePage />} />
+        <Route path="/farmer/tasks" element={<FarmerTasksPage />} />
+        <Route path="/farmer/market" element={<FarmerMarketPage />} />
+        <Route path="/farmer/orders" element={<FarmerOrdersPage />} />
+        <Route path="/farmer/messages" element={<FarmerMessagesPage />} />
+        <Route path="/farmer/issues" element={<FarmerIssuesPage />} />
+        <Route path="/farmer/vet-visits" element={<FarmerVetVisitsPage />} />
+        <Route path="/farmer/updates" element={<FarmerUpdatesPage />} />
+        <Route
+          path="/farmer/ai-assistant"
+          element={<FarmerAIAssistantPage />}
+        />
+        <Route path="/farmer/courses" element={<FarmerCoursesPage />} />
+
+        <Route
+          path="/guide-me"
+          element={<GuideMe onBack={() => navigate("/farmer/plots")} />}
+        />
+
+        {/* AI Chat */}
+        <Route
+          path="/assistant"
+          element={
+            <div className="h-screen w-screen bg-[#0A1A12] p-2 md:p-4 overflow-hidden">
+              <AIChat />
+            </div>
+          }
+        />
+        <Route
+          path="/ai-chat"
+          element={
+            <div className="h-screen w-screen bg-[#0A1A12] p-2 md:p-4 overflow-hidden">
+              <AIChat />
+            </div>
+          }
+        />
+
+        {/* Fallback Legacy Workspace */}
+        <Route
+          path="/portal/*"
+          element={
+            <PortalWorkspace
+              portal="farmer"
+              onExit={() => navigate("/get-started")}
+            />
+          }
+        />
+
+        {/* Default redirect */}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
+  )
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        {/* Public routes */}
+        <Route path="/" element={<PublicRoutes />} />
+        <Route path="/about" element={<PublicRoutes />} />
+        <Route path="/register" element={<PublicRoutes />} />
+        <Route path="/register/*" element={<PublicRoutes />} />
+        <Route path="/sign-in" element={<PublicRoutes />} />
+        <Route path="/login/*" element={<PublicRoutes />} />
+        <Route path="/activate/*" element={<PublicRoutes />} />
+
+        {/* Protected routes */}
+        <Route
+          path="/*"
+          element={
+            <ProtectedRoute>
+              <ProtectedRoutes />
+            </ProtectedRoute>
+          }
+        />
+      </Routes>
+    </BrowserRouter>
   )
 }

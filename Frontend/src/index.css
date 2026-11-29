@@ -34,18 +34,20 @@ a { color: inherit; text-decoration: none; }
 }
 .portal-hero {
   position: relative;
-  background: linear-gradient(118deg, #123d30 0%, #176443 57%, #27875b 100%);
+  background: linear-gradient(135deg, #07170f 0%, #0c2b1e 45%, #12402b 100%);
+  border: 1px solid rgba(198, 245, 45, 0.25);
+  box-shadow: 0 20px 40px -15px rgba(7, 23, 15, 0.6), 0 0 30px rgba(198, 245, 45, 0.08);
 }
 .portal-hero::before,
 .portal-hero::after {
   position: absolute;
   content: '';
   pointer-events: none;
-  border: 1px solid rgba(255,255,255,.10);
+  border: 1px solid rgba(198, 245, 45, 0.15);
   border-radius: 999px;
 }
-.portal-hero::before { width: 22rem; height: 22rem; right: 8%; top: -15rem; box-shadow: 0 0 0 2rem rgba(255,255,255,.025), 0 0 0 4rem rgba(255,255,255,.02); }
-.portal-hero::after { width: 15rem; height: 15rem; right: -3rem; bottom: -11rem; box-shadow: 0 0 0 1.5rem rgba(255,255,255,.025), 0 0 0 3rem rgba(255,255,255,.02); }
+.portal-hero::before { width: 22rem; height: 22rem; right: 8%; top: -15rem; box-shadow: 0 0 0 2rem rgba(198, 245, 45, 0.03), 0 0 0 4rem rgba(198, 245, 45, 0.015); }
+.portal-hero::after { width: 15rem; height: 15rem; right: -3rem; bottom: -11rem; box-shadow: 0 0 0 1.5rem rgba(198, 245, 45, 0.03), 0 0 0 3rem rgba(198, 245, 45, 0.015); }
 .portal-nav { position: sticky; top: .5rem; z-index: 15; scrollbar-width: thin; }
 .portal-nav a { min-height: 2.75rem; }
 .portal-panel { scroll-margin-top: 5.5rem; }

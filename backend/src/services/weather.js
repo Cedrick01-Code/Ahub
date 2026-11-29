@@ -9,7 +9,7 @@ const geocodingUrl = 'https://geocoding-api.open-meteo.com/v1/search';
 const timestampRange = (start, end, step) => Array.from({ length: Math.max(0, (end - start) / step) }, (_, index) => start + index * step);
 const pause = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 30000) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -22,12 +22,12 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
 
 async function fetchGeocoding(url) {
   let lastError;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      return await fetchWithTimeout(url, {}, 8000);
+      return await fetchWithTimeout(url, {}, 15000);
     } catch (error) {
       lastError = error;
-      if (attempt < 1) await pause(200);
+      if (attempt < 2) await pause(1000 * Math.pow(2, attempt));
     }
   }
   throw lastError;
@@ -69,17 +69,23 @@ export async function resolveLocation(locations) {
   return resolved;
 }
 
-async function fetchWeatherWithTimeout(url, params, options = {}, timeoutMs = 60000) {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetchWeatherApi(url, params, 3, 0.2, 2, {
-      ...options,
-      signal: controller.signal
-    });
-  } finally {
-    clearTimeout(timeoutId);
+async function fetchWeatherWithRetry(url, params, options = {}, maxAttempts = 3) {
+  let lastError;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    try {
+      const response = await fetchWeatherApi(url, params, 3, 0.5, 2, {
+        ...options,
+        signal: options.signal,
+      });
+      return response;
+    } catch (error) {
+      lastError = error;
+      if (attempt < maxAttempts - 1) {
+        await pause(2000 * Math.pow(2, attempt));
+      }
+    }
   }
+  throw lastError;
 }
 
 export async function getFourDayForecast(locations) {
@@ -98,7 +104,7 @@ export async function getFourDayForecast(locations) {
     daily: 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max',
   };
 
-  const responses = await fetchWeatherWithTimeout(forecastUrl, params, { dispatcher: ipv4Dispatcher });
+  const responses = await fetchWeatherWithRetry(forecastUrl, params, { dispatcher: ipv4Dispatcher });
   const response = responses[0];
   if (!response) throw new Error('Open-Meteo returned no forecast data.');
   const offset = response.utcOffsetSeconds();

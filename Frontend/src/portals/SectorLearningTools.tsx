@@ -16,7 +16,7 @@ import {
   RefreshCw,
   Trash2,
   ChevronRight,
-  HelpCircle
+  HelpCircle,
 } from "lucide-react"
 
 type Row = {
@@ -64,7 +64,8 @@ export function SectorLearningTools({
 }: {
   announce: (message: string) => void
 }) {
-  const [activeTab, setActiveTab] = useState<"courses" | "quizzes" | "marking" | "exams">("courses")
+  const [activeTab, setActiveTab] =
+    useState<"courses" | "quizzes" | "marking" | "exams">("courses")
 
   // Course builder state
   const [title, setTitle] = useState("")
@@ -83,7 +84,8 @@ export function SectorLearningTools({
 
   // Search & Filters for Marking Desk
   const [farmerSearch, setFarmerSearch] = useState("")
-  const [markingFilter, setMarkingFilter] = useState<"all" | "submitted" | "graded">("submitted")
+  const [markingFilter, setMarkingFilter] =
+    useState<"all" | "submitted" | "graded">("submitted")
 
   // Submissions state
   const [rows, setRows] = useState<Row[]>([])
@@ -238,21 +240,30 @@ export function SectorLearningTools({
       announce(`Exam results for "${exam.title}" released to all farmers!`)
       await refresh()
     } catch (e) {
-      announce(e instanceof Error ? e.message : "Results could not be released.")
+      announce(
+        e instanceof Error ? e.message : "Results could not be released.",
+      )
     }
   }
 
   // Filtered Farmer Submissions
   const filteredSubmissions = useMemo(() => {
     return rows.filter((row) => {
-      const matchesSearch = (row.farmerName || row.text || "").toLowerCase().includes(farmerSearch.toLowerCase())
-      const matchesStatus = markingFilter === "all" || row.status === markingFilter
+      const matchesSearch = (row.farmerName || row.text || "")
+        .toLowerCase()
+        .includes(farmerSearch.toLowerCase())
+      const matchesStatus =
+        markingFilter === "all" || row.status === markingFilter
       return matchesSearch && matchesStatus
     })
   }, [rows, farmerSearch, markingFilter])
 
-  const pendingSubmissionsCount = rows.filter((r) => r.status === "submitted").length
-  const pendingAttemptsCount = attempts.filter((a) => a.status === "submitted").length
+  const pendingSubmissionsCount = rows.filter(
+    (r) => r.status === "submitted",
+  ).length
+  const pendingAttemptsCount = attempts.filter(
+    (a) => a.status === "submitted",
+  ).length
 
   return (
     <div className="mt-6 space-y-6 font-sans">
@@ -272,7 +283,8 @@ export function SectorLearningTools({
               Sector Learning & Assessment Portal
             </h1>
             <p className="mt-1 text-sm text-emerald-100/80">
-              Author regional agricultural courses, manage farmer quizzes, grade field assignments, and publish exam results for your sector.
+              Author regional agricultural courses, manage farmer quizzes, grade
+              field assignments, and publish exam results for your sector.
             </p>
           </div>
 
@@ -295,7 +307,13 @@ export function SectorLearningTools({
             <p className="text-xs text-emerald-200">Exam Attempts To Grade</p>
           </div>
           <div className="rounded-2xl bg-white/10 p-3.5 backdrop-blur-xs">
-            <p className="text-xl font-black">{exams.filter((e) => e.status === "published" && !e.resultsReleased).length}</p>
+            <p className="text-xl font-black">
+              {
+                exams.filter(
+                  (e) => e.status === "published" && !e.resultsReleased,
+                ).length
+              }
+            </p>
             <p className="text-xs text-emerald-200">Exams Ready for Release</p>
           </div>
           <div className="rounded-2xl bg-white/10 p-3.5 backdrop-blur-xs">
@@ -306,7 +324,10 @@ export function SectorLearningTools({
       </div>
 
       {error && (
-        <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm font-semibold text-rose-900">
+        <div
+          role="alert"
+          className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm font-semibold text-rose-900"
+        >
           ⚠️ {error}
         </div>
       )}
@@ -316,8 +337,18 @@ export function SectorLearningTools({
         {[
           { id: "courses", label: "Course & Lesson Builder", icon: BookOpen },
           { id: "quizzes", label: "Quiz Creator", icon: ClipboardCheck },
-          { id: "marking", label: "Farmer Marking Desk", icon: UserCheck, count: pendingSubmissionsCount },
-          { id: "exams", label: "Exam Marking & Results", icon: Award, count: pendingAttemptsCount },
+          {
+            id: "marking",
+            label: "Farmer Marking Desk",
+            icon: UserCheck,
+            count: pendingSubmissionsCount,
+          },
+          {
+            id: "exams",
+            label: "Exam Marking & Results",
+            icon: Award,
+            count: pendingAttemptsCount,
+          },
         ].map((tab) => {
           const Icon = tab.icon
           return (
@@ -333,7 +364,13 @@ export function SectorLearningTools({
               <Icon size={16} />
               <span>{tab.label}</span>
               {tab.count !== undefined && tab.count > 0 && (
-                <span className={`rounded-full px-2 py-0.5 text-[10px] ${activeTab === tab.id ? "bg-emerald-900 text-white" : "bg-rose-500 text-white font-bold"}`}>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] ${
+                    activeTab === tab.id
+                      ? "bg-emerald-900 text-white"
+                      : "bg-rose-500 text-white font-bold"
+                  }`}
+                >
                   {tab.count}
                 </span>
               )}
@@ -352,7 +389,9 @@ export function SectorLearningTools({
                 <span>Agricultural Course & Lesson Authoring</span>
               </h2>
               <p className="mt-1 text-xs text-slate-500">
-                Draft sector-specific courses (e.g. Maize Pests, Soil Nutrition, Dairy Management). Saved drafts are submitted to RAB for national verification.
+                Draft sector-specific courses (e.g. Maize Pests, Soil Nutrition,
+                Dairy Management). Saved drafts are submitted to RAB for
+                national verification.
               </p>
             </div>
           </div>
@@ -394,7 +433,9 @@ export function SectorLearningTools({
             </label>
 
             <div className="rounded-2xl border border-emerald-100 bg-emerald-50/60 p-4 space-y-3">
-              <h3 className="text-xs font-bold text-emerald-950 uppercase tracking-wider">Lesson Module #1</h3>
+              <h3 className="text-xs font-bold text-emerald-950 uppercase tracking-wider">
+                Lesson Module #1
+              </h3>
               <label className="block text-xs font-bold text-slate-700">
                 Lesson Title
                 <input
@@ -451,7 +492,8 @@ export function SectorLearningTools({
                 <span>Farmer Assessment Quiz Creator</span>
               </h2>
               <p className="mt-1 text-xs text-slate-500">
-                Design single choice evaluation quizzes for farmers to test their practical knowledge.
+                Design single choice evaluation quizzes for farmers to test
+                their practical knowledge.
               </p>
             </div>
           </div>
@@ -534,13 +576,17 @@ export function SectorLearningTools({
                 <span>Farmer Practical Submissions Desk</span>
               </h2>
               <p className="mt-1 text-xs text-slate-500">
-                Review submitted practice reports and assigned field homework from farmers in your sector.
+                Review submitted practice reports and assigned field homework
+                from farmers in your sector.
               </p>
             </div>
 
             <div className="flex items-center gap-3">
               <div className="relative">
-                <Search size={15} className="absolute left-3 top-3 text-slate-400" />
+                <Search
+                  size={15}
+                  className="absolute left-3 top-3 text-slate-400"
+                />
                 <input
                   type="search"
                   placeholder="Search farmer name or text…"
@@ -555,7 +601,9 @@ export function SectorLearningTools({
                 onChange={(e) => setMarkingFilter(e.target.value as any)}
                 className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 focus:border-emerald-500 focus:outline-none"
               >
-                <option value="submitted">Awaiting Marking ({pendingSubmissionsCount})</option>
+                <option value="submitted">
+                  Awaiting Marking ({pendingSubmissionsCount})
+                </option>
                 <option value="graded">Graded Work</option>
                 <option value="all">All Submissions</option>
               </select>
@@ -576,14 +624,22 @@ export function SectorLearningTools({
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <span className="rounded-lg bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800 uppercase tracking-wider">
-                        {row.assignmentId ? "Assigned Homework" : "Practice Report"}
+                        {row.assignmentId
+                          ? "Assigned Homework"
+                          : "Practice Report"}
                       </span>
                       <h4 className="mt-1 text-sm font-bold text-slate-900">
                         {row.farmerName || "Farmer Submission"}
                       </h4>
                     </div>
 
-                    <span className={`px-2.5 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${row.status === "graded" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${
+                        row.status === "graded"
+                          ? "bg-emerald-100 text-emerald-800"
+                          : "bg-amber-100 text-amber-800"
+                      }`}
+                    >
                       {row.status}
                     </span>
                   </div>
@@ -650,14 +706,18 @@ export function SectorLearningTools({
                 <span>Exam Attempts Grading & Results Release Desk</span>
               </h2>
               <p className="mt-1 text-xs text-slate-500">
-                Grade written exam responses and release final results to farmers across your sector.
+                Grade written exam responses and release final results to
+                farmers across your sector.
               </p>
             </div>
           </div>
 
           {/* Exam Attempts List */}
           <div className="mt-6 space-y-4">
-            <h3 className="text-sm font-bold text-slate-900">Submitted Exam Attempts ({attempts.filter((a) => a.status === "submitted").length}):</h3>
+            <h3 className="text-sm font-bold text-slate-900">
+              Submitted Exam Attempts (
+              {attempts.filter((a) => a.status === "submitted").length}):
+            </h3>
 
             {attempts.filter((a) => a.status === "submitted").length === 0 ? (
               <div className="rounded-2xl border border-dashed border-slate-200 p-6 text-center text-slate-500 text-xs">
@@ -667,14 +727,22 @@ export function SectorLearningTools({
               attempts
                 .filter((item) => item.status === "submitted")
                 .map((attempt) => (
-                  <article key={attempt.id} className="rounded-2xl border border-slate-200 p-4 bg-white space-y-3">
+                  <article
+                    key={attempt.id}
+                    className="rounded-2xl border border-slate-200 p-4 bg-white space-y-3"
+                  >
                     <div className="flex justify-between items-center">
-                      <b className="text-sm font-bold text-slate-900">{attempt.examTitle || "Farmer Exam Attempt"}</b>
-                      <span className="text-xs text-slate-500">{attempt.farmerName || attempt.farmerId}</span>
+                      <b className="text-sm font-bold text-slate-900">
+                        {attempt.examTitle || "Farmer Exam Attempt"}
+                      </b>
+                      <span className="text-xs text-slate-500">
+                        {attempt.farmerName || attempt.farmerId}
+                      </span>
                     </div>
 
                     <div className="bg-slate-50 p-3 rounded-xl text-xs text-slate-700 whitespace-pre-wrap">
-                      {Object.values(attempt.answers || {}).join("\n") || "No written answer provided."}
+                      {Object.values(attempt.answers || {}).join("\n") ||
+                        "No written answer provided."}
                     </div>
 
                     <div className="flex gap-2 items-center">
@@ -704,15 +772,28 @@ export function SectorLearningTools({
 
             {/* Results Release Buttons */}
             <div className="mt-8 border-t border-slate-100 pt-5 space-y-3">
-              <h3 className="text-sm font-bold text-slate-900">Release Published Exam Results:</h3>
-              <p className="text-xs text-slate-500">Releasing results notifies farmers of their final grades and scores on their portal.</p>
+              <h3 className="text-sm font-bold text-slate-900">
+                Release Published Exam Results:
+              </h3>
+              <p className="text-xs text-slate-500">
+                Releasing results notifies farmers of their final grades and
+                scores on their portal.
+              </p>
 
               <div className="flex flex-wrap gap-3 pt-1">
-                {exams.filter((exam) => exam.status === "published" && !exam.resultsReleased).length === 0 ? (
-                  <p className="text-xs text-slate-400 italic">No published exams waiting for result release.</p>
+                {exams.filter(
+                  (exam) =>
+                    exam.status === "published" && !exam.resultsReleased,
+                ).length === 0 ? (
+                  <p className="text-xs text-slate-400 italic">
+                    No published exams waiting for result release.
+                  </p>
                 ) : (
                   exams
-                    .filter((exam) => exam.status === "published" && !exam.resultsReleased)
+                    .filter(
+                      (exam) =>
+                        exam.status === "published" && !exam.resultsReleased,
+                    )
                     .map((exam) => (
                       <button
                         key={exam._id}

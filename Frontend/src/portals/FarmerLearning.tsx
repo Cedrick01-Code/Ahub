@@ -1,7 +1,30 @@
-import { useEffect, useMemo, useState, useCallback, type FormEvent } from "react"
-import { BookOpen, ClipboardCheck, Send, Sprout, Plus, MapPin, Wheat, PawPrint, Edit, Eye, Trash2, ChevronRight } from "lucide-react"
+import {
+  useEffect,
+  useMemo,
+  useState,
+  useCallback,
+  type FormEvent,
+} from "react"
+import {
+  BookOpen,
+  ClipboardCheck,
+  Send,
+  Sprout,
+  Plus,
+  MapPin,
+  Wheat,
+  PawPrint,
+  Edit,
+  Eye,
+  Trash2,
+  ChevronRight,
+} from "lucide-react"
 import { learningApi } from "../lib/learningApi"
-import { PlotRegistrationWizard, PlotListView, type PlotData } from "./PlotRegistrationWizard"
+import {
+  PlotRegistrationWizard,
+  PlotListView,
+  type PlotData,
+} from "./PlotRegistrationWizard"
 import {
   readLearningOutbox,
   syncLearningOutbox,
@@ -80,7 +103,7 @@ export function FarmerLearning({ role, announce }: LearningProps) {
   const [practiceCourse, setPracticeCourse] = useState("")
   const [courseTitle, setCourseTitle] = useState("")
   const [courseCode, setCourseCode] = useState("")
-const [lessonTitle, setLessonTitle] = useState("")
+  const [lessonTitle, setLessonTitle] = useState("")
   const [lessonContent, setLessonContent] = useState("")
 
   // Plot registration state
@@ -107,21 +130,33 @@ const [lessonTitle, setLessonTitle] = useState("")
 
   const handlePlotSubmit = async (plot: PlotData) => {
     try {
-      const result = await learningApi<{ data: PlotData }>("/plots", "POST", plot)
-      setPlots(prev => [...prev, result.data])
+      const result = await learningApi<{ data: PlotData }>(
+        "/plots",
+        "POST",
+        plot,
+      )
+      setPlots((prev) => [...prev, result.data])
       setShowPlotWizard(false)
       setEditingPlot(null)
       announce("Plot registered successfully")
     } catch (error) {
-      announce(error instanceof Error ? error.message : "Failed to register plot")
+      announce(
+        error instanceof Error ? error.message : "Failed to register plot",
+      )
       throw error
     }
   }
 
   const handlePlotUpdate = async (plot: PlotData) => {
     try {
-      const result = await learningApi<{ data: PlotData }>(`/plots/${plot.plotId}`, "PUT", plot)
-      setPlots(prev => prev.map(p => p.plotId === plot.plotId ? result.data : p))
+      const result = await learningApi<{ data: PlotData }>(
+        `/plots/${plot.plotId}`,
+        "PUT",
+        plot,
+      )
+      setPlots((prev) =>
+        prev.map((p) => (p.plotId === plot.plotId ? result.data : p)),
+      )
       setShowPlotWizard(false)
       setEditingPlot(null)
       announce("Plot updated successfully")
@@ -135,7 +170,7 @@ const [lessonTitle, setLessonTitle] = useState("")
     if (!confirm("Are you sure you want to delete this plot?")) return
     try {
       await learningApi(`/plots/${plotId}`, "DELETE")
-      setPlots(prev => prev.filter(p => p.plotId !== plotId))
+      setPlots((prev) => prev.filter((p) => p.plotId !== plotId))
       announce("Plot deleted")
     } catch (error) {
       announce(error instanceof Error ? error.message : "Failed to delete plot")
@@ -239,11 +274,10 @@ const [lessonTitle, setLessonTitle] = useState("")
       .map((value) => value.trim())
       .filter(Boolean)
     void learningApi<{
-        data?: { _id: string; status?: string; submittedAt?: string; late?: boolean }
-  receipt?: { id: string; submittedAt: string }
-  queued?: boolean
-  capturedAt?: string
-     
+      data?: { _id: string; status?: string; submittedAt?: string; late?: boolean }
+      receipt?: { id: string; submittedAt: string }
+      queued?: boolean
+      capturedAt?: string
     }>(`/assignments/${id}/submissions`, "POST", { text: response, memberIds })
       .then(async (result) => {
         if (result.queued) {
@@ -347,7 +381,7 @@ const [lessonTitle, setLessonTitle] = useState("")
         answers: examAnswers,
       })
       const result = await learningApi<{
-        data: { receiptCode: string ; score?: number }
+        data: { receiptCode: string; score?: number }
       }>(`/attempts/${activeExam.id}/submit`, "POST", {})
       setActiveExam(null)
       setExamAnswers({})
@@ -659,9 +693,16 @@ const [lessonTitle, setLessonTitle] = useState("")
             </div>
             <div className="mt-4 flex justify-end">
               <button
-                onClick={() => { setEditingPlot(null); setShowPlotWizard(true); }}
+                onClick={() => {
+                  setEditingPlot(null)
+                  setShowPlotWizard(true)
+                }}
                 className="px-6 py-3 rounded-xl font-semibold flex items-center gap-2 transition-colors"
-                style={{ backgroundColor: "#10B981", color: "#FFFFFF", boxShadow: "0 0 12px rgba(16, 185, 129, 0.4)" }}
+                style={{
+                  backgroundColor: "#10B981",
+                  color: "#FFFFFF",
+                  boxShadow: "0 0 12px rgba(16, 185, 129, 0.4)",
+                }}
               >
                 <Plus className="w-5 h-5" />
                 Register Production Unit
@@ -682,9 +723,15 @@ const [lessonTitle, setLessonTitle] = useState("")
               <PlotListView
                 plots={plots}
                 loading={plotsLoading}
-                onRegister={() => { setEditingPlot(null); setShowPlotWizard(true); }}
+                onRegister={() => {
+                  setEditingPlot(null)
+                  setShowPlotWizard(true)
+                }}
                 onEdit={setEditingPlot}
-                onView={(plot) => { setEditingPlot(plot); setShowPlotWizard(true); }}
+                onView={(plot) => {
+                  setEditingPlot(plot)
+                  setShowPlotWizard(true)
+                }}
                 onDelete={handlePlotDelete}
               />
             </div>
@@ -1008,13 +1055,26 @@ const [lessonTitle, setLessonTitle] = useState("")
           <SectorLearningTools announce={announce} />
         </>
       )}
-      
+
       {showPlotWizard && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" onClick={() => { setShowPlotWizard(false); setEditingPlot(null); }}>
-          <div className="bg-white rounded-2xl border max-w-4xl w-full max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()} style={{ borderColor: "#BBF7D0" }}>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          onClick={() => {
+            setShowPlotWizard(false)
+            setEditingPlot(null)
+          }}
+        >
+          <div
+            className="bg-white rounded-2xl border max-w-4xl w-full max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+            style={{ borderColor: "#BBF7D0" }}
+          >
             <PlotRegistrationWizard
               onSubmit={editingPlot ? handlePlotUpdate : handlePlotSubmit}
-              onCancel={() => { setShowPlotWizard(false); setEditingPlot(null); }}
+              onCancel={() => {
+                setShowPlotWizard(false)
+                setEditingPlot(null)
+              }}
               initialData={editingPlot || undefined}
               isEditing={!!editingPlot}
             />

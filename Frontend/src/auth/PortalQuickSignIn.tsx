@@ -1,5 +1,12 @@
 import React, { useState } from "react"
-import { ArrowRight, ShieldCheck, Building2, MapPin } from "lucide-react"
+import {
+  ArrowRight,
+  ShieldCheck,
+  Building2,
+  MapPin,
+  Eye,
+  EyeOff,
+} from "lucide-react"
 import { Navbar } from "../components/Navbar"
 import { ChatbotWidget } from "../components/ChatbotWidget"
 import { authApi, type AuthResult } from "../lib/authApi"
@@ -18,6 +25,7 @@ export const PortalQuickSignIn: React.FC<PortalQuickSignInProps> = ({
   const [portal, setPortal] = useState<RoleOption>("")
   const [contact, setContact] = useState("")
   const [password, setPassword] = useState("")
+  const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
 
@@ -156,14 +164,25 @@ export const PortalQuickSignIn: React.FC<PortalQuickSignInProps> = ({
 
               <label>
                 <span>Password</span>
-                <input
-                  type="password"
-                  required
-                  autoComplete="current-password"
-                  placeholder="Enter your password"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                />
+                <div className="relative flex items-center">
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    required
+                    autoComplete="current-password"
+                    placeholder="Enter your password"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    className="w-full pr-10"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="absolute right-3 text-slate-400 hover:text-slate-700 p-1 focus:outline-none"
+                    title={showPassword ? "Hide password" : "Show password"}
+                  >
+                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
               </label>
 
               <button
@@ -231,7 +250,11 @@ export const PortalQuickSignIn: React.FC<PortalQuickSignInProps> = ({
             </button>
           </p>
         </section>
-        <ChatbotWidget position="bottom-right" title="AHub Assistant" subtitle="Ask me about signing in or AHub" />
+        <ChatbotWidget
+          position="bottom-right"
+          title="AHub Assistant"
+          subtitle="Ask me about signing in or AHub"
+        />
       </div>
     </main>
   )

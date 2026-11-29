@@ -44,19 +44,39 @@ const COLORS = {
 }
 
 const QUICK_ACTIONS: QuickAction[] = [
-  { label: "How AHub works", prompt: "Explain how AHub works and what it does", icon: Sparkles },
-  { label: "For Farmers", prompt: "What can farmers do on AHub?", icon: Sprout },
-  { label: "For Buyers", prompt: "How can buyers find and purchase products?", icon: Truck },
-  { label: "Registration Help", prompt: "How do I register as a farmer?", icon: BookOpen },
-  { label: "Marketplace", prompt: "How does the marketplace work?", icon: Users },
+  {
+    label: "How AHub works",
+    prompt: "Explain how AHub works and what it does",
+    icon: Sparkles,
+  },
+  {
+    label: "For Farmers",
+    prompt: "What can farmers do on AHub?",
+    icon: Sprout,
+  },
+  {
+    label: "For Buyers",
+    prompt: "How can buyers find and purchase products?",
+    icon: Truck,
+  },
+  {
+    label: "Registration Help",
+    prompt: "How do I register as a farmer?",
+    icon: BookOpen,
+  },
+  {
+    label: "Marketplace",
+    prompt: "How does the marketplace work?",
+    icon: Users,
+  },
 ]
 
-export function ChatbotWidget({ 
+export function ChatbotWidget({
   position = "bottom-right",
   title = "AHub Assistant",
   subtitle = "Ask me anything about AHub",
   initialOpen = false,
-}: { 
+}: {
   position?: "bottom-right" | "bottom-left"
   title?: string
   subtitle?: string
@@ -136,7 +156,8 @@ export function ChatbotWidget({
 
       addMessage("assistant", answerContent)
     } catch {
-      const errorMsg = "Connection error. Please check your network and try again."
+      const errorMsg =
+        "Connection error. Please check your network and try again."
       addMessage("assistant", errorMsg)
     } finally {
       setIsLoading(false)
@@ -161,24 +182,51 @@ export function ChatbotWidget({
 
   const getPublicResponse = (question: string): string => {
     const q = question.toLowerCase()
-    
+
     // Security: Refuse to answer questions about authority portals
     const authorityKeywords = [
-      "veterinary", "vet officer", "vet visit", "vet request",
-      "sector vet", "district vet", "province vet", "rab admin", "rab officer",
-      "nsg", "security admin", "national security",
-      "authority portal", "authority dashboard", "authority access",
-      "approve farmer", "approve account", "approval dashboard",
-      "task assignment", "assign task", "field task",
-      "problem resolution", "resolve problem", "field issue",
-      "announcement", "broadcast", "official announcement",
-      "hierarchical approval", "approval hierarchy",
-      "rab ", "province ", "district ", "sector ",
-      "vet dashboard", "vet workspace", "vet tools"
+      "veterinary",
+      "vet officer",
+      "vet visit",
+      "vet request",
+      "sector vet",
+      "district vet",
+      "province vet",
+      "rab admin",
+      "rab officer",
+      "nsg",
+      "security admin",
+      "national security",
+      "authority portal",
+      "authority dashboard",
+      "authority access",
+      "approve farmer",
+      "approve account",
+      "approval dashboard",
+      "task assignment",
+      "assign task",
+      "field task",
+      "problem resolution",
+      "resolve problem",
+      "field issue",
+      "announcement",
+      "broadcast",
+      "official announcement",
+      "hierarchical approval",
+      "approval hierarchy",
+      "rab ",
+      "province ",
+      "district ",
+      "sector ",
+      "vet dashboard",
+      "vet workspace",
+      "vet tools",
     ]
-    
-    const isAuthorityQuestion = authorityKeywords.some(keyword => q.includes(keyword))
-    
+
+    const isAuthorityQuestion = authorityKeywords.some((keyword) =>
+      q.includes(keyword),
+    )
+
     if (isAuthorityQuestion) {
       return `I'm unable to provide information about authority portals (veterinary officers, RAB, NSG, district/province/sector vet dashboards, approval systems, task assignments, or field operations) for security reasons.
 
@@ -189,7 +237,7 @@ I can help you with:
 
 Please ask about farmer/buyer features instead!`
     }
-    
+
     if (q.includes("what") && (q.includes("ahub") || q.includes("hub"))) {
       return `**AHub (Agriculture Hub)** is Rwanda's integrated digital platform connecting farmers, buyers, and agricultural authorities.
 
@@ -202,8 +250,11 @@ Please ask about farmer/buyer features instead!`
 
 **Technology:** React + Node.js + MongoDB + Gemini AI for farming guides`
     }
-    
-    if (q.includes("farm") && (q.includes("register") || q.includes("join") || q.includes("sign up"))) {
+
+    if (
+      q.includes("farm") &&
+      (q.includes("register") || q.includes("join") || q.includes("sign up"))
+    ) {
       return `**To register as a farmer on AHub:**
 
 1. Go to **/get-started** or click "Get Started" on the landing page
@@ -238,7 +289,13 @@ Please ask about farmer/buyer features instead!`
 **Tip:** Use the "All Products" tab to browse everything without searching, or use filters for specific crops/locations.`
     }
 
-    if (q.includes("guide") || q.includes("ai") || q.includes("farming") || q.includes("crop") || q.includes("livestock")) {
+    if (
+      q.includes("guide") ||
+      q.includes("ai") ||
+      q.includes("farming") ||
+      q.includes("crop") ||
+      q.includes("livestock")
+    ) {
       return `**Guide Me - AI Farming Guides:**
 
 Once you have registered plots or livestock units:
@@ -268,7 +325,14 @@ Once you have registered plots or livestock units:
 **For Buyers:** Browse, filter by location/crop, request quantity, chat with farmer.`
     }
 
-    if (q.includes("authority") || q.includes("vet") || q.includes("officer") || q.includes("rab") || q.includes("nsg") || q.includes("approve")) {
+    if (
+      q.includes("authority") ||
+      q.includes("vet") ||
+      q.includes("officer") ||
+      q.includes("rab") ||
+      q.includes("nsg") ||
+      q.includes("approve")
+    ) {
       return `**Authority Hierarchy & Approvals:**
 
 **NSG (National Security) →** Approves RAB Admin accounts
@@ -286,7 +350,12 @@ Once you have registered plots or livestock units:
 **Tools per level:** Dashboard stats, farmer management, task assignment, problem resolution, vet visits, announcements.`
     }
 
-    if (q.includes("help") || q.includes("what can you do") || q.includes("how") || q.includes("features")) {
+    if (
+      q.includes("help") ||
+      q.includes("what can you do") ||
+      q.includes("how") ||
+      q.includes("features")
+    ) {
       return `I can help you with:
 
 **🌱 Platform Overview** - What AHub does and who it's for
@@ -349,14 +418,33 @@ Try clicking one of the quick action buttons below, or type your question!`
           }}
         >
           {/* Header */}
-          <div className="flex items-center justify-between p-4 border-b" style={{ borderColor: COLORS.borderSubtle, backgroundColor: COLORS.bgCard }}>
+          <div
+            className="flex items-center justify-between p-4 border-b"
+            style={{
+              borderColor: COLORS.borderSubtle,
+              backgroundColor: COLORS.bgCard,
+            }}
+          >
             <div className="flex items-center gap-3">
-              <div className="flex items-center justify-center w-10 h-10 rounded-xl" style={{ backgroundColor: `${COLORS.accent}20` }}>
-                <Sparkles className="w-5 h-5" style={{ color: COLORS.accent }} />
+              <div
+                className="flex items-center justify-center w-10 h-10 rounded-xl"
+                style={{ backgroundColor: `${COLORS.accent}20` }}
+              >
+                <Sparkles
+                  className="w-5 h-5"
+                  style={{ color: COLORS.accent }}
+                />
               </div>
               <div>
-                <h3 className="font-semibold text-sm" style={{ color: COLORS.textPrimary }}>{title}</h3>
-                <p className="text-xs" style={{ color: COLORS.textMuted }}>{subtitle}</p>
+                <h3
+                  className="font-semibold text-sm"
+                  style={{ color: COLORS.textPrimary }}
+                >
+                  {title}
+                </h3>
+                <p className="text-xs" style={{ color: COLORS.textMuted }}>
+                  {subtitle}
+                </p>
               </div>
             </div>
             <button
@@ -370,10 +458,18 @@ Try clicking one of the quick action buttons below, or type your question!`
           </div>
 
           {/* Messages */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-4" style={{ maxHeight: "400px", backgroundColor: COLORS.bgCard }}>
+          <div
+            className="flex-1 overflow-y-auto p-4 space-y-4"
+            style={{ maxHeight: "400px", backgroundColor: COLORS.bgCard }}
+          >
             {messages.length === 0 && showQuickActions && (
               <div className="space-y-3">
-                <p className="text-sm font-medium" style={{ color: COLORS.textSecondary }}>How can I help you?</p>
+                <p
+                  className="text-sm font-medium"
+                  style={{ color: COLORS.textSecondary }}
+                >
+                  How can I help you?
+                </p>
                 <div className="grid grid-cols-2 gap-2">
                   {QUICK_ACTIONS.map((action) => (
                     <button
@@ -386,7 +482,10 @@ Try clicking one of the quick action buttons below, or type your question!`
                         color: COLORS.textPrimary,
                       }}
                     >
-                      <action.icon className="w-4 h-4 mb-1" style={{ color: COLORS.accent }} />
+                      <action.icon
+                        className="w-4 h-4 mb-1"
+                        style={{ color: COLORS.accent }}
+                      />
                       <span className="font-medium">{action.label}</span>
                     </button>
                   ))}
@@ -397,29 +496,41 @@ Try clicking one of the quick action buttons below, or type your question!`
             {messages.map((msg) => (
               <div
                 key={msg.id}
-                className={`flex gap-3 ${msg.role === "user" ? "justify-end" : "justify-start"}`}
+                className={`flex gap-3 ${
+                  msg.role === "user" ? "justify-end" : "justify-start"
+                }`}
               >
                 {msg.role === "assistant" && (
-                  <div className="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center" style={{ backgroundColor: `${COLORS.accent}20` }}>
-                    <Sparkles className="w-4 h-4" style={{ color: COLORS.accent }} />
+                  <div
+                    className="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center"
+                    style={{ backgroundColor: `${COLORS.accent}20` }}
+                  >
+                    <Sparkles
+                      className="w-4 h-4"
+                      style={{ color: COLORS.accent }}
+                    />
                   </div>
                 )}
                 <div
                   className={`max-w-[80%] px-4 py-2.5 rounded-2xl text-sm ${
-                    msg.role === "user"
-                      ? "rounded-br-md"
-                      : "rounded-bl-md"
+                    msg.role === "user" ? "rounded-br-md" : "rounded-bl-md"
                   }`}
                   style={{
-                    backgroundColor: msg.role === "user" ? COLORS.accent : COLORS.bgInput,
+                    backgroundColor:
+                      msg.role === "user" ? COLORS.accent : COLORS.bgInput,
                     color: msg.role === "user" ? "#FFFFFF" : COLORS.textPrimary,
-                    border: `1px solid ${msg.role === "user" ? COLORS.accent : COLORS.borderSubtle}`,
+                    border: `1px solid ${
+                      msg.role === "user" ? COLORS.accent : COLORS.borderSubtle
+                    }`,
                   }}
                 >
                   {msg.content}
                 </div>
                 {msg.role === "user" && (
-                  <div className="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs text-white" style={{ backgroundColor: COLORS.accent }}>
+                  <div
+                    className="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs text-white"
+                    style={{ backgroundColor: COLORS.accent }}
+                  >
                     U
                   </div>
                 )}
@@ -428,10 +539,22 @@ Try clicking one of the quick action buttons below, or type your question!`
 
             {isLoading && (
               <div className="flex gap-3 justify-start">
-                <div className="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center animate-pulse" style={{ backgroundColor: `${COLORS.accent}20` }}>
-                  <Sparkles className="w-4 h-4" style={{ color: COLORS.accent }} />
+                <div
+                  className="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center animate-pulse"
+                  style={{ backgroundColor: `${COLORS.accent}20` }}
+                >
+                  <Sparkles
+                    className="w-4 h-4"
+                    style={{ color: COLORS.accent }}
+                  />
                 </div>
-                <div className="px-4 py-2.5 rounded-2xl rounded-bl-md text-sm" style={{ backgroundColor: COLORS.bgInput, color: COLORS.textMuted }}>
+                <div
+                  className="px-4 py-2.5 rounded-2xl rounded-bl-md text-sm"
+                  style={{
+                    backgroundColor: COLORS.bgInput,
+                    color: COLORS.textMuted,
+                  }}
+                >
                   <span className="flex items-center gap-2">
                     <span className="w-4 h-4 border-2 border-transparent border-t-emerald-500 rounded-full animate-spin" />
                     Thinking...
@@ -444,7 +567,14 @@ Try clicking one of the quick action buttons below, or type your question!`
           </div>
 
           {/* Input */}
-          <form onSubmit={handleSubmit} className="p-4 border-t" style={{ borderColor: COLORS.borderSubtle, backgroundColor: COLORS.bgCard }}>
+          <form
+            onSubmit={handleSubmit}
+            className="p-4 border-t"
+            style={{
+              borderColor: COLORS.borderSubtle,
+              backgroundColor: COLORS.bgCard,
+            }}
+          >
             <div className="flex items-center gap-2">
               <input
                 ref={textareaRef}
@@ -467,7 +597,9 @@ Try clicking one of the quick action buttons below, or type your question!`
                 disabled={!inputValue.trim() || isLoading}
                 className="p-2.5 rounded-full flex items-center justify-center transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                 style={{
-                  backgroundColor: inputValue.trim() ? COLORS.accent : COLORS.borderSubtle,
+                  backgroundColor: inputValue.trim()
+                    ? COLORS.accent
+                    : COLORS.borderSubtle,
                   color: inputValue.trim() ? "#FFFFFF" : COLORS.textMuted,
                 }}
                 aria-label="Send message"
@@ -475,7 +607,10 @@ Try clicking one of the quick action buttons below, or type your question!`
                 <Send className="w-5 h-5" />
               </button>
             </div>
-            <p className="mt-2 text-center text-[10px]" style={{ color: COLORS.textMuted }}>
+            <p
+              className="mt-2 text-center text-[10px]"
+              style={{ color: COLORS.textMuted }}
+            >
               AI responses may contain errors. Verify important info.
             </p>
           </form>

@@ -1,0 +1,162 @@
+import React, { useState } from "react"
+import { Outlet, useLocation, useNavigate, Link } from "react-router-dom"
+import {
+  ShoppingBag,
+  ShoppingCart,
+  MessageSquare,
+  Search,
+  LogOut,
+  User,
+  Sprout,
+  ChevronDown,
+} from "lucide-react"
+import { NotificationBell } from "./NotificationBell"
+import { ToastProvider, useAnnounce } from "../lib/announce"
+
+function CustomerLayoutContent() {
+  const [profileOpen, setProfileOpen] = useState(false)
+  const location = useLocation()
+  const navigate = useNavigate()
+  const { announce } = useAnnounce()
+
+  const signOut = () => {
+    localStorage.removeItem("ahub_token")
+    localStorage.removeItem("ahub_user")
+    navigate("/get-started")
+  }
+
+  const isCurrent = (path: string) => location.pathname === path
+
+  const navItems = [
+    { label: "Browse Products", path: "/customer/browse", icon: Search },
+    {
+      label: "My Orders & Messages",
+      path: "/customer/orders",
+      icon: MessageSquare,
+    },
+  ]
+
+  return (
+    <div className="portal-shell min-h-screen px-2 sm:px-6 py-3 sm:py-8 text-slate-800 pb-20 sm:pb-8">
+      <div className="mx-auto max-w-7xl">
+        {/* Header Hero Banner */}
+        <header className="portal-hero mb-4 sm:mb-6 overflow-hidden rounded-2xl sm:rounded-[2rem] p-4 sm:p-8 text-white shadow-xl">
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3 sm:gap-4">
+              <span className="grid size-10 sm:size-14 place-items-center rounded-xl sm:rounded-2xl bg-[#C6F52D]/20 border border-[#C6F52D]/40 text-[#C6F52D]">
+                <ShoppingBag size={24} />
+              </span>
+              <div>
+                <p className="text-[10px] sm:text-xs font-bold uppercase tracking-[0.2em] text-[#C6F52D]">
+                  AGRICULTURE HUB <span className="mx-1 text-white/40">/</span>{" "}
+                  MARKETPLACE
+                </p>
+                <h1 className="mt-0.5 font-[Manrope] text-lg sm:text-3xl font-extrabold text-white leading-tight">
+                  Customer Portal
+                </h1>
+                <p className="hidden sm:block mt-1 text-xs sm:text-sm text-slate-200">
+                  Direct agricultural produce marketplace, orders, and farmer
+                  connection.
+                </p>
+              </div>
+            </div>
+
+            {/* Quick Actions */}
+            <div className="flex items-center gap-2">
+              <NotificationBell announce={announce} />
+              <div className="relative">
+                <button
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs sm:text-sm font-semibold transition hover:bg-[#C6F52D] hover:text-[#07170F] min-h-[44px]"
+                  aria-expanded={profileOpen}
+                  onClick={() => setProfileOpen((v) => !v)}
+                >
+                  <User size={16} />
+                  <span className="hidden sm:inline">Account</span>
+                  <ChevronDown size={14} />
+                </button>
+                {profileOpen && (
+                  <div className="absolute right-0 z-50 mt-2 w-44 rounded-xl border border-slate-200 bg-white p-2 text-slate-700 shadow-xl">
+                    <button
+                      className="w-full rounded-lg px-3 py-2.5 text-left text-xs sm:text-sm font-semibold text-rose-700 hover:bg-rose-50 flex items-center gap-2"
+                      onClick={signOut}
+                    >
+                      <LogOut size={16} />
+                      Sign out
+                    </button>
+                  </div>
+                )}
+              </div>
+              <button
+                className="rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs sm:text-sm font-semibold transition hover:bg-[#C6F52D] hover:text-[#07170F] min-h-[44px]"
+                onClick={() => navigate("/get-started")}
+              >
+                Switch role
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Top Navigation */}
+        <nav
+          aria-label="Customer Navigation"
+          className="portal-nav sticky top-2 z-30 mb-5 flex gap-2 overflow-x-auto rounded-xl sm:rounded-2xl border border-slate-200/80 bg-white/95 p-1.5 sm:p-2 shadow-md backdrop-blur-md"
+        >
+          {navItems.map(({ label, path, icon: Icon }) => {
+            const active = isCurrent(path)
+            return (
+              <Link
+                key={path}
+                to={path}
+                className={`inline-flex shrink-0 items-center gap-2 rounded-lg sm:rounded-xl px-4 py-2.5 text-xs sm:text-sm font-bold transition focus:outline-none min-h-[44px] ${
+                  active
+                    ? "bg-[#C6F52D] text-[#07170F] shadow-sm"
+                    : "text-slate-600 hover:bg-[#C6F52D]/15 hover:text-emerald-950"
+                }`}
+              >
+                <Icon size={16} />
+                <span>{label}</span>
+              </Link>
+            )
+          })}
+        </nav>
+
+        {/* Outlet for standalone page */}
+        <main className="w-full min-w-0">
+          <Outlet />
+        </main>
+      </div>
+
+      {/* Mobile Bottom Bar */}
+      <div className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 border-t border-slate-200 px-4 py-2 flex justify-around items-center backdrop-blur-md shadow-lg">
+        {navItems.map(({ label, path, icon: Icon }) => {
+          const active = isCurrent(path)
+          return (
+            <Link
+              key={path}
+              to={path}
+              className={`flex flex-col items-center justify-center px-4 py-1 rounded-xl transition text-[10px] font-bold min-h-[44px] ${
+                active
+                  ? "text-emerald-700 font-extrabold"
+                  : "text-slate-500 hover:text-slate-900"
+              }`}
+            >
+              <Icon
+                size={20}
+                className={active ? "text-emerald-700" : "text-slate-500"}
+              />
+              <span>{label}</span>
+            </Link>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+export function CustomerLayout() {
+  return (
+    <ToastProvider>
+      <CustomerLayoutContent />
+    </ToastProvider>
+  )
+}

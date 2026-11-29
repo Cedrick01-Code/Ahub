@@ -1,4 +1,5 @@
 import React, { useState } from "react"
+import { Eye, EyeOff } from "lucide-react"
 import { PORTAL_CONFIGS, PortalType } from "../shared"
 import { t } from "../lib/i18n.js"
 import { authApi, type AuthResult } from "../lib/authApi"
@@ -22,6 +23,7 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
   const story = getPortalWelcome(portal, "login")
   const [contact, setContact] = useState("")
   const [password, setPassword] = useState("")
+  const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const [activeTab, setActiveTab] = useState<"login" | "register" | "activate">(
@@ -174,14 +176,25 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
             </label>
             <label>
               <span>Password</span>
-              <input
-                type="password"
-                required
-                autoComplete="current-password"
-                placeholder="Enter your password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
+              <div className="relative flex items-center">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  required
+                  autoComplete="current-password"
+                  placeholder="Enter your password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 text-slate-400 hover:text-slate-700 p-1 focus:outline-none"
+                  title={showPassword ? "Hide password" : "Show password"}
+                >
+                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
             </label>
 
             <button

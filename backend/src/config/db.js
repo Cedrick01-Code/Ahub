@@ -6,8 +6,8 @@ export const connectDB = async () => {
   mongoose.set('strictQuery', true);
 
   await mongoose.connect(uri, {
-    serverSelectionTimeoutMS: 30000,
-    connectTimeoutMS: 30000,
+    serverSelectionTimeoutMS: 8000,
+    connectTimeoutMS: 8000,
     maxPoolSize: 20,
   });
 

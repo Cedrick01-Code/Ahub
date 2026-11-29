@@ -4,12 +4,9 @@ import {
   Search,
   MoreHorizontal,
   Send,
-  Paperclip,
   Brain,
   Globe,
-  ChevronLeft,
   Loader2,
-  Clock,
   Menu,
   X,
   Trash2,
@@ -23,13 +20,10 @@ import {
   Gift,
   PanelLeft,
   Image as ImageIcon,
-  BookOpen,
-  Puzzle,
   Compass,
   Mic,
   Sparkles,
   ChevronRight,
-  FolderGit2,
   Sprout,
 } from "lucide-react"
 
@@ -66,34 +60,16 @@ const SUGGESTION_PROMPTS = [
   {
     icon: Globe,
     title: "Market Prices",
-    prompt: "What are the latest potato and cassava prices in local Rwandan markets?",
+    prompt:
+      "What are the latest potato and cassava prices in local Rwandan markets?",
   },
   {
     icon: Compass,
     title: "Planting Season",
-    prompt: "Which crops are recommended for Season A planting in Eastern Province?",
+    prompt:
+      "Which crops are recommended for Season A planting in Eastern Province?",
   },
 ]
-
-// Project color palette (Dark Emerald Theme matching AHub)
-const COLORS = {
-  bgMain: "#0A1A12",
-  bgSidebar: "#0D2218",
-  bgCard: "#123D30",
-  bgInput: "#133A2B",
-  bgHover: "#1B4D3A",
-  bgActive: "#1E5D3D",
-  borderMain: "#27875B",
-  borderSubtle: "#184734",
-  accent: "#10B981",
-  accentGlow: "rgba(16, 185, 129, 0.35)",
-  accentHover: "#059669",
-  textPrimary: "#FFFFFF",
-  textSecondary: "#A8D5BA",
-  textMuted: "#6B9B7B",
-  textPlaceholder: "#4E7A5E",
-  blueButton: "#2563EB",
-}
 
 export function AIChat() {
   const [sidebarOpen, setSidebarOpen] = useState(true)
@@ -103,13 +79,12 @@ export function AIChat() {
   const [inputValue, setInputValue] = useState("")
   const [isLoading, setIsLoading] = useState(false)
   const [showDeepThink, setShowDeepThink] = useState(false)
-  const [showSearchMode, setShowSearchMode] = useState(false)
   const [isVoiceActive, setIsVoiceActive] = useState(false)
   const [searchQuery, setSearchQuery] = useState("")
   const [showSearchInput, setShowSearchInput] = useState(false)
 
   // 24-hour inactivity check state
-  const [is24hInactivityWindow, setIs24hInactivityWindow] = useState<boolean>(() => {
+  const [is24hInactivityWindow] = useState<boolean>(() => {
     try {
       const lastOpenedStr = localStorage.getItem(LAST_ACTIVITY_KEY)
       if (!lastOpenedStr) return true
@@ -146,9 +121,6 @@ export function AIChat() {
     null,
   )
   const [showAuthPrompt, setShowAuthPrompt] = useState(false)
-  const [openMenuSessionId, setOpenMenuSessionId] = useState<string | null>(
-    null,
-  )
 
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -172,7 +144,6 @@ export function AIChat() {
   }, [])
 
   const userName = getUserName()
-  const userFirstName = userName.split(" ")[0] || "Farmer"
 
   const getUserInitials = (name: string) => {
     if (!name || name === "Guest") return "AH"
@@ -254,7 +225,8 @@ export function AIChat() {
     saveSessions([newSession, ...sessions])
     setActiveSessionId(newSessionId)
     setInputValue("")
-    setIsNewChatClicked(true) // Ensure prompt cards do NOT appear on New Chat
+    setIsNewChatClicked(true)
+    setMobileSidebarOpen(false)
     if (textareaRef.current) textareaRef.current.style.height = "auto"
   }
 
@@ -266,7 +238,6 @@ export function AIChat() {
     if (activeSessionId === sessionId) {
       setActiveSessionId(updated.length > 0 ? updated[0].id : null)
     }
-    setOpenMenuSessionId(null)
   }
 
   // Start Renaming Chat Session
@@ -274,7 +245,6 @@ export function AIChat() {
     e?.stopPropagation()
     setEditingSessionId(session.id)
     setEditingTitleText(session.title)
-    setOpenMenuSessionId(null)
   }
 
   // Save Renamed Chat Title
@@ -295,7 +265,6 @@ export function AIChat() {
   const sendPromptToBackend = async (
     promptText: string,
     targetSessionId: string,
-    isRetry = false,
   ) => {
     const token = getToken()
     if (!token) {
@@ -368,12 +337,11 @@ export function AIChat() {
     }
   }
 
-  // Unified Submit Prompt Handler (For both typing and clicking prompt cards)
+  // Unified Submit Prompt Handler
   const submitPrompt = async (promptText: string) => {
     const text = promptText.trim()
     if (!text || isLoading) return
 
-    // Update 24h activity timestamp
     try {
       localStorage.setItem(LAST_ACTIVITY_KEY, Date.now().toString())
     } catch {
@@ -412,7 +380,6 @@ export function AIChat() {
       createdAt: new Date().toISOString(),
     }
 
-    // Append user message immediately
     setSessions((prevSessions) => {
       const next = prevSessions.map((s) => {
         if (s.id === targetId) {
@@ -458,7 +425,6 @@ export function AIChat() {
     const msgIndex = currentSess.messages.findIndex((m) => m.id === msgId)
     if (msgIndex === -1) return
 
-    // Truncate messages up to the edited user question
     const updatedMessages = currentSess.messages.slice(0, msgIndex)
 
     const editedUserMsg: ChatMessage = {
@@ -480,7 +446,7 @@ export function AIChat() {
     setEditingMessageId(null)
     setEditingMessageText("")
 
-    await sendPromptToBackend(newText, activeSessionId, true)
+    await sendPromptToBackend(newText, activeSessionId)
   }
 
   // Copy message text
@@ -496,7 +462,6 @@ export function AIChat() {
     const currentSess = sessions.find((s) => s.id === activeSessionId)
     if (!currentSess) return
 
-    // Find previous user message
     let prevUserMsgText = ""
     for (let i = asstMsgIndex - 1; i >= 0; i--) {
       if (currentSess.messages[i].role === "user") {
@@ -507,7 +472,6 @@ export function AIChat() {
 
     if (!prevUserMsgText) return
 
-    // Remove the old assistant answer
     const newMessages = currentSess.messages.filter(
       (_, idx) => idx !== asstMsgIndex,
     )
@@ -516,7 +480,7 @@ export function AIChat() {
     )
     saveSessions(updatedSessions)
 
-    await sendPromptToBackend(prevUserMsgText, activeSessionId, true)
+    await sendPromptToBackend(prevUserMsgText, activeSessionId)
   }
 
   // Toggle rating
@@ -568,10 +532,9 @@ export function AIChat() {
 
   const adjustHeight = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     e.target.style.height = "auto"
-    e.target.style.height = `${Math.min(e.target.scrollHeight, 200)}px`
+    e.target.style.height = `${Math.min(e.target.scrollHeight, 180)}px`
   }
 
-  // Filter sessions by search query
   const filteredSessions = sessions.filter(
     (s) =>
       s.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -581,72 +544,58 @@ export function AIChat() {
   )
 
   return (
-    <div
-      className="flex h-full w-full min-h-[550px] text-white font-sans overflow-hidden relative rounded-2xl"
-      style={{ backgroundColor: COLORS.bgMain }}
-    >
-      {/* Mobile sidebar toggle */}
+    <div className="flex h-full w-full min-h-[500px] bg-[#F8FAF8] text-slate-900 font-sans overflow-hidden relative rounded-2xl border border-slate-200 shadow-sm">
+      {/* Mobile sidebar toggle button */}
       <button
-        className="absolute top-3 left-3 z-30 lg:hidden p-2 rounded-lg text-white"
+        className="absolute top-3 left-3 z-30 lg:hidden p-2 rounded-xl bg-white text-slate-800 border border-slate-200 shadow-xs"
         onClick={() => setMobileSidebarOpen(!mobileSidebarOpen)}
-        style={{ backgroundColor: COLORS.bgCard }}
         aria-label="Toggle sidebar"
       >
-        <Menu className="w-5 h-5" />
+        <Menu className="w-5 h-5 text-slate-700" />
       </button>
 
-      {/* Sidebar - ChatGPT Style */}
+      {/* Sidebar - Clean Light Theme */}
       <aside
         ref={sidebarRef}
-        className={`h-full z-10 flex flex-col transition-all duration-300 ease-in-out shrink-0 ${
+        className={`h-full z-30 flex flex-col transition-all duration-300 ease-in-out shrink-0 bg-white border-r border-slate-200 ${
           sidebarOpen ? "w-[260px]" : "w-[56px]"
         } ${
           mobileSidebarOpen
-            ? "absolute inset-y-0 left-0 z-30 w-[260px]"
-            : "hidden sm:flex"
+            ? "absolute inset-y-0 left-0 z-40 w-[260px] shadow-2xl"
+            : "hidden lg:flex"
         }`}
-        style={{
-          backgroundColor: COLORS.bgSidebar,
-          borderRight: `1px solid ${COLORS.borderSubtle}`,
-        }}
       >
         {/* Mobile close button */}
         <button
-          className="lg:hidden absolute top-3 right-3 z-50 p-1.5 rounded-lg text-white"
+          className="lg:hidden absolute top-3 right-3 z-50 p-1.5 rounded-lg text-slate-500 hover:text-slate-900"
           onClick={() => setMobileSidebarOpen(false)}
-          style={{ backgroundColor: COLORS.bgCard }}
         >
           <X className="w-5 h-5" />
         </button>
 
         {/* Top Sidebar Header */}
-        <div className="flex items-center justify-between h-[56px] px-3 border-b border-[#184734]">
+        <div className="flex items-center justify-between h-[56px] px-3.5 border-b border-slate-200">
           <div className="flex items-center gap-2.5 overflow-hidden">
-            <div
-              className="flex items-center justify-center w-7 h-7 rounded-lg"
-              style={{
-                background: `linear-gradient(135deg, ${COLORS.accent} 0%, ${COLORS.accentHover} 100%)`,
-              }}
-            >
-              <Sparkles className="w-4 h-4 text-white" />
+            <div className="flex items-center justify-center w-7 h-7 rounded-lg bg-[#C6F52D] text-[#07170F] font-bold">
+              <Sparkles className="w-4 h-4 text-[#07170F]" />
             </div>
             {sidebarOpen && (
-              <span className="font-semibold text-base text-white tracking-wide">
-                AHub
+              <span className="font-extrabold text-base text-slate-900 tracking-wide">
+                AHub AI
               </span>
             )}
           </div>
           <div className="flex items-center gap-1">
             <button
               onClick={() => setShowSearchInput(!showSearchInput)}
-              className="p-1.5 rounded-lg hover:bg-[#1B4D3A] text-[#6B9B7B] hover:text-white transition-colors"
+              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-900 transition-colors"
               title="Search chats"
             >
               <Search className="w-4 h-4" />
             </button>
             <button
               onClick={() => setSidebarOpen(!sidebarOpen)}
-              className="p-1.5 rounded-lg hover:bg-[#1B4D3A] text-[#6B9B7B] hover:text-white transition-colors"
+              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-900 transition-colors hidden lg:block"
               title={sidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
             >
               <PanelLeft className="w-4 h-4" />
@@ -654,7 +603,7 @@ export function AIChat() {
           </div>
         </div>
 
-        {/* Search bar input toggle */}
+        {/* Search bar */}
         {sidebarOpen && showSearchInput && (
           <div className="px-3 pt-2">
             <input
@@ -662,57 +611,44 @@ export function AIChat() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search history..."
-              className="w-full bg-[#133A2B] text-white text-xs px-3 py-1.5 rounded-lg outline-none border border-[#27875B] placeholder-[#4E7A5E]"
+              className="w-full bg-slate-50 text-slate-900 text-xs px-3 py-1.5 rounded-lg outline-none border border-slate-200 placeholder-slate-400"
             />
           </div>
         )}
 
-        {/* New Chat Pill Button */}
+        {/* New Chat Button */}
         <div className="p-3">
           <button
             onClick={handleNewChat}
-            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg transition-all text-left group border border-transparent hover:border-[#27875B]"
-            style={{ backgroundColor: COLORS.bgCard }}
-            onMouseEnter={(e) =>
-              (e.currentTarget.style.backgroundColor = COLORS.bgHover)
-            }
-            onMouseLeave={(e) =>
-              (e.currentTarget.style.backgroundColor = COLORS.bgCard)
-            }
+            className="w-full flex items-center justify-center sm:justify-start gap-2.5 px-3.5 py-2.5 rounded-xl transition-all text-left bg-[#C6F52D] hover:bg-[#b8e624] text-[#07170F] font-extrabold text-xs sm:text-sm shadow-xs"
           >
-            <Plus className="w-4 h-4 text-white group-hover:scale-110 transition-transform" />
-            {sidebarOpen && (
-              <span className="font-medium text-sm text-white">New chat</span>
-            )}
+            <Plus className="w-4 h-4 text-[#07170F]" />
+            {sidebarOpen && <span>New chat</span>}
           </button>
         </div>
 
-        {/* AHub Standard Navigation Options */}
+        {/* Navigation items */}
         {sidebarOpen && (
-          <div className="px-3 py-1 space-y-0.5 text-xs text-[#A8D5BA] border-b border-[#184734] pb-2">
-            <button className="w-full flex items-center gap-3 px-3 py-1.5 rounded-lg hover:bg-[#1B4D3A] transition-colors text-left">
-              <ImageIcon className="w-4 h-4 text-[#6B9B7B]" />
+          <div className="px-3 py-1 space-y-0.5 text-xs text-slate-600 border-b border-slate-100 pb-2">
+            <button className="w-full flex items-center gap-3 px-3 py-1.5 rounded-lg hover:bg-slate-100 transition-colors text-left font-medium">
+              <ImageIcon className="w-4 h-4 text-slate-400" />
               <span>Images</span>
             </button>
-            <button className="w-full flex items-center gap-3 px-3 py-1.5 rounded-lg hover:bg-[#1B4D3A] transition-colors text-left">
-              <Compass className="w-4 h-4 text-[#6B9B7B]" />
+            <button className="w-full flex items-center gap-3 px-3 py-1.5 rounded-lg hover:bg-slate-100 transition-colors text-left font-medium">
+              <Compass className="w-4 h-4 text-slate-400" />
               <span>Explore</span>
             </button>
-            <div className="pt-1 text-[11px] font-semibold text-[#6B9B7B] uppercase px-3 tracking-wider flex items-center gap-1 cursor-pointer hover:text-white">
-              <span>Projects</span>
-              <ChevronRight className="w-3 h-3" />
-            </div>
           </div>
         )}
 
-        {/* History / Recents Section */}
+        {/* Recents list */}
         <div className="flex-1 overflow-y-auto px-2 py-2">
           {sidebarOpen && (
-            <p className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-[#6B9B7B]">
+            <p className="px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
               Recents
             </p>
           )}
-          <ul className="space-y-0.5">
+          <ul className="space-y-1">
             {filteredSessions.map((session) => {
               const isActive = session.id === activeSessionId
               const isEditing = editingSessionId === session.id
@@ -720,7 +656,7 @@ export function AIChat() {
               return (
                 <li key={session.id} className="relative group">
                   {isEditing ? (
-                    <div className="flex items-center gap-1 px-2 py-1 bg-[#133A2B] rounded-lg border border-[#27875B]">
+                    <div className="flex items-center gap-1 px-2 py-1 bg-slate-100 rounded-lg border border-slate-300">
                       <input
                         ref={renameInputRef}
                         type="text"
@@ -730,52 +666,41 @@ export function AIChat() {
                           if (e.key === "Enter") handleSaveRename(session.id)
                           if (e.key === "Escape") setEditingSessionId(null)
                         }}
-                        className="w-full bg-transparent text-xs text-white outline-none"
+                        className="w-full bg-transparent text-xs text-slate-900 outline-none"
                       />
                       <button
                         onClick={() => handleSaveRename(session.id)}
-                        className="p-1 hover:text-emerald-400 text-white"
+                        className="p-1 hover:text-emerald-700 text-slate-700"
                       >
                         <Check className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => setEditingSessionId(null)}
-                        className="p-1 hover:text-red-400 text-gray-400"
-                      >
-                        <X className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   ) : (
                     <div
-                      onClick={() => setActiveSessionId(session.id)}
-                      className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs cursor-pointer transition-colors ${
+                      onClick={() => {
+                        setActiveSessionId(session.id)
+                        setMobileSidebarOpen(false)
+                      }}
+                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs cursor-pointer transition-colors ${
                         isActive
-                          ? "bg-[#1E5D3D] text-white font-medium"
-                          : "text-[#A8D5BA] hover:bg-[#1B4D3A] hover:text-white"
+                          ? "bg-[#07170F] text-white font-bold"
+                          : "text-slate-700 hover:bg-slate-100"
                       }`}
                     >
                       <span className="truncate pr-2">{session.title}</span>
-
-                      {/* Action buttons on hover */}
                       {sidebarOpen && (
-                        <div
-                          className={`flex items-center gap-1 ${
-                            isActive
-                              ? "opacity-100"
-                              : "opacity-0 group-hover:opacity-100"
-                          } transition-opacity`}
-                        >
+                        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                           <button
                             onClick={(e) => handleStartRename(session, e)}
-                            className="p-1 text-[#6B9B7B] hover:text-white hover:bg-[#123D30] rounded transition-colors"
-                            title="Rename chat"
+                            className="p-1 text-slate-400 hover:text-slate-900 rounded"
+                            title="Rename"
                           >
                             <Edit2 className="w-3 h-3" />
                           </button>
                           <button
                             onClick={(e) => handleDeleteSession(session.id, e)}
-                            className="p-1 text-[#6B9B7B] hover:text-red-400 hover:bg-[#123D30] rounded transition-colors"
-                            title="Delete chat"
+                            className="p-1 text-slate-400 hover:text-rose-600 rounded"
+                            title="Delete"
                           >
                             <Trash2 className="w-3 h-3" />
                           </button>
@@ -788,41 +713,28 @@ export function AIChat() {
             })}
 
             {filteredSessions.length === 0 && sidebarOpen && (
-              <div className="px-3 py-4 text-center text-xs text-[#6B9B7B]">
+              <div className="px-3 py-4 text-center text-xs text-slate-400">
                 No recents found
               </div>
             )}
           </ul>
         </div>
 
-        {/* Bottom User Profile Section - Matching ChatGPT */}
-        <div
-          className="p-3 border-t border-[#184734]"
-          style={{ backgroundColor: COLORS.bgSidebar }}
-        >
+        {/* User profile footer */}
+        <div className="p-3 border-t border-slate-200 bg-white">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div
-                className="w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs text-white shrink-0"
-                style={{
-                  background: `linear-gradient(135deg, ${COLORS.accent} 0%, ${COLORS.accentHover} 100%)`,
-                }}
-              >
+              <div className="w-7 h-7 rounded-full bg-[#07170F] text-[#C6F52D] flex items-center justify-center font-bold text-xs shrink-0">
                 {userInitials}
               </div>
               {sidebarOpen && (
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-white truncate">
+                  <p className="text-xs font-bold text-slate-900 truncate">
                     {userName}
                   </p>
                 </div>
               )}
             </div>
-            {sidebarOpen && (
-              <button className="p-1.5 text-[#6B9B7B] hover:text-white rounded-lg hover:bg-[#1B4D3A] transition-colors">
-                <MoreHorizontal className="w-4 h-4" />
-              </button>
-            )}
           </div>
         </div>
       </aside>
@@ -830,7 +742,7 @@ export function AIChat() {
       {/* Mobile overlay */}
       {mobileSidebarOpen && (
         <div
-          className="absolute inset-0 z-30 lg:hidden bg-black/60 backdrop-blur-sm"
+          className="fixed inset-0 z-30 lg:hidden bg-black/50 backdrop-blur-xs"
           onClick={() => setMobileSidebarOpen(false)}
         />
       )}
@@ -838,60 +750,59 @@ export function AIChat() {
       {/* Main Chat Workspace */}
       <main className="flex-1 flex flex-col h-full min-w-0 overflow-hidden relative">
         {/* Top Header Bar */}
-        <header className="h-[56px] flex items-center justify-between px-6 border-b border-[#184734] bg-[#0A1A12] z-10 shrink-0">
+        <header className="h-[56px] flex items-center justify-between px-4 sm:px-6 border-b border-slate-200 bg-white z-10 shrink-0">
           <div className="flex items-center gap-3">
             {!sidebarOpen && (
               <button
                 onClick={() => setSidebarOpen(true)}
-                className="p-1.5 rounded-lg hover:bg-[#1B4D3A] text-[#6B9B7B] hover:text-white transition-colors"
+                className="hidden lg:block p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-900 transition-colors"
                 title="Expand sidebar"
               >
                 <PanelLeft className="w-5 h-5" />
               </button>
             )}
-            <h2 className="text-sm font-semibold text-white truncate">
+            <h2 className="text-xs sm:text-sm font-extrabold text-slate-900 truncate pl-8 lg:pl-0">
               {activeSession ? activeSession.title : "AHub Assistant"}
             </h2>
           </div>
         </header>
 
         {/* Scrollable Chat Viewport */}
-        <div className="flex-1 overflow-y-auto p-4 md:p-8 flex flex-col items-center">
+        <div className="flex-1 overflow-y-auto p-3 sm:p-6 flex flex-col items-center">
           <div className="w-full max-w-3xl flex flex-col items-center flex-1">
-            {/* Empty State / Welcome Screen - Only show suggestion cards on first open within 24h inactivity window */}
+            {/* Empty State / Welcome Screen */}
             {(!currentMessages || currentMessages.length === 0) &&
               !isLoading && (
-                <div className="flex-1 flex flex-col items-center justify-center text-center my-auto py-8 px-4 w-full">
-                  <div
-                    className="w-12 h-12 rounded-2xl flex items-center justify-center mb-4 shadow-xl shrink-0"
-                    style={{
-                      background: `linear-gradient(135deg, ${COLORS.accent} 0%, ${COLORS.accentHover} 100%)`,
-                    }}
-                  >
-                    <Sparkles className="w-6 h-6 text-white" />
+                <div className="flex-1 flex flex-col items-center justify-center text-center my-auto py-6 px-3 w-full">
+                  <div className="w-12 h-12 rounded-2xl bg-[#07170F] text-[#C6F52D] flex items-center justify-center mb-3 shadow-md shrink-0">
+                    <Sparkles className="w-6 h-6" />
                   </div>
-                  <p className="text-xs md:text-sm text-[#A8D5BA] max-w-md mb-8">
-                    Ask about Rwandan agriculture, crop disease, livestock care, market prices, or farming loans.
+                  <h3 className="text-base sm:text-lg font-extrabold text-slate-900 mb-1">
+                    What can I help you with today?
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-600 max-w-md mb-6">
+                    Ask about Rwandan agriculture, crop disease, livestock care,
+                    market prices, or farming loans.
                   </p>
 
-                  {/* Suggestion prompt cards: Only appear on 24h inactivity window and NOT on New Chat */}
+                  {/* Suggestion prompt cards */}
                   {is24hInactivityWindow && !isNewChatClicked && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full max-w-2xl text-left">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3 w-full max-w-2xl text-left">
                       {SUGGESTION_PROMPTS.map((item, index) => {
                         const IconComp = item.icon
                         return (
                           <button
                             key={index}
                             onClick={() => submitPrompt(item.prompt)}
-                            className="p-3.5 rounded-xl bg-[#133A2B] hover:bg-[#1B4D3A] border border-[#27875B]/50 hover:border-[#27875B] transition-all flex flex-col gap-1.5 group text-left shadow-sm cursor-pointer"
+                            className="p-3 sm:p-3.5 rounded-2xl bg-white hover:bg-slate-50 border border-slate-200 hover:border-[#C6F52D] transition-all flex flex-col gap-1.5 group text-left shadow-xs cursor-pointer"
                           >
                             <div className="flex items-center gap-2">
-                              <IconComp className="w-4 h-4 text-[#10B981] group-hover:scale-110 transition-transform" />
-                              <span className="text-xs font-semibold text-white">
+                              <IconComp className="w-4 h-4 text-emerald-700 group-hover:scale-105 transition-transform" />
+                              <span className="text-xs font-bold text-slate-900">
                                 {item.title}
                               </span>
                             </div>
-                            <p className="text-[11px] text-[#A8D5BA] leading-snug line-clamp-2">
+                            <p className="text-[11px] text-slate-500 leading-snug line-clamp-2">
                               "{item.prompt}"
                             </p>
                           </button>
@@ -903,7 +814,7 @@ export function AIChat() {
               )}
 
             {/* Conversation Messages */}
-            <div className="w-full flex flex-col gap-6 my-4">
+            <div className="w-full flex flex-col gap-4 sm:gap-5 my-3">
               {currentMessages.map((msg, idx) => {
                 const isUser = msg.role === "user"
                 const isEditingThis = editingMessageId === msg.id
@@ -911,47 +822,40 @@ export function AIChat() {
                 return (
                   <div
                     key={msg.id || idx}
-                    className={`flex gap-4 w-full group ${
+                    className={`flex gap-2.5 sm:gap-3.5 w-full group ${
                       isUser ? "justify-end" : "justify-start"
                     }`}
                   >
                     {!isUser && (
-                      <div
-                        className="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center shadow-lg"
-                        style={{
-                          background: `linear-gradient(135deg, ${COLORS.accent} 0%, ${COLORS.accentHover} 100%)`,
-                        }}
-                      >
-                        <Sparkles className="w-4 h-4 text-white" />
+                      <div className="flex-shrink-0 w-8 h-8 rounded-full bg-[#07170F] text-[#C6F52D] flex items-center justify-center font-bold text-xs shadow-xs">
+                        <Sparkles className="w-4 h-4" />
                       </div>
                     )}
 
                     <div
-                      className={`max-w-[85%] flex flex-col gap-2 ${
+                      className={`max-w-[88%] sm:max-w-[82%] flex flex-col gap-1.5 ${
                         isUser ? "items-end" : "items-start"
                       }`}
                     >
-                      {/* Message Content or Edit Textarea */}
                       {isEditingThis ? (
-                        <div className="w-full bg-[#133A2B] p-3 rounded-2xl border border-[#27875B] flex flex-col gap-2">
+                        <div className="w-full bg-white p-3 rounded-2xl border border-slate-300 flex flex-col gap-2 shadow-xs">
                           <textarea
                             value={editingMessageText}
                             onChange={(e) =>
                               setEditingMessageText(e.target.value)
                             }
-                            className="w-full bg-transparent text-white text-sm outline-none resize-none min-h-[80px]"
+                            className="w-full bg-transparent text-slate-900 text-xs sm:text-sm outline-none resize-none min-h-[70px]"
                           />
                           <div className="flex justify-end gap-2">
                             <button
                               onClick={() => setEditingMessageId(null)}
-                              className="px-3 py-1 text-xs rounded-lg bg-[#123D30] text-[#A8D5BA] hover:text-white"
+                              className="px-3 py-1 text-xs rounded-lg bg-slate-100 text-slate-600 hover:text-slate-900"
                             >
                               Cancel
                             </button>
                             <button
                               onClick={() => handleSaveEditQuestion(msg.id)}
-                              className="px-3 py-1 text-xs rounded-lg font-medium text-black"
-                              style={{ backgroundColor: COLORS.accent }}
+                              className="px-3 py-1 text-xs rounded-lg font-bold text-[#07170F] bg-[#C6F52D] hover:bg-[#b8e624]"
                             >
                               Save & Submit
                             </button>
@@ -959,26 +863,25 @@ export function AIChat() {
                         </div>
                       ) : (
                         <div
-                          className={`px-5 py-3.5 rounded-2xl text-sm leading-relaxed whitespace-pre-wrap ${
+                          className={`px-4 py-3 rounded-2xl text-xs sm:text-sm leading-relaxed whitespace-pre-wrap ${
                             isUser
-                              ? "bg-[#133A2B] text-white rounded-br-sm border border-[#27875B]"
-                              : "bg-transparent text-white border border-[#184734]"
+                              ? "bg-[#07170F] text-white rounded-tr-none shadow-xs font-medium"
+                              : "bg-white text-slate-800 border border-slate-200 rounded-tl-none shadow-xs"
                           }`}
                         >
                           {msg.content}
                         </div>
                       )}
 
-                      {/* Message Toolbar Actions */}
                       {!isEditingThis && (
-                        <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity text-[#6B9B7B] px-1">
+                        <div className="flex items-center gap-1.5 text-slate-400 px-1 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
                           {isUser ? (
                             <button
                               onClick={() => {
                                 setEditingMessageId(msg.id)
                                 setEditingMessageText(msg.content)
                               }}
-                              className="p-1 hover:text-white hover:bg-[#123D30] rounded"
+                              className="p-1 hover:text-slate-900 hover:bg-slate-200/60 rounded"
                               title="Edit question"
                             >
                               <Edit2 className="w-3.5 h-3.5" />
@@ -987,11 +890,11 @@ export function AIChat() {
                             <>
                               <button
                                 onClick={() => handleCopy(msg.content, msg.id)}
-                                className="p-1 hover:text-white hover:bg-[#123D30] rounded transition-colors"
+                                className="p-1 hover:text-slate-900 hover:bg-slate-200/60 rounded transition-colors"
                                 title="Copy response"
                               >
                                 {copiedMessageId === msg.id ? (
-                                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
                                 ) : (
                                   <Copy className="w-3.5 h-3.5" />
                                 )}
@@ -999,7 +902,7 @@ export function AIChat() {
 
                               <button
                                 onClick={() => handleRegenerate(idx)}
-                                className="p-1 hover:text-white hover:bg-[#123D30] rounded transition-colors"
+                                className="p-1 hover:text-slate-900 hover:bg-slate-200/60 rounded transition-colors"
                                 title="Regenerate answer"
                               >
                                 <RotateCcw className="w-3.5 h-3.5" />
@@ -1009,12 +912,11 @@ export function AIChat() {
                                 onClick={() =>
                                   handleToggleRating(msg.id, "like")
                                 }
-                                className={`p-1 hover:text-white hover:bg-[#123D30] rounded transition-colors ${
+                                className={`p-1 hover:text-slate-900 hover:bg-slate-200/60 rounded transition-colors ${
                                   msg.rating === "like"
-                                    ? "text-emerald-400"
+                                    ? "text-emerald-600 font-bold"
                                     : ""
                                 }`}
-                                title="Good response"
                               >
                                 <ThumbsUp className="w-3.5 h-3.5" />
                               </button>
@@ -1023,22 +925,22 @@ export function AIChat() {
                                 onClick={() =>
                                   handleToggleRating(msg.id, "dislike")
                                 }
-                                className={`p-1 hover:text-white hover:bg-[#123D30] rounded transition-colors ${
-                                  msg.rating === "dislike" ? "text-red-400" : ""
+                                className={`p-1 hover:text-slate-900 hover:bg-slate-200/60 rounded transition-colors ${
+                                  msg.rating === "dislike"
+                                    ? "text-rose-600 font-bold"
+                                    : ""
                                 }`}
-                                title="Bad response"
                               >
                                 <ThumbsDown className="w-3.5 h-3.5" />
                               </button>
 
                               <button
                                 onClick={() => handleSpeak(msg.content, msg.id)}
-                                className={`p-1 hover:text-white hover:bg-[#123D30] rounded transition-colors ${
+                                className={`p-1 hover:text-slate-900 hover:bg-slate-200/60 rounded transition-colors ${
                                   speakingMessageId === msg.id
-                                    ? "text-emerald-400"
+                                    ? "text-emerald-600"
                                     : ""
                                 }`}
-                                title="Read aloud"
                               >
                                 <Volume2 className="w-3.5 h-3.5" />
                               </button>
@@ -1049,12 +951,7 @@ export function AIChat() {
                     </div>
 
                     {isUser && (
-                      <div
-                        className="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs text-white shadow-md"
-                        style={{
-                          background: `linear-gradient(135deg, ${COLORS.accent} 0%, ${COLORS.accentHover} 100%)`,
-                        }}
-                      >
+                      <div className="flex-shrink-0 w-8 h-8 rounded-full bg-[#C6F52D] text-[#07170F] flex items-center justify-center font-extrabold text-xs shadow-xs">
                         {userInitials}
                       </div>
                     )}
@@ -1062,19 +959,13 @@ export function AIChat() {
                 )
               })}
 
-              {/* Loading Indicator */}
               {isLoading && (
-                <div className="flex gap-4 w-full">
-                  <div
-                    className="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center"
-                    style={{
-                      background: `linear-gradient(135deg, ${COLORS.accent} 0%, ${COLORS.accentHover} 100%)`,
-                    }}
-                  >
-                    <Sparkles className="w-4 h-4 text-white animate-pulse" />
+                <div className="flex gap-3 w-full">
+                  <div className="flex-shrink-0 w-8 h-8 rounded-full bg-[#07170F] text-[#C6F52D] flex items-center justify-center">
+                    <Sparkles className="w-4 h-4 animate-pulse" />
                   </div>
-                  <div className="bg-[#123D30] px-4 py-3 rounded-2xl border border-[#184734] flex items-center gap-3 text-xs text-[#A8D5BA]">
-                    <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+                  <div className="bg-white px-4 py-3 rounded-2xl border border-slate-200 flex items-center gap-2.5 text-xs text-slate-600 shadow-xs font-medium">
+                    <Loader2 className="w-4 h-4 animate-spin text-emerald-700" />
                     <span>AHub Assistant is thinking...</span>
                   </div>
                 </div>
@@ -1085,24 +976,11 @@ export function AIChat() {
           </div>
         </div>
 
-        {/* Floating Input Box - Matching exact ChatGPT layout from user screenshot */}
-        <div className="w-full pb-6 px-4 flex justify-center bg-[#0A1A12]">
+        {/* Mobile-Friendly Floating Input Box */}
+        <div className="w-full pb-4 sm:pb-5 px-3 sm:px-4 flex justify-center bg-[#F8FAF8]">
           <div className="w-full max-w-3xl flex flex-col gap-2">
             <form onSubmit={handleSend} className="relative w-full">
-              <div
-                className="relative rounded-2xl border bg-[#133A2B] transition-all flex items-center px-4 py-2 shadow-2xl focus-within:border-[#27875B]"
-                style={{ borderColor: COLORS.borderMain }}
-              >
-                {/* Left Attach Button */}
-                <button
-                  type="button"
-                  className="p-1.5 text-[#6B9B7B] hover:text-white rounded-full hover:bg-[#1B4D3A] transition-colors mr-2 shrink-0 self-center"
-                  title="Attach file"
-                >
-                  <Plus className="w-5 h-5" />
-                </button>
-
-                {/* Input Field - Multiline Textarea */}
+              <div className="relative rounded-2xl border bg-white border-slate-300 transition-all flex items-center px-3.5 py-2 shadow-md focus-within:border-[#07170F] focus-within:ring-2 focus-within:ring-emerald-100">
                 <textarea
                   ref={textareaRef}
                   rows={1}
@@ -1113,60 +991,44 @@ export function AIChat() {
                   }}
                   onKeyDown={handleKeyDown}
                   placeholder="Ask AHub Assistant..."
-                  className="w-full bg-transparent border-none outline-none text-white placeholder-[#5A8A6A] text-sm py-1.5 resize-none max-h-[140px] overflow-y-auto leading-relaxed"
+                  className="w-full bg-transparent border-none outline-none text-slate-900 placeholder-slate-400 text-xs sm:text-sm py-1 resize-none max-h-[120px] overflow-y-auto leading-relaxed"
                   disabled={isLoading}
                 />
 
-                {/* Right controls inside pill input - Matching Image layout */}
-                <div className="flex items-center gap-2 ml-2 shrink-0 self-center">
-                  {/* DeepThink toggle */}
+                <div className="flex items-center gap-1.5 ml-2 shrink-0 self-center">
                   <button
                     type="button"
                     onClick={() => setShowDeepThink(!showDeepThink)}
-                    className={`flex items-center gap-1 px-3 py-1 rounded-full text-xs font-medium transition-all ${
+                    className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold transition-all ${
                       showDeepThink
-                        ? "bg-emerald-400 text-black font-semibold shadow-lg"
-                        : "bg-[#123D30] text-white border border-[#184734] hover:bg-[#1B4D3A]"
+                        ? "bg-[#07170F] text-[#C6F52D]"
+                        : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                     }`}
                   >
                     <Brain className="w-3.5 h-3.5" />
-                    <span>Think</span>
+                    <span className="hidden sm:inline">Think</span>
                   </button>
 
-                  {/* Mic icon */}
                   <button
                     type="button"
                     onClick={() => setIsVoiceActive(!isVoiceActive)}
-                    className={`p-2 rounded-full transition-colors ${
+                    className={`p-1.5 rounded-full transition-colors ${
                       isVoiceActive
-                        ? "text-emerald-400 bg-[#123D30]"
-                        : "text-[#6B9B7B] hover:text-white"
+                        ? "text-emerald-700 bg-slate-100"
+                        : "text-slate-400 hover:text-slate-700"
                     }`}
                     title="Voice input"
                   >
                     <Mic className="w-4 h-4" />
                   </button>
 
-                  {/* Send or Voice Waveform button */}
                   <button
                     type="submit"
                     disabled={!inputValue.trim() && !isLoading}
-                    className={`w-8 h-8 rounded-full flex items-center justify-center transition-all ${
-                      inputValue.trim()
-                        ? "bg-emerald-500 text-black hover:bg-emerald-400 shadow-lg"
-                        : "bg-[#2563EB] text-white hover:bg-blue-600"
-                    }`}
-                    title={inputValue.trim() ? "Send message" : "Voice mode"}
+                    className="w-8 h-8 rounded-xl bg-[#C6F52D] text-[#07170F] hover:bg-[#b8e624] flex items-center justify-center font-extrabold transition-all disabled:opacity-40 shadow-xs"
+                    title="Send message"
                   >
-                    {inputValue.trim() ? (
-                      <Send className="w-4 h-4" />
-                    ) : (
-                      <div className="flex items-center justify-center gap-0.5">
-                        <span className="w-0.5 h-3 bg-white rounded-full animate-bounce" />
-                        <span className="w-0.5 h-4 bg-white rounded-full animate-bounce delay-100" />
-                        <span className="w-0.5 h-2 bg-white rounded-full animate-bounce delay-200" />
-                      </div>
-                    )}
+                    <Send className="w-4 h-4" />
                   </button>
                 </div>
               </div>
@@ -1178,27 +1040,22 @@ export function AIChat() {
       {/* Auth Prompt Modal */}
       {showAuthPrompt && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
           onClick={() => setShowAuthPrompt(false)}
         >
           <div
-            className="bg-[#123D30] rounded-2xl p-6 max-w-md w-full mx-4 border border-[#27875B]"
+            className="bg-white rounded-2xl p-6 max-w-md w-full mx-4 border border-slate-200 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div
-              className="flex items-center justify-center w-12 h-12 rounded-xl mb-4 mx-auto"
-              style={{
-                background: `linear-gradient(135deg, ${COLORS.accent} 0%, ${COLORS.accentHover} 100%)`,
-              }}
-            >
-              <Sparkles className="w-6 h-6 text-white" />
+            <div className="flex items-center justify-center w-12 h-12 rounded-2xl bg-[#07170F] text-[#C6F52D] mb-4 mx-auto">
+              <Sparkles className="w-6 h-6" />
             </div>
-            <h2 className="text-xl font-bold text-white text-center mb-2">
+            <h2 className="text-lg font-bold text-slate-900 text-center mb-1">
               Sign in required
             </h2>
-            <p className="text-center text-sm text-[#A8D5BA] mb-6">
-              Please sign in to chat with AHub Assistant. Your conversations will
-              be saved to your account.
+            <p className="text-center text-xs sm:text-sm text-slate-600 mb-5">
+              Please sign in to chat with AHub Assistant. Your conversations
+              will be saved to your account.
             </p>
             <div className="flex gap-3">
               <button
@@ -1206,14 +1063,13 @@ export function AIChat() {
                   setShowAuthPrompt(false)
                   window.location.href = "/get-started"
                 }}
-                className="flex-1 py-2.5 px-4 rounded-xl font-medium text-sm text-black transition-colors"
-                style={{ backgroundColor: COLORS.accent }}
+                className="flex-1 py-2.5 px-4 rounded-xl font-extrabold text-xs text-[#07170F] bg-[#C6F52D] hover:bg-[#b8e624]"
               >
                 Sign In
               </button>
               <button
                 onClick={() => setShowAuthPrompt(false)}
-                className="flex-1 py-2.5 px-4 rounded-xl font-medium text-sm text-[#A8D5BA] transition-colors border border-[#184734]"
+                className="flex-1 py-2.5 px-4 rounded-xl font-bold text-xs text-slate-600 bg-slate-100 hover:bg-slate-200"
               >
                 Cancel
               </button>

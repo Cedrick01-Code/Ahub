@@ -1,4 +1,9 @@
-import type { CourseBook, HierarchyNode, SlideNote, Flashcard } from "../portals/GuideMe"
+import type {
+  CourseBook,
+  HierarchyNode,
+  SlideNote,
+  Flashcard,
+} from "../portals/GuideMe"
 import { Sprout, PawPrint, Code2, Wrench } from "lucide-react"
 
 export interface PlotInfo {
@@ -17,7 +22,9 @@ export interface PlotInfo {
 }
 
 // Generate an SVG visual illustration diagram for slides
-export function generateVisualSvg(type: "soil" | "spacing" | "ipm" | "irrigation" | "livestock_feed" | "harvest"): string {
+export function generateVisualSvg(
+  type: "soil" | "spacing" | "ipm" | "irrigation" | "livestock_feed" | "harvest",
+): string {
   if (type === "soil") {
     return `<svg viewBox="0 0 600 220" xmlns="http://www.w3.org/2000/svg" class="w-full rounded-xl border border-emerald-300/40 bg-emerald-950/20 p-2">
       <rect width="600" height="220" fill="#0D2218" rx="12"/>
@@ -105,24 +112,32 @@ export function generateGeminiPlotBook(plot: PlotInfo): CourseBook {
     {
       id: "mod-1",
       code: "L01",
-      title: isAnimal ? "L01: Housing, Site Setup & Breed Selection" : "L01: Planning, Soil Testing & Land Prep",
+      title: isAnimal
+        ? "L01: Housing, Site Setup & Breed Selection"
+        : "L01: Planning, Soil Testing & Land Prep",
       type: "module",
       children: [
         {
           id: "top-1.1",
           code: "IC1.1",
-          title: isAnimal ? "IC1.1: Housing Architecture & Ventilation" : "IC1.1: Soil Stratification & pH Adjustment",
+          title: isAnimal
+            ? "IC1.1: Housing Architecture & Ventilation"
+            : "IC1.1: Soil Stratification & pH Adjustment",
           type: "topic",
           children: [
             {
               id: "sub-1.1.1",
               code: "1.1.1",
-              title: isAnimal ? "1.1.1: HOUSING & SPACE SPECIFICATIONS" : "1.1.1: SOIL SAMPLING & AMENDMENT PROTOCOL",
+              title: isAnimal
+                ? "1.1.1: HOUSING & SPACE SPECIFICATIONS"
+                : "1.1.1: SOIL SAMPLING & AMENDMENT PROTOCOL",
               type: "subtopic",
               slides: [
                 {
                   id: "slide-1",
-                  title: isAnimal ? "Optimal Pen & Barn Ventilation Setup" : "Field Grid Soil Sampling & pH Balancing",
+                  title: isAnimal
+                    ? "Optimal Pen & Barn Ventilation Setup"
+                    : "Field Grid Soil Sampling & pH Balancing",
                   levelLabel: "LEVEL 5 SUBTOPIC",
                   content: isAnimal
                     ? `For ${targetName} production in ${plotTitle}:\n\n` +
@@ -134,13 +149,27 @@ export function generateGeminiPlotBook(plot: PlotInfo): CourseBook {
                       `2. Target pH Level: Optimal pH for ${targetName} is 6.0 - 6.8. Apply dolomitic agricultural lime at 2.5 tons/ha if pH < 5.5.\n` +
                       `3. Organic Matter: Incorporate 10-15 tons/ha of well-rotted farmyard manure during deep tilling.`,
                   keyTerms: isAnimal
-                    ? ["Housing Orientation", "Space Allowance", "Cross-Ventilation", "Biosecurity"]
-                    : ["Soil pH 6.0-6.8", "Dolomitic Lime", "Organic Manure", "Grid Sampling"],
-                  codeSnippet: generateVisualSvg(isAnimal ? "livestock_feed" : "soil"),
+                    ? [
+                        "Housing Orientation",
+                        "Space Allowance",
+                        "Cross-Ventilation",
+                        "Biosecurity",
+                      ]
+                    : [
+                        "Soil pH 6.0-6.8",
+                        "Dolomitic Lime",
+                        "Organic Manure",
+                        "Grid Sampling",
+                      ],
+                  codeSnippet: generateVisualSvg(
+                    isAnimal ? "livestock_feed" : "soil",
+                  ),
                 },
                 {
                   id: "slide-2",
-                  title: isAnimal ? "Water Hygiene & Feeder Trough Sizing" : "Seedbed Preparation & Tillage Depth",
+                  title: isAnimal
+                    ? "Water Hygiene & Feeder Trough Sizing"
+                    : "Seedbed Preparation & Tillage Depth",
                   levelLabel: "LEVEL 5 SUBTOPIC",
                   content: isAnimal
                     ? `Hydration & feeding infrastructure guidelines:\n\n` +
@@ -149,7 +178,12 @@ export function generateGeminiPlotBook(plot: PlotInfo): CourseBook {
                     : `Seedbed tillage and soil physical properties:\n\n` +
                       `• Deep Tlowing: Till soil to 25-30 cm depth to break hardpan layers.\n` +
                       `• Tilth Quality: Achieve fine, crumbly seedbed tilth for uniform seed germination.`,
-                  keyTerms: ["Clean Water", "Feeder Sizing", "Tillage Depth", "Seedbed Tilth"],
+                  keyTerms: [
+                    "Clean Water",
+                    "Feeder Sizing",
+                    "Tillage Depth",
+                    "Seedbed Tilth",
+                  ],
                 },
               ],
             },
@@ -160,24 +194,32 @@ export function generateGeminiPlotBook(plot: PlotInfo): CourseBook {
     {
       id: "mod-2",
       code: "L02",
-      title: isAnimal ? "L02: Feeding Rations & Health Maintenance" : "L02: Sowing Density, Spacing & Irrigation",
+      title: isAnimal
+        ? "L02: Feeding Rations & Health Maintenance"
+        : "L02: Sowing Density, Spacing & Irrigation",
       type: "module",
       children: [
         {
           id: "top-2.1",
           code: "IC2.1",
-          title: isAnimal ? "IC2.1: Feed Ration Formulation" : "IC2.1: Sowing Geometry & Irrigation Schedule",
+          title: isAnimal
+            ? "IC2.1: Feed Ration Formulation"
+            : "IC2.1: Sowing Geometry & Irrigation Schedule",
           type: "topic",
           children: [
             {
               id: "sub-2.1.1",
               code: "2.1.1",
-              title: isAnimal ? "2.1.1: PROTEIN & ENERGY BALANCE" : "2.1.1: SPACING & DENSITY SPECIFICATIONS",
+              title: isAnimal
+                ? "2.1.1: PROTEIN & ENERGY BALANCE"
+                : "2.1.1: SPACING & DENSITY SPECIFICATIONS",
               type: "subtopic",
               slides: [
                 {
                   id: "slide-3",
-                  title: isAnimal ? "Daily Ration & Protein Requirements" : "Row Spacing & Plant Population Sizing",
+                  title: isAnimal
+                    ? "Daily Ration & Protein Requirements"
+                    : "Row Spacing & Plant Population Sizing",
                   levelLabel: "LEVEL 5 SUBTOPIC",
                   content: isAnimal
                     ? `Nutritional breakdown for ${targetName}:\n\n` +
@@ -189,13 +231,21 @@ export function generateGeminiPlotBook(plot: PlotInfo): CourseBook {
                       `2. Intra-Row Spacing: Place seeds 25 cm apart along the row.\n` +
                       `3. Target Plant Density: ~53,000 plants per hectare for optimal canopy light capture.`,
                   keyTerms: isAnimal
-                    ? ["Crude Protein 16-18%", "Dry Matter Intake", "Mineral Licks"]
+                    ? [
+                        "Crude Protein 16-18%",
+                        "Dry Matter Intake",
+                        "Mineral Licks",
+                      ]
                     : ["75cm Row Spacing", "25cm Intra-Row", "53k Plants/Ha"],
-                  codeSnippet: generateVisualSvg(isAnimal ? "livestock_feed" : "spacing"),
+                  codeSnippet: generateVisualSvg(
+                    isAnimal ? "livestock_feed" : "spacing",
+                  ),
                 },
                 {
                   id: "slide-4",
-                  title: isAnimal ? "Vaccination & Routine Deworming" : "Water Sizing & Drip Irrigation Schedule",
+                  title: isAnimal
+                    ? "Vaccination & Routine Deworming"
+                    : "Water Sizing & Drip Irrigation Schedule",
                   levelLabel: "LEVEL 5 SUBTOPIC",
                   content: isAnimal
                     ? `Preventative health schedule:\n\n` +
@@ -204,7 +254,12 @@ export function generateGeminiPlotBook(plot: PlotInfo): CourseBook {
                     : `Irrigation schedule for ${plotTitle}:\n\n` +
                       `• Critical Water Stages: Flowering and grain/pod filling phases.\n` +
                       `• Drip Emitter Rate: 2.0 Liters/hour per emitter, 30-45 mins daily during dry spells.`,
-                  keyTerms: ["Deworming", "Vaccination Calendar", "Drip Irrigation", "Flowering Stage"],
+                  keyTerms: [
+                    "Deworming",
+                    "Vaccination Calendar",
+                    "Drip Irrigation",
+                    "Flowering Stage",
+                  ],
                   codeSnippet: generateVisualSvg("irrigation"),
                 },
               ],
@@ -216,24 +271,32 @@ export function generateGeminiPlotBook(plot: PlotInfo): CourseBook {
     {
       id: "mod-3",
       code: "L03",
-      title: isAnimal ? "L03: Disease Prevention & Production Monitoring" : "L03: Pest Management & Crop Care",
+      title: isAnimal
+        ? "L03: Disease Prevention & Production Monitoring"
+        : "L03: Pest Management & Crop Care",
       type: "module",
       children: [
         {
           id: "top-3.1",
           code: "IC3.1",
-          title: isAnimal ? "IC3.1: Sanitation & Production Tracking" : "IC3.1: Integrated Pest Management (IPM)",
+          title: isAnimal
+            ? "IC3.1: Sanitation & Production Tracking"
+            : "IC3.1: Integrated Pest Management (IPM)",
           type: "topic",
           children: [
             {
               id: "sub-3.1.1",
               code: "3.1.1",
-              title: isAnimal ? "3.1.1: BIOSECURITY PROTOCOLS" : "3.1.1: IPM SCOUTING & SPRAY THRESHOLDS",
+              title: isAnimal
+                ? "3.1.1: BIOSECURITY PROTOCOLS"
+                : "3.1.1: IPM SCOUTING & SPRAY THRESHOLDS",
               type: "subtopic",
               slides: [
                 {
                   id: "slide-5",
-                  title: isAnimal ? "Milking/Yield Sanitation & Mastitis Control" : "Scouting Protocol & Biological Pest Control",
+                  title: isAnimal
+                    ? "Milking/Yield Sanitation & Mastitis Control"
+                    : "Scouting Protocol & Biological Pest Control",
                   levelLabel: "LEVEL 5 SUBTOPIC",
                   content: isAnimal
                     ? `Sanitation protocols:\n\n` +
@@ -245,7 +308,11 @@ export function generateGeminiPlotBook(plot: PlotInfo): CourseBook {
                       `3. Companion Planting: Plant marigolds or push-pull crops around field borders to repel stem borers.`,
                   keyTerms: isAnimal
                     ? ["Teat Dipping", "Sanitation", "Mastitis Prevention"]
-                    : ["IPM Scouting", "Economic Threshold", "Push-Pull Repellent"],
+                    : [
+                        "IPM Scouting",
+                        "Economic Threshold",
+                        "Push-Pull Repellent",
+                      ],
                   codeSnippet: generateVisualSvg("ipm"),
                 },
               ],
@@ -257,24 +324,32 @@ export function generateGeminiPlotBook(plot: PlotInfo): CourseBook {
     {
       id: "mod-4",
       code: "L04",
-      title: isAnimal ? "L04: Yield Collection, Processing & Sales" : "L04: Harvesting, Storage & Marketing",
+      title: isAnimal
+        ? "L04: Yield Collection, Processing & Sales"
+        : "L04: Harvesting, Storage & Marketing",
       type: "module",
       children: [
         {
           id: "top-4.1",
           code: "IC4.1",
-          title: isAnimal ? "IC4.1: Product Storage & Market Logistics" : "IC4.1: Harvest Timing & Storage Moisture",
+          title: isAnimal
+            ? "IC4.1: Product Storage & Market Logistics"
+            : "IC4.1: Harvest Timing & Storage Moisture",
           type: "topic",
           children: [
             {
               id: "sub-4.1.1",
               code: "4.1.1",
-              title: isAnimal ? "4.1.1: COLD CHAIN & YIELD RECORDING" : "4.1.1: MOISTURE CONTROL & AFLATOXIN PREVENTION",
+              title: isAnimal
+                ? "4.1.1: COLD CHAIN & YIELD RECORDING"
+                : "4.1.1: MOISTURE CONTROL & AFLATOXIN PREVENTION",
               type: "subtopic",
               slides: [
                 {
                   id: "slide-6",
-                  title: isAnimal ? "Cold Chain Management & Milk/Meat Quality" : "Determining Harvest Maturity & Moisture Content",
+                  title: isAnimal
+                    ? "Cold Chain Management & Milk/Meat Quality"
+                    : "Determining Harvest Maturity & Moisture Content",
                   levelLabel: "LEVEL 5 SUBTOPIC",
                   content: isAnimal
                     ? `Post-production handling:\n\n` +
@@ -286,7 +361,11 @@ export function generateGeminiPlotBook(plot: PlotInfo): CourseBook {
                       `3. Hermetic Storage: Store in airtight hermetic bags to prevent post-harvest pest infestation and aflatoxin mold.`,
                   keyTerms: isAnimal
                     ? ["Cold Chain 4°C", "Yield Logging", "Market Logistics"]
-                    : ["12.5% Moisture Content", "Hermetic Bags", "Aflatoxin Prevention"],
+                    : [
+                        "12.5% Moisture Content",
+                        "Hermetic Bags",
+                        "Aflatoxin Prevention",
+                      ],
                   codeSnippet: generateVisualSvg("harvest"),
                 },
               ],
@@ -308,7 +387,9 @@ export function generateGeminiPlotBook(plot: PlotInfo): CourseBook {
       answer: isAnimal
         ? `Provide a minimum of 3.5 m² of clean, well-ventilated space per animal to prevent respiratory disease.`
         : `The optimal soil pH range for ${targetName} is 6.0 - 6.8. If pH is below 5.5, apply dolomitic lime.`,
-      keyTakeaway: isAnimal ? "3.5 m² clean space per animal" : "pH 6.0 - 6.8 (Apply lime if < 5.5)",
+      keyTakeaway: isAnimal
+        ? "3.5 m² clean space per animal"
+        : "pH 6.0 - 6.8 (Apply lime if < 5.5)",
       status: "NEW",
     },
     {
@@ -320,7 +401,9 @@ export function generateGeminiPlotBook(plot: PlotInfo): CourseBook {
       answer: isAnimal
         ? `Feed rations should maintain 16-18% total crude protein during active growth/lactation phases.`
         : `Plant rows 75 cm apart with 25 cm intra-row seed placement (~53,000 plants/ha).`,
-      keyTakeaway: isAnimal ? "16-18% Crude Protein daily" : "75cm x 25cm Spacing (~53k/ha)",
+      keyTakeaway: isAnimal
+        ? "16-18% Crude Protein daily"
+        : "75cm x 25cm Spacing (~53k/ha)",
       status: "NEW",
     },
     {
@@ -332,7 +415,9 @@ export function generateGeminiPlotBook(plot: PlotInfo): CourseBook {
       answer: isAnimal
         ? `Milk must be chilled to 4°C within 2 hours of milking to prevent bacterial growth.`
         : `Dry produce to 12.5% moisture content before sealing in hermetic bags to eliminate mold and aflatoxins.`,
-      keyTakeaway: isAnimal ? "Chill to 4°C within 2 hours" : "12.5% Moisture Content max",
+      keyTakeaway: isAnimal
+        ? "Chill to 4°C within 2 hours"
+        : "12.5% Moisture Content max",
       status: "NEW",
     },
   ]

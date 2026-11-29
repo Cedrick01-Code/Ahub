@@ -1,16 +1,18 @@
-const fs = require('fs');
-let content = fs.readFileSync('src/PortalWorkspace.tsx', 'utf8');
+const fs = require("fs")
+let content = fs.readFileSync("src/PortalWorkspace.tsx", "utf8")
 
 // Find the CustomerPortal function and replace it
-const startMarker = 'function CustomerPortal({ announce }: { announce:(message:string)=>void }) {';
-const endMarker = 'function StaffPortal({ portal, announce }: { portal: string; announce: (message: string) => void }) {';
+const startMarker =
+  "function CustomerPortal({ announce }: { announce:(message:string)=>void }) {"
+const endMarker =
+  "function StaffPortal({ portal, announce }: { portal: string; announce: (message: string) => void }) {"
 
-const startIdx = content.indexOf(startMarker);
-const endIdx = content.indexOf(endMarker, startIdx + 1);
+const startIdx = content.indexOf(startMarker)
+const endIdx = content.indexOf(endMarker, startIdx + 1)
 
 if (startIdx === -1 || endIdx === -1) {
-  console.log('Markers not found: startIdx=' + startIdx + ', endIdx=' + endIdx);
-  process.exit(1);
+  console.log("Markers not found: startIdx=" + startIdx + ", endIdx=" + endIdx)
+  process.exit(1)
 }
 
 const newCustomerPortal = `function CustomerPortal({ announce }: { announce:(message:string)=>void }) {
@@ -201,8 +203,9 @@ const newCustomerPortal = `function CustomerPortal({ announce }: { announce:(mes
   );
 }
 
-function StaffPortal({ portal, announce }: { portal: string; announce: (message: string) => void }) {`;
+function StaffPortal({ portal, announce }: { portal: string; announce: (message: string) => void }) {`
 
-content = content.substring(0, startIdx) + newCustomerPortal + content.substring(endIdx);
-fs.writeFileSync('src/PortalWorkspace.tsx', content);
-console.log('CustomerPortal updated successfully');
+content =
+  content.substring(0, startIdx) + newCustomerPortal + content.substring(endIdx)
+fs.writeFileSync("src/PortalWorkspace.tsx", content)
+console.log("CustomerPortal updated successfully")

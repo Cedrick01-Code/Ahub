@@ -20,7 +20,7 @@ import {
   Megaphone,
   Award,
   Check,
-  RotateCcw
+  RotateCcw,
 } from "lucide-react"
 
 type ReviewCourse = {
@@ -40,7 +40,13 @@ type ReviewExam = {
   title: string
   type: string
   ownerSectorId: string
-  questions: { prompt: string; type: string; options?: string[]; answerKey?: string; marks: number }[]
+  questions: {
+    prompt: string
+    type: string
+    options?: string[]
+    answerKey?: string
+    marks: number
+  }[]
   createdAt?: string
 }
 
@@ -58,7 +64,8 @@ export function RabLearningReview({
 
   const [searchQuery, setSearchQuery] = useState("")
   const [sectorFilter, setSectorFilter] = useState("all")
-  const [activeTab, setActiveTab] = useState<"all" | "courses" | "exams" | "expert">("all")
+  const [activeTab, setActiveTab] =
+    useState<"all" | "courses" | "exams" | "expert">("all")
 
   const [selectedCourseIds, setSelectedCourseIds] = useState<string[]>([])
   const [selectedExamIds, setSelectedExamIds] = useState<string[]>([])
@@ -112,9 +119,15 @@ export function RabLearningReview({
       const matchesSearch =
         course.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
         course.code.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (course.ownerSectorId || "").toLowerCase().includes(searchQuery.toLowerCase())
-      const matchesSector = sectorFilter === "all" || course.ownerSectorId === sectorFilter
-      const matchesTab = activeTab === "all" || activeTab === "courses" || (activeTab === "expert" && course.requiresExpertReview)
+        (course.ownerSectorId || "")
+          .toLowerCase()
+          .includes(searchQuery.toLowerCase())
+      const matchesSector =
+        sectorFilter === "all" || course.ownerSectorId === sectorFilter
+      const matchesTab =
+        activeTab === "all" ||
+        activeTab === "courses" ||
+        (activeTab === "expert" && course.requiresExpertReview)
       return matchesSearch && matchesSector && matchesTab
     })
   }, [queue.courses, searchQuery, sectorFilter, activeTab])
@@ -123,8 +136,11 @@ export function RabLearningReview({
     return queue.exams.filter((exam) => {
       const matchesSearch =
         exam.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (exam.ownerSectorId || "").toLowerCase().includes(searchQuery.toLowerCase())
-      const matchesSector = sectorFilter === "all" || exam.ownerSectorId === sectorFilter
+        (exam.ownerSectorId || "")
+          .toLowerCase()
+          .includes(searchQuery.toLowerCase())
+      const matchesSector =
+        sectorFilter === "all" || exam.ownerSectorId === sectorFilter
       const matchesTab = activeTab === "all" || activeTab === "exams"
       return matchesSearch && matchesSector && matchesTab
     })
@@ -139,7 +155,7 @@ export function RabLearningReview({
     id: string,
     decision: "approve" | "return",
     expertApproval = false,
-    reason?: string
+    reason?: string,
   ) => {
     try {
       await learningApi(`/${kind}/${id}/review`, "POST", {
@@ -150,26 +166,33 @@ export function RabLearningReview({
       announce(
         decision === "approve"
           ? "Item approved for national publication!"
-          : "Item returned to sector author with review feedback."
+          : "Item returned to sector author with review feedback.",
       )
       await refresh()
     } catch (e) {
       announce(
-        e instanceof Error ? e.message : "Review decision could not be saved."
+        e instanceof Error ? e.message : "Review decision could not be saved.",
       )
     }
   }
 
   const handleBulkApprove = async () => {
     if (!selectedCourseIds.length && !selectedExamIds.length) return
-    if (!confirm(`Are you sure you want to approve ${selectedCourseIds.length} course(s) and ${selectedExamIds.length} exam(s) for national distribution?`)) return
+    if (
+      !confirm(
+        `Are you sure you want to approve ${selectedCourseIds.length} course(s) and ${selectedExamIds.length} exam(s) for national distribution?`,
+      )
+    )
+      return
 
     try {
       for (const id of selectedCourseIds) {
         const course = queue.courses.find((c) => c._id === id)
         await learningApi(`/courses/${id}/review`, "POST", {
           decision: "approve",
-          expertApproval: Boolean(approvals[id] || !course?.requiresExpertReview),
+          expertApproval: Boolean(
+            approvals[id] || !course?.requiresExpertReview,
+          ),
         })
       }
       for (const id of selectedExamIds) {
@@ -186,13 +209,13 @@ export function RabLearningReview({
 
   const toggleSelectCourse = (id: string) => {
     setSelectedCourseIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     )
   }
 
   const toggleSelectExam = (id: string) => {
     setSelectedExamIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     )
   }
 
@@ -214,7 +237,8 @@ export function RabLearningReview({
               National Learning Quality Review Desk
             </h1>
             <p className="mt-1 text-sm text-emerald-100/80">
-              Audit and publish sector-authored agricultural courses, technical guides, and farmer assessment quizzes across all 416 Sectors.
+              Audit and publish sector-authored agricultural courses, technical
+              guides, and farmer assessment quizzes across all 416 Sectors.
             </p>
           </div>
 
@@ -237,7 +261,9 @@ export function RabLearningReview({
               </span>
               <div>
                 <p className="text-xl font-black">{queue.courses.length}</p>
-                <p className="text-xs text-emerald-200">Courses Awaiting Review</p>
+                <p className="text-xs text-emerald-200">
+                  Courses Awaiting Review
+                </p>
               </div>
             </div>
           </div>
@@ -249,7 +275,9 @@ export function RabLearningReview({
               </span>
               <div>
                 <p className="text-xl font-black">{queue.exams.length}</p>
-                <p className="text-xs text-emerald-200">Quizzes Awaiting Review</p>
+                <p className="text-xs text-emerald-200">
+                  Quizzes Awaiting Review
+                </p>
               </div>
             </div>
           </div>
@@ -261,7 +289,9 @@ export function RabLearningReview({
               </span>
               <div>
                 <p className="text-xl font-black">{expertCount}</p>
-                <p className="text-xs text-emerald-200">Requires Expert Audit</p>
+                <p className="text-xs text-emerald-200">
+                  Requires Expert Audit
+                </p>
               </div>
             </div>
           </div>
@@ -281,7 +311,10 @@ export function RabLearningReview({
       </div>
 
       {error && (
-        <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm font-semibold text-rose-900">
+        <div
+          role="alert"
+          className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm font-semibold text-rose-900"
+        >
           ⚠️ {error}
         </div>
       )}
@@ -293,7 +326,11 @@ export function RabLearningReview({
           {/* Tab Filter Chips */}
           <div className="flex flex-wrap items-center gap-2">
             {[
-              { id: "all", label: "All Items", count: queue.courses.length + queue.exams.length },
+              {
+                id: "all",
+                label: "All Items",
+                count: queue.courses.length + queue.exams.length,
+              },
               { id: "courses", label: "Courses", count: queue.courses.length },
               { id: "exams", label: "Quizzes", count: queue.exams.length },
               { id: "expert", label: "Expert Audit", count: expertCount },
@@ -308,7 +345,13 @@ export function RabLearningReview({
                 }`}
               >
                 <span>{tab.label}</span>
-                <span className={`rounded-full px-2 py-0.5 text-[10px] ${activeTab === tab.id ? "bg-emerald-900/60 text-white" : "bg-slate-200 text-slate-700"}`}>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] ${
+                    activeTab === tab.id
+                      ? "bg-emerald-900/60 text-white"
+                      : "bg-slate-200 text-slate-700"
+                  }`}
+                >
                   {tab.count}
                 </span>
               </button>
@@ -318,7 +361,10 @@ export function RabLearningReview({
           {/* Search & Sector Filters */}
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative">
-              <Search size={16} className="absolute left-3 top-3 text-slate-400" />
+              <Search
+                size={16}
+                className="absolute left-3 top-3 text-slate-400"
+              />
               <input
                 type="search"
                 placeholder="Search title, code, or sector…"
@@ -348,11 +394,17 @@ export function RabLearningReview({
           <div className="mt-4 flex items-center justify-between rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 animate-in fade-in duration-150">
             <div className="flex items-center gap-2 text-xs font-bold text-emerald-950">
               <CheckSquare size={16} className="text-emerald-700" />
-              <span>Selected {selectedCourseIds.length} course(s) and {selectedExamIds.length} quiz(zes)</span>
+              <span>
+                Selected {selectedCourseIds.length} course(s) and{" "}
+                {selectedExamIds.length} quiz(zes)
+              </span>
             </div>
             <div className="flex gap-2">
               <button
-                onClick={() => { setSelectedCourseIds([]); setSelectedExamIds([]); }}
+                onClick={() => {
+                  setSelectedCourseIds([])
+                  setSelectedExamIds([])
+                }}
                 className="rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
               >
                 Clear Selection
@@ -370,7 +422,9 @@ export function RabLearningReview({
         {/* Review Queue Grid */}
         <div className="mt-6 grid gap-6 xl:grid-cols-2">
           {/* Courses Column */}
-          {(activeTab === "all" || activeTab === "courses" || activeTab === "expert") && (
+          {(activeTab === "all" ||
+            activeTab === "courses" ||
+            activeTab === "expert") && (
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
@@ -409,15 +463,20 @@ export function RabLearningReview({
                                 {course.code}
                               </span>
                               <span className="text-xs font-semibold text-slate-500 flex items-center gap-1">
-                                <Building2 size={13} /> {course.ownerSectorId || "Sector Draft"}
+                                <Building2 size={13} />{" "}
+                                {course.ownerSectorId || "Sector Draft"}
                               </span>
                             </div>
-                            <h4 className="mt-1 text-base font-bold text-slate-900">{course.title}</h4>
+                            <h4 className="mt-1 text-base font-bold text-slate-900">
+                              {course.title}
+                            </h4>
                           </div>
                         </div>
 
                         <button
-                          onClick={() => setPreviewItem({ type: "course", course })}
+                          onClick={() =>
+                            setPreviewItem({ type: "course", course })
+                          }
                           className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
                         >
                           <Eye size={14} /> Inspect
@@ -425,7 +484,9 @@ export function RabLearningReview({
                       </div>
 
                       {course.description && (
-                        <p className="mt-3 text-xs text-slate-600 line-clamp-2">{course.description}</p>
+                        <p className="mt-3 text-xs text-slate-600 line-clamp-2">
+                          {course.description}
+                        </p>
                       )}
 
                       {course.requiresExpertReview && (
@@ -443,7 +504,9 @@ export function RabLearningReview({
                               className="mt-0.5 size-4 rounded text-amber-600 focus:ring-amber-500"
                             />
                             <span>
-                              <b>Technical Guidance Audit Required:</b> I verify that sensitive pesticide/veterinary guidelines comply with RAB standards.
+                              <b>Technical Guidance Audit Required:</b> I verify
+                              that sensitive pesticide/veterinary guidelines
+                              comply with RAB standards.
                             </span>
                           </label>
                         </div>
@@ -474,7 +537,7 @@ export function RabLearningReview({
                                 "courses",
                                 course._id,
                                 "approve",
-                                Boolean(approvals[course._id])
+                                Boolean(approvals[course._id]),
                               )
                             }
                             className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 shadow-sm"
@@ -530,10 +593,13 @@ export function RabLearningReview({
                                 {exam.type || "quiz"}
                               </span>
                               <span className="text-xs font-semibold text-slate-500 flex items-center gap-1">
-                                <Building2 size={13} /> {exam.ownerSectorId || "Sector Draft"}
+                                <Building2 size={13} />{" "}
+                                {exam.ownerSectorId || "Sector Draft"}
                               </span>
                             </div>
-                            <h4 className="mt-1 text-base font-bold text-slate-900">{exam.title}</h4>
+                            <h4 className="mt-1 text-base font-bold text-slate-900">
+                              {exam.title}
+                            </h4>
                           </div>
                         </div>
 
@@ -546,7 +612,9 @@ export function RabLearningReview({
                       </div>
 
                       <div className="mt-3 rounded-xl bg-slate-50 p-3 text-xs">
-                        <p className="font-bold text-slate-700">Questions snippet:</p>
+                        <p className="font-bold text-slate-700">
+                          Questions snippet:
+                        </p>
                         <ul className="mt-1.5 space-y-1 list-disc list-inside text-slate-600">
                           {exam.questions.slice(0, 2).map((q, i) => (
                             <li key={i} className="truncate">
@@ -576,7 +644,9 @@ export function RabLearningReview({
                             Return for Edits
                           </button>
                           <button
-                            onClick={() => void decide("exams", exam._id, "approve")}
+                            onClick={() =>
+                              void decide("exams", exam._id, "approve")
+                            }
                             className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 shadow-sm"
                           >
                             Approve Quiz
@@ -594,18 +664,29 @@ export function RabLearningReview({
 
       {/* Preview Modal Drawer */}
       {previewItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm animate-in fade-in duration-200" onClick={() => setPreviewItem(null)}>
-          <div className="w-full max-w-2xl rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl max-h-[85vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm animate-in fade-in duration-200"
+          onClick={() => setPreviewItem(null)}
+        >
+          <div
+            className="w-full max-w-2xl rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl max-h-[85vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <div>
                 <span className="rounded-lg bg-emerald-100 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800 uppercase">
-                  {previewItem.type === "course" ? "Course Inspection" : "Quiz Inspection"}
+                  {previewItem.type === "course"
+                    ? "Course Inspection"
+                    : "Quiz Inspection"}
                 </span>
                 <h3 className="mt-1 text-xl font-bold text-slate-900">
                   {previewItem.course?.title || previewItem.exam?.title}
                 </h3>
               </div>
-              <button onClick={() => setPreviewItem(null)} className="p-1 rounded-lg text-slate-400 hover:text-slate-600">
+              <button
+                onClick={() => setPreviewItem(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600"
+              >
                 <X size={20} />
               </button>
             </div>
@@ -613,17 +694,33 @@ export function RabLearningReview({
             {previewItem.type === "course" && previewItem.course && (
               <div className="mt-4 space-y-4">
                 <div className="rounded-xl bg-slate-50 p-4 text-xs text-slate-600">
-                  <p><b>Course Code:</b> {previewItem.course.code}</p>
-                  <p className="mt-1"><b>Author Sector:</b> {previewItem.course.ownerSectorId}</p>
-                  <p className="mt-1"><b>Description:</b> {previewItem.course.description || "N/A"}</p>
+                  <p>
+                    <b>Course Code:</b> {previewItem.course.code}
+                  </p>
+                  <p className="mt-1">
+                    <b>Author Sector:</b> {previewItem.course.ownerSectorId}
+                  </p>
+                  <p className="mt-1">
+                    <b>Description:</b>{" "}
+                    {previewItem.course.description || "N/A"}
+                  </p>
                 </div>
 
-                <h4 className="font-bold text-sm text-slate-900">Lesson Modules ({previewItem.course.lessons?.length || 0}):</h4>
+                <h4 className="font-bold text-sm text-slate-900">
+                  Lesson Modules ({previewItem.course.lessons?.length || 0}):
+                </h4>
                 <div className="space-y-3">
                   {(previewItem.course.lessons || []).map((lesson, idx) => (
-                    <div key={idx} className="rounded-2xl border border-slate-200 p-4 bg-white">
-                      <b className="text-sm text-emerald-900">Module {idx + 1}: {lesson.title}</b>
-                      <p className="mt-2 text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">{lesson.content}</p>
+                    <div
+                      key={idx}
+                      className="rounded-2xl border border-slate-200 p-4 bg-white"
+                    >
+                      <b className="text-sm text-emerald-900">
+                        Module {idx + 1}: {lesson.title}
+                      </b>
+                      <p className="mt-2 text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">
+                        {lesson.content}
+                      </p>
                     </div>
                   ))}
                 </div>
@@ -633,23 +730,44 @@ export function RabLearningReview({
             {previewItem.type === "exam" && previewItem.exam && (
               <div className="mt-4 space-y-4">
                 <div className="rounded-xl bg-slate-50 p-4 text-xs text-slate-600">
-                  <p><b>Exam Type:</b> {previewItem.exam.type}</p>
-                  <p className="mt-1"><b>Author Sector:</b> {previewItem.exam.ownerSectorId}</p>
+                  <p>
+                    <b>Exam Type:</b> {previewItem.exam.type}
+                  </p>
+                  <p className="mt-1">
+                    <b>Author Sector:</b> {previewItem.exam.ownerSectorId}
+                  </p>
                 </div>
 
-                <h4 className="font-bold text-sm text-slate-900">Questions ({previewItem.exam.questions.length}):</h4>
+                <h4 className="font-bold text-sm text-slate-900">
+                  Questions ({previewItem.exam.questions.length}):
+                </h4>
                 <div className="space-y-3">
                   {previewItem.exam.questions.map((q, idx) => (
-                    <div key={idx} className="rounded-2xl border border-slate-200 p-4 bg-white space-y-2">
+                    <div
+                      key={idx}
+                      className="rounded-2xl border border-slate-200 p-4 bg-white space-y-2"
+                    >
                       <div className="flex justify-between items-start">
-                        <b className="text-sm text-slate-900">Q{idx + 1}. {q.prompt}</b>
-                        <span className="text-xs font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-lg">{q.marks} mark(s)</span>
+                        <b className="text-sm text-slate-900">
+                          Q{idx + 1}. {q.prompt}
+                        </b>
+                        <span className="text-xs font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-lg">
+                          {q.marks} mark(s)
+                        </span>
                       </div>
                       {q.options && q.options.length > 0 && (
                         <div className="pl-3 text-xs text-slate-600 space-y-1">
                           {q.options.map((opt, optIdx) => (
-                            <div key={optIdx} className={`p-2 rounded-lg border ${opt === q.answerKey ? "bg-emerald-50 border-emerald-300 font-bold text-emerald-900" : "bg-slate-50 border-slate-100"}`}>
-                              {opt} {opt === q.answerKey && "✓ (Correct Answer)"}
+                            <div
+                              key={optIdx}
+                              className={`p-2 rounded-lg border ${
+                                opt === q.answerKey
+                                  ? "bg-emerald-50 border-emerald-300 font-bold text-emerald-900"
+                                  : "bg-slate-50 border-slate-100"
+                              }`}
+                            >
+                              {opt}{" "}
+                              {opt === q.answerKey && "✓ (Correct Answer)"}
                             </div>
                           ))}
                         </div>
@@ -665,21 +783,39 @@ export function RabLearningReview({
 
       {/* Return Reason Modal */}
       {returnModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm animate-in fade-in duration-200" onClick={() => setReturnModal(null)}>
-          <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm animate-in fade-in duration-200"
+          onClick={() => setReturnModal(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="text-lg font-bold text-slate-900">Return to Author Sector</h3>
-              <button onClick={() => setReturnModal(null)} className="p-1 rounded-lg text-slate-400 hover:text-slate-600">
+              <h3 className="text-lg font-bold text-slate-900">
+                Return to Author Sector
+              </h3>
+              <button
+                onClick={() => setReturnModal(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600"
+              >
                 <X size={18} />
               </button>
             </div>
             <p className="mt-3 text-xs text-slate-600">
-              Explain required edits for <b>{returnModal.title}</b> so the sector author can update it before re-submitting.
+              Explain required edits for <b>{returnModal.title}</b> so the
+              sector author can update it before re-submitting.
             </p>
             <form
               onSubmit={async (e) => {
                 e.preventDefault()
-                await decide(returnModal.kind, returnModal.id, "return", false, returnReason)
+                await decide(
+                  returnModal.kind,
+                  returnModal.id,
+                  "return",
+                  false,
+                  returnReason,
+                )
                 setReturnReason("")
                 setReturnModal(null)
               }}
