@@ -224,25 +224,26 @@ export function isActionableStatus(
     )
   }
   return (
-    status === "approved" ||
     status === "confirmed" ||
     status === "processing" ||
     status === "ready"
   )
 }
 
+export type OrderActionStatus = OrderStatus | "propose_collection"
+
 export function getRoleActions(
   status: OrderStatus,
   role: "farmer" | "customer",
 ): Array<{
   label: string
-  status: OrderStatus
+  status: OrderActionStatus
   variant: "primary" | "secondary" | "destructive"
   reason?: boolean
 }> {
   const actions: Array<{
     label: string
-    status: OrderStatus
+    status: OrderActionStatus
     variant: "primary" | "secondary" | "destructive"
     reason?: boolean
   }> = []
@@ -266,7 +267,6 @@ export function getRoleActions(
     }
   } else {
     if (
-      status === "approved" ||
       status === "confirmed" ||
       status === "processing" ||
       status === "ready"
