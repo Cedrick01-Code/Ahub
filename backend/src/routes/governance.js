@@ -42,10 +42,10 @@ const audit = (req, action, resourceType, resourceId = '', metadata = {}) =>
 
 const regionFilter = user => {
   if (user.portal === 'rab') return {};
-  if (user.portal === 'province') return { province: user.province };
-  if (user.portal === 'district') return { province: user.province, district: user.district };
-  if (user.portal === 'sector') return { province: user.province, district: user.district, sector: user.sector };
-  return null;
+  if (user.portal === 'province') return user.province ? { province: user.province } : { _id: null };
+  if (user.portal === 'district') return user.province && user.district ? { province: user.province, district: user.district } : { _id: null };
+  if (user.portal === 'sector') return user.province && user.district && user.sector ? { province: user.province, district: user.district, sector: user.sector } : { _id: null };
+  return { _id: null };
 };
 const canAccessCase = (user, record) => {
   if (user.portal === 'farmer') return String(record.farmerId) === String(user._id);
