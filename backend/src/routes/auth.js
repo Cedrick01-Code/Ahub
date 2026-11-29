@@ -11,10 +11,11 @@ import { sendWhatsAppOtp, whatsappStatus } from '../services/whatsapp.js';
 
 const router = express.Router();
 
-const tokenSecret = process.env.JWT_SECRET;
-if (!tokenSecret || tokenSecret.length < 32) {
-  throw new Error('JWT_SECRET must be configured with at least 32 characters before the auth routes are loaded.');
-}
+const getTokenSecret = () => {
+  const secret = process.env.JWT_SECRET;
+  if (typeof secret !== 'string' || secret.length < 32) throw new Error('JWT_SECRET must be configured with at least 32 characters before authentication is used.');
+  return secret;
+};
 const tokenExpiry = process.env.JWT_EXPIRES_IN || '7d';
 
 const isOfficialRole = (portal) => !!PORTAL_RULES[portal] && PORTAL_RULES[portal].isOfficial;
@@ -26,7 +27,7 @@ const getAuthenticatedUser = async (req) => {
   if (scheme !== 'Bearer' || !token) return null;
 
   try {
-    const payload = jwt.verify(token, tokenSecret);
+    const payload = jwt.verify(token, getTokenSecret());
     const tokenVersion = Number.isInteger(payload.tokenVersion) ? payload.tokenVersion : 0;
     const user = await User.findById(payload.sub);
 
@@ -60,7 +61,7 @@ const generateToken = (user) =>
       fullName: user.fullName,
       tokenVersion: Number(user.tokenVersion || 0),
     },
-    tokenSecret,
+    getTokenSecret(),
     { expiresIn: tokenExpiry }
   );
 
@@ -508,7 +509,7 @@ const createMfaChallenge = async (user) => {
   const jti = randomBytes(24).toString('base64url');
   const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
   const code = String(randomInt(0, 1000000)).padStart(6, '0');
-  const otpHash = createHmac('sha256', tokenSecret).update(`${jti}:${code}`).digest('hex');
+  const otpHash = createHmac('sha256', getTokenSecret()).update(`${jti}:${code}`).digest('hex');
   await MfaChallenge.create({ jti, userId: user._id, expiresAt, otpHash });
   try {
     await sendWhatsAppOtp(user.phone, code, 5);
@@ -516,7 +517,7 @@ const createMfaChallenge = async (user) => {
     await MfaChallenge.deleteOne({ jti });
     throw error;
   }
-  const challengeToken = jwt.sign({ sub: user._id, purpose: 'mfa_login', jti }, tokenSecret, { expiresIn: '5m' });
+  const challengeToken = jwt.sign({ sub: user._id, purpose: 'mfa_login', jti }, getTokenSecret(), { expiresIn: '5m' });
   return { mfaRequired: true, delivery: 'whatsapp', maskedPhone: `${user.phone.slice(0, 3)}••••${user.phone.slice(-3)}`, challengeToken, expiresInSeconds: 300 };
 };
 
@@ -571,12 +572,12 @@ router.post('/login', async (req, res) => {
 
 router.post('/login/verify-mfa', async (req, res) => {
   try {
-    const payload = jwt.verify(String(req.body.challengeToken || ''), tokenSecret);
+    const payload = jwt.verify(String(req.body.challengeToken || ''), getTokenSecret());
     if (payload.purpose !== 'mfa_login' || !payload.jti) return respondWithGenericAuthError(res);
     const challenge = await MfaChallenge.findOne({ jti: payload.jti, userId: payload.sub, consumedAt: null, expiresAt: { $gt: new Date() }, attempts: { $lt: 5 } });
     const user = challenge && await User.findById(payload.sub);
     if (!challenge || !user || user.status !== 'active') return res.status(401).json({ message: 'The sign-in challenge expired. Enter your password again.' });
-    const submittedHash = createHmac('sha256', tokenSecret).update(`${payload.jti}:${String(req.body.code || '')}`).digest();
+    const submittedHash = createHmac('sha256', getTokenSecret()).update(`${payload.jti}:${String(req.body.code || '')}`).digest();
     const expectedHash = Buffer.from(challenge.otpHash || '', 'hex');
     if (expectedHash.length !== submittedHash.length || !timingSafeEqual(expectedHash, submittedHash)) {
       await MfaChallenge.updateOne({ _id: challenge._id, consumedAt: null }, { $inc: { attempts: 1 } });

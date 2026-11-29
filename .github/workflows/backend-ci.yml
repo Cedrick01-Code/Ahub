@@ -1,0 +1,38 @@
+name: Backend CI
+
+on:
+  pull_request:
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-ci.yml"
+  push:
+    branches:
+      - main
+      - "repair/**"
+    paths:
+      - "backend/**"
+      - ".github/workflows/backend-ci.yml"
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install Yarn Classic
+        run: npm install --global yarn@1.22.22
+      - name: Install dependencies
+        run: yarn install --non-interactive
+      - name: Verify patched glob version
+        run: |
+          yarn list --pattern glob
+          node -e "const p=require('./node_modules/glob/package.json'); if (p.version !== '14.0.6') { console.error('Expected glob 14.0.6, found ' + p.version); process.exit(1); }"
+      - name: Run backend tests
+        run: yarn test
+      - name: Check backend JavaScript syntax
+        run: yarn check:syntax
