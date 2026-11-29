@@ -2,6 +2,7 @@ import React, { useState, useEffect, FormEvent } from "react"
 import { Search, Heart, MapPin, ShoppingBag } from "lucide-react"
 import { operationsApi } from "../../lib/operationsApi"
 import { useAnnounce } from "../../lib/announce"
+import { TranslateText } from "../../components/TranslateText"
 
 type Row = Record<string, any>
 
@@ -178,6 +179,12 @@ export function CustomerBrowsePage() {
                         <p className="text-xs text-emerald-800 font-semibold mt-0.5">
                           {p.quantity} {p.unit || "units"} available
                         </p>
+                        {p.description && (
+                          <div className="mt-2 text-sm text-slate-600">
+                            <p>{p.description}</p>
+                            <TranslateText text={p.description} className="mt-1" />
+                          </div>
+                        )}
                       </div>
                     </div>
 
