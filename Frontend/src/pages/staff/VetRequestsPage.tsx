@@ -13,7 +13,7 @@ export function VetRequestsPage({ portal = "sector" }: { portal?: string }) {
   const loadVisits = async () => {
     setLoading(true)
     try {
-      const [legacy, modern] = await Promise.all([operationsApi<{ data: Row[] }>("/visits"), operationsApi<{ data: { items: Row[] } }>("/vet-visits")])
+      const [legacy, modern] = await Promise.all([operationsApi<{ data: Row[] }>("/visits"), operationsApi<{ data: { items: Row[] } }>("/vet-visits?limit=100")])
       setVisits([...(legacy.data || []).map((item) => ({ ...item, workflowType: "legacy" })), ...(modern.data?.items || []).map((item) => ({ ...item, workflowType: "modern" }))].sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()))
     } catch (e: any) {
       announce(e.message)
