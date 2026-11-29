@@ -136,7 +136,7 @@ const CATEGORY_OPTIONS = [
 
 const UNIT_OPTIONS = ["ha", "acres", "sqm", "m²"]
 
-interface PlotData {
+export interface PlotData {
   plotId: string
   name: string
   category: "plants" | "animals"

@@ -84,7 +84,6 @@ import { RabLearningReview } from "./portals/RabLearningReview"
 import {
   PlotRegistrationWizard,
   PlotListView,
-  PlotCard,
   PlotEmptyState,
   type PlotData,
 } from "./portals/PlotRegistrationWizard"
@@ -94,7 +93,6 @@ import { useNavigate, Link } from "react-router-dom"
 import { AIChat } from "./components/AIChat"
 import L from "leaflet"
 import "leaflet/dist/leaflet.css"
-import { NotificationBell } from "./components/NotificationBell"
 import { operationsApi } from "./lib/operationsApi"
 
 interface Props {
@@ -1816,8 +1814,10 @@ function FarmerPortal({ announce }: { announce: (message: string) => void }) {
         <Panel title="Guide Me" sectionId="guide-me">
           <GuideMe
             onBack={() => {
-              setActivePage("register-a-plot")
-              window.scrollTo({ top: 0, behavior: "smooth" })
+              document.getElementById("register-a-plot")?.scrollIntoView({
+                behavior: "smooth",
+                block: "start",
+              })
             }}
           />
         </Panel>
