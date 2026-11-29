@@ -7,7 +7,7 @@ const authenticateRequest = async (req, res, next) => {
   const [scheme, token] = String(req.headers.authorization || '').split(' ');
   if (scheme !== 'Bearer' || !token) return unauthorized(res);
 
-  if (!process.env.JWT_SECRET) {
+  if (typeof process.env.JWT_SECRET !== 'string' || process.env.JWT_SECRET.length < 32) {
     return res.status(503).json({ message: 'Authentication is temporarily unavailable.' });
   }
 
