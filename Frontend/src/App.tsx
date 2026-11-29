@@ -729,6 +729,7 @@ export default function App() {
         <Route path="/" element={<PublicRoutes />} />
         <Route path="/about" element={<PublicRoutes />} />
         <Route path="/register" element={<PublicRoutes />} />
+        <Route path="/get-started" element={<PublicRoutes />} />
         <Route path="/register/*" element={<PublicRoutes />} />
         <Route path="/sign-in" element={<PublicRoutes />} />
         <Route path="/login/*" element={<PublicRoutes />} />
