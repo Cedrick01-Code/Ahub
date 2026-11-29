@@ -320,10 +320,7 @@ function PublicRoutes() {
               {t("about.heading")}
             </h1>
             <p className="mt-6 text-lg text-slate-200 max-w-2xl leading-relaxed">
-              AHub bridges the gap between local farmers, customers, veterinary
-              authorities, and agricultural leaders. Our unified platform
-              enables transparent account approvals, real-time field task
-              tracking, and direct marketplace access.
+              {t("about.description")}
             </p>
             <div className="mt-8 flex flex-wrap gap-4 justify-center sm:justify-start">
               <button
@@ -368,9 +365,7 @@ function PublicRoutes() {
             <em className="not-italic text-lime-300">{t("landing.titleEnd")}</em>
           </h1>
           <p className="mt-6 text-lg sm:text-xl text-slate-200 max-w-2xl mx-auto leading-relaxed">
-            AHub connects Rwanda's farmers, buyers, and public agricultural
-            authorities through secure region-matched accounts, transparent
-            approvals, and fast field coordination.
+            {t("landing.description")}
           </p>
           <div className="mt-10 flex flex-wrap gap-4 justify-center">
             <button
@@ -383,21 +378,18 @@ function PublicRoutes() {
               className="secondary-button"
               onClick={() => handleNavigate("/about")}
             >
-              About
+              {t("nav.about")}
             </button>
           </div>
           <div className="mt-12 flex flex-wrap items-center justify-center gap-6 text-sm text-slate-300">
             <span className="inline-flex items-center gap-2">
-              <ShieldCheck size={18} className="text-lime-300" /> NSG & RAB
-              Hierarchical Approvals
+              <ShieldCheck size={18} className="text-lime-300" /> {t("landing.trustApprovals")}
             </span>
             <span className="inline-flex items-center gap-2">
-              <MapPin size={18} className="text-lime-300" /> District & Sector
-              Veterinary Scope
+              <MapPin size={18} className="text-lime-300" /> {t("landing.trustVeterinary")}
             </span>
             <span className="inline-flex items-center gap-2">
-              <Sprout size={18} className="text-lime-300" /> Direct
-              Farmer-Customer Marketplace
+              <Sprout size={18} className="text-lime-300" /> {t("landing.trustMarketplace")}
             </span>
           </div>
         </div>
