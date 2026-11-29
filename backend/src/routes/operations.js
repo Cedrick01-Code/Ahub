@@ -449,9 +449,48 @@ router.get('/vet-visits', auth, roles('farmer', 'sector', 'district', 'province'
   const [items, total] = await Promise.all([VetVisit.find(filter).populate('farmerId', 'fullName sector district').sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(), VetVisit.countDocuments(filter)]);
   data(res, { items, total, pages: Math.max(1, Math.ceil(total / limit)), page, limit });
 }));
+
+router.patch('/vet-visits/:id', auth, roles('sector', 'district', 'province', 'rab'), asyncRoute(async (req, res) => {
+  const allowedFarmers = await scopedFarmerIds(req.user);
+  const filter = { _id: req.params.id, farmerId: { $in: allowedFarmers } };
+  if (req.user.portal === 'sector') filter.sectorId = sector(req.user);
+  const visit = await VetVisit.findOne(filter); if (!visit) return hide(res);
+  const allowedStatuses = ['accepted', 'rejected', 'scheduled', 'on_the_way', 'in_progress', 'completed', 'cancelled'];
+  if (req.body.status && !allowedStatuses.includes(req.body.status)) return res.status(400).json({ message: 'Invalid veterinary visit status.' });
+  if (req.body.status) visit.status = req.body.status;
+  if (req.body.status === 'rejected') visit.rejectionReason = String(req.body.rejectionReason || req.body.reason || '').trim().slice(0, 1000);
+  if (req.body.status === 'accepted' || req.body.status === 'scheduled') visit.assignedVetId = req.user._id;
+  if (req.body.scheduledAt) { const date = new Date(req.body.scheduledAt); if (Number.isNaN(date.getTime())) return res.status(400).json({ message: 'Invalid scheduled visit date.' }); visit.scheduledAt = date; }
+  for (const field of ['diagnosis', 'treatment', 'medication', 'followUpRecommendations']) if (req.body[field] !== undefined) visit[field] = String(req.body[field]).trim().slice(0, 3000);
+  if (req.body.followUpDate) visit.followUpDate = new Date(req.body.followUpDate);
+  if (req.body.status === 'in_progress') visit.startedAt = new Date();
+  if (req.body.status === 'completed') visit.completedAt = new Date();
+  await visit.save();
+  await notify(visit.farmerId, 'Veterinary visit updated', `Your veterinary visit request is now ${visit.status}.`, 'vet_visit', visit._id);
+  data(res, visit);
+}));
+
 router.get('/vet-visits/:id', auth, roles('farmer', 'sector', 'district', 'province', 'rab'), asyncRoute(async (req, res) => {
   const filter = req.user.portal === 'farmer' ? { _id: req.params.id, farmerId: req.user._id } : req.user.portal === 'sector' ? { _id: req.params.id, sectorId: sector(req.user) } : { _id: req.params.id, farmerId: { $in: await scopedFarmerIds(req.user) } };
   const visit = await VetVisit.findOne(filter).populate('farmerId', 'fullName sector district'); if (!visit) return hide(res); data(res, visit);
+}));
+
+
+router.patch('/issues/:id', auth, roles('sector', 'district', 'province', 'rab'), asyncRoute(async (req, res) => {
+  const allowedFarmers = await scopedFarmerIds(req.user);
+  const filter = { _id: req.params.id, farmerId: { $in: allowedFarmers } };
+  if (req.user.portal === 'sector') filter.sectorId = sector(req.user);
+  const issue = await Issue.findOne(filter); if (!issue) return hide(res);
+  const allowedStatuses = ['submitted', 'under_review', 'assigned', 'investigation', 'assistance_provided', 'resolved', 'closed'];
+  if (req.body.status && !allowedStatuses.includes(req.body.status)) return res.status(400).json({ message: 'Invalid issue status.' });
+  if (req.body.status) issue.status = req.body.status;
+  if (req.body.status === 'assigned') { issue.assignedOfficerId = req.user._id; issue.assignedAt = new Date(); }
+  if (req.body.resolution !== undefined) issue.resolution = String(req.body.resolution).trim().slice(0, 3000);
+  if (req.body.status === 'resolved' || req.body.status === 'closed') { issue.resolvedAt = new Date(); if (req.body.status === 'closed') issue.closedAt = new Date(); }
+  if (req.body.response?.trim()) issue.responses.push({ officerId: req.user._id, text: String(req.body.response).trim().slice(0, 3000), action: req.body.action || 'status_update' });
+  await issue.save();
+  await notify(issue.farmerId, 'Agricultural issue updated', issue.responses.at(-1)?.text || `Your issue “${issue.title}” is now ${issue.status}.`, 'issue', issue._id);
+  data(res, issue);
 }));
 
 router.post('/problems', auth, roles('farmer'), asyncRoute(async (req, res) => { if (!req.body.title?.trim() || !req.body.description?.trim()) return res.status(400).json({ message: 'Problem title and description are required.' }); const problem = await Problem.create({ farmerId: req.user._id, sectorId: sector(req.user), title: req.body.title.trim(), description: req.body.description.trim(), enterprise: req.body.enterprise }); await notifySector(sector(req.user), 'New farm problem reported', `${req.user.fullName}: ${problem.title}`, 'problem', problem._id); data(res, problem, 201); }));
