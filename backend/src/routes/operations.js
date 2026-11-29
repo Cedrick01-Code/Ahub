@@ -23,6 +23,20 @@ const upload = multer({
   },
 });
 
+const mediaUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 20 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    if (file.mimetype.startsWith('image/') || file.mimetype.startsWith('video/')) cb(null, true);
+    else cb(new Error('Only image and video files are allowed'));
+  },
+});
+const parseJsonField = (value, fallback = {}) => {
+  if (value == null || value === '') return fallback;
+  if (typeof value === 'object') return value;
+  try { return JSON.parse(value); } catch { return fallback; }
+};
+
 // Multer error handler middleware
 const handleMulterError = (err, req, res, next) => {
   if (err instanceof multer.MulterError) {
@@ -390,6 +404,47 @@ router.patch('/orders/:id/status', auth, roles('farmer', 'customer'), asyncRoute
 }));
 router.patch('/orders/:id/arrangement', auth, roles('farmer', 'customer'), asyncRoute(async (req, res) => { const filter = req.user.portal === 'farmer' ? { _id: req.params.id, farmerId: req.user._id } : { _id: req.params.id, customerId: req.user._id }; const order = await Order.findOne(filter); if (!order || order.status !== 'approved') return hide(res); const collectionAt = req.body.collectionAt ? new Date(req.body.collectionAt) : null; if (collectionAt && Number.isNaN(collectionAt.getTime())) return res.status(400).json({ message: 'Provide a valid collection date and time.' }); if (req.body.status === 'completed') order.status = 'completed'; if (collectionAt) order.collectionAt = collectionAt; order.events.push({ status: order.status, note: collectionAt ? `Collection proposed for ${collectionAt.toISOString()}` : 'Order marked complete', actorId: req.user._id }); await order.save(); const recipient = req.user.portal === 'farmer' ? order.customerId : order.farmerId; await notify(recipient, 'Order arrangement updated', collectionAt ? `Collection proposed for ${collectionAt.toLocaleString()}.` : 'The order was marked complete.', 'order', order._id); data(res, order); }));
 router.post('/orders/:id/messages', auth, roles('farmer', 'customer'), asyncRoute(async (req, res) => { if (!req.body.text?.trim()) return res.status(400).json({ message: 'Message text is required.' }); const filter = req.user.portal === 'farmer' ? { _id: req.params.id, farmerId: req.user._id } : { _id: req.params.id, customerId: req.user._id }; const order = await Order.findOne(filter); if (!order) return hide(res); order.messages.push({ senderId: req.user._id, text: req.body.text.trim() }); await order.save(); await notify(req.user.portal === 'farmer' ? order.customerId : order.farmerId, 'New order message', req.body.text.trim(), 'order', order._id); data(res, order.messages.at(-1), 201); }));
+
+router.post('/issues', auth, roles('farmer'), mediaUpload.array('media', 5), handleMulterError, asyncRoute(async (req, res) => {
+  if (!req.body.title?.trim() || !req.body.category || !req.body.description?.trim() || !req.body.dateObserved || !req.body.urgency) return res.status(400).json({ message: 'Title, category, description, date observed and urgency are required.' });
+  const location = parseJsonField(req.body.location, {});
+  const media = (req.files || []).map(file => ({ url: `data:${file.mimetype};base64,${file.buffer.toString('base64')}`, type: file.mimetype.startsWith('video/') ? 'video' : 'image' }));
+  const issue = await Issue.create({ farmerId: req.user._id, sectorId: sector(req.user), title: req.body.title.trim(), category: req.body.category, subcategory: req.body.subcategory, affectedPlotId: mongoose.isValidObjectId(req.body.affectedPlotId) ? req.body.affectedPlotId : undefined, cropAnimal: req.body.cropAnimal, description: req.body.description.trim(), dateObserved: new Date(req.body.dateObserved), urgency: req.body.urgency, contactPreference: req.body.contactPreference || 'any', location, media });
+  await notifySector(sector(req.user), 'New agricultural issue reported', `${req.user.fullName}: ${issue.title}`, 'issue', issue._id);
+  data(res, issue, 201);
+}));
+router.get('/issues', auth, roles('farmer', 'sector', 'district', 'province', 'rab'), asyncRoute(async (req, res) => {
+  const filter = req.user.portal === 'farmer' ? { farmerId: req.user._id } : req.user.portal === 'sector' ? { sectorId: sector(req.user) } : { farmerId: { $in: await scopedFarmerIds(req.user) } };
+  for (const key of ['category', 'status', 'urgency']) if (req.query[key]) filter[key] = String(req.query[key]);
+  const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1), limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 10));
+  const [items, total] = await Promise.all([Issue.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(), Issue.countDocuments(filter)]);
+  data(res, { items, total, pages: Math.max(1, Math.ceil(total / limit)), page, limit });
+}));
+router.get('/issues/:id', auth, roles('farmer', 'sector', 'district', 'province', 'rab'), asyncRoute(async (req, res) => {
+  const filter = req.user.portal === 'farmer' ? { _id: req.params.id, farmerId: req.user._id } : req.user.portal === 'sector' ? { _id: req.params.id, sectorId: sector(req.user) } : { _id: req.params.id, farmerId: { $in: await scopedFarmerIds(req.user) } };
+  const issue = await Issue.findOne(filter).populate('farmerId', 'fullName sector district province'); if (!issue) return hide(res); data(res, issue);
+}));
+router.post('/vet-visits', auth, roles('farmer'), mediaUpload.array('attachments', 5), handleMulterError, asyncRoute(async (req, res) => {
+  const location = parseJsonField(req.body.location, {});
+  const numberOfAnimals = Number(req.body.numberOfAnimals);
+  if (!req.body.title?.trim() || !req.body.animalType || !(numberOfAnimals > 0) || !req.body.healthProblem?.trim() || !req.body.symptomsDescription?.trim() || !['routine', 'urgent', 'emergency'].includes(req.body.urgency)) return res.status(400).json({ message: 'Complete the animal, health concern, symptoms, number of animals and urgency fields.' });
+  const attachments = (req.files || []).map(file => ({ url: `data:${file.mimetype};base64,${file.buffer.toString('base64')}`, type: file.mimetype.startsWith('video/') ? 'video' : 'image' }));
+  const visit = await VetVisit.create({ farmerId: req.user._id, sectorId: sector(req.user), title: req.body.title.trim(), animalType: req.body.animalType, breed: req.body.breed, numberOfAnimals, animalIdentification: req.body.animalIdentification, healthProblem: req.body.healthProblem.trim(), symptomsDescription: req.body.symptomsDescription.trim(), symptomsStartedAt: req.body.symptomsStartedAt ? new Date(req.body.symptomsStartedAt) : undefined, urgency: req.body.urgency, plotId: mongoose.isValidObjectId(req.body.plotId) ? req.body.plotId : undefined, preferredDate: req.body.preferredDate ? new Date(req.body.preferredDate) : undefined, preferredTime: req.body.preferredTime || 'any', additionalNotes: req.body.additionalNotes, location, attachments });
+  await notifySector(sector(req.user), 'New veterinary visit request', `${req.user.fullName} requested a visit for ${visit.numberOfAnimals} ${visit.animalType}.`, 'vet_visit', visit._id);
+  data(res, visit, 201);
+}));
+router.get('/vet-visits', auth, roles('farmer', 'sector', 'district', 'province', 'rab'), asyncRoute(async (req, res) => {
+  const filter = req.user.portal === 'farmer' ? { farmerId: req.user._id } : req.user.portal === 'sector' ? { sectorId: sector(req.user) } : { farmerId: { $in: await scopedFarmerIds(req.user) } };
+  for (const key of ['status', 'urgency']) if (req.query[key]) filter[key] = String(req.query[key]);
+  const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1), limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 10));
+  const [items, total] = await Promise.all([VetVisit.find(filter).populate('farmerId', 'fullName sector district').sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(), VetVisit.countDocuments(filter)]);
+  data(res, { items, total, pages: Math.max(1, Math.ceil(total / limit)), page, limit });
+}));
+router.get('/vet-visits/:id', auth, roles('farmer', 'sector', 'district', 'province', 'rab'), asyncRoute(async (req, res) => {
+  const filter = req.user.portal === 'farmer' ? { _id: req.params.id, farmerId: req.user._id } : req.user.portal === 'sector' ? { _id: req.params.id, sectorId: sector(req.user) } : { _id: req.params.id, farmerId: { $in: await scopedFarmerIds(req.user) } };
+  const visit = await VetVisit.findOne(filter).populate('farmerId', 'fullName sector district'); if (!visit) return hide(res); data(res, visit);
+}));
+
 router.post('/problems', auth, roles('farmer'), asyncRoute(async (req, res) => { if (!req.body.title?.trim() || !req.body.description?.trim()) return res.status(400).json({ message: 'Problem title and description are required.' }); const problem = await Problem.create({ farmerId: req.user._id, sectorId: sector(req.user), title: req.body.title.trim(), description: req.body.description.trim(), enterprise: req.body.enterprise }); await notifySector(sector(req.user), 'New farm problem reported', `${req.user.fullName}: ${problem.title}`, 'problem', problem._id); data(res, problem, 201); }));
 router.get('/problems', auth, roles('farmer', 'sector', 'district', 'province', 'rab'), asyncRoute(async (req, res) => { const filter = req.user.portal === 'farmer' ? { farmerId: req.user._id } : req.user.portal === 'sector' ? { sectorId: sector(req.user) } : {}; if (['district', 'province'].includes(req.user.portal)) { const ids = await scopedFarmerIds(req.user); filter.farmerId = { $in: ids }; } data(res, await Problem.find(filter).populate('farmerId', 'fullName sector district province').sort({ createdAt: -1 })); }));
 router.patch('/problems/:id', auth, roles('sector', 'district', 'province', 'rab'), asyncRoute(async (req, res) => { if (!['pending', 'in_progress', 'solved'].includes(req.body.status)) return res.status(400).json({ message: 'Choose pending, in progress, or solved.' }); if (req.body.status === 'solved' && !req.body.resolution?.trim()) return res.status(400).json({ message: 'Add the resolution before closing this problem.' }); const allowed = await scopedFarmerIds(req.user); const filter = { _id: req.params.id, farmerId: { $in: allowed } }; if (req.user.portal === 'sector') filter.sectorId = sector(req.user); const problem = await Problem.findOne(filter); if (!problem) return hide(res); problem.status = req.body.status; problem.resolution = req.body.resolution || ''; problem.resolvedBy = req.user._id; problem.resolvedAt = problem.status === 'solved' ? new Date() : undefined; if (problem.status !== 'solved' && req.user.portal !== 'sector') problem.escalatedAt = new Date(); await problem.save(); await notify(problem.farmerId, 'Farm problem updated', problem.resolution || `Status: ${problem.status}`, 'problem', problem._id); data(res, problem); }));
