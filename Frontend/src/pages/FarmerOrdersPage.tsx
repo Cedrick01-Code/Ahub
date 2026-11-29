@@ -102,8 +102,8 @@ export function FarmerOrdersPage() {
       }
       await fetchOrders()
       if (selectedOrder?._id === order._id) {
-        const updated = await operationsApi<Order>(`/orders/${order._id}`)
-        setSelectedOrder(updated)
+        const updated = await operationsApi<{ data: Order }>(`/orders/${order._id}`)
+        setSelectedOrder(updated.data)
       }
     } catch (e) {
       alert(e instanceof Error ? e.message : "Failed to update order")
@@ -115,8 +115,8 @@ export function FarmerOrdersPage() {
   const handleSendMessage = async (orderId: string, text: string) => {
     try {
       await operationsApi(`/orders/${orderId}/messages`, "POST", { text })
-      const updated = await operationsApi<Order>(`/orders/${orderId}`)
-      setSelectedOrder(updated)
+      const updated = await operationsApi<{ data: Order }>(`/orders/${orderId}`)
+      setSelectedOrder(updated.data)
       await fetchOrders()
     } catch (e) {
       alert(e instanceof Error ? e.message : "Failed to send message")
