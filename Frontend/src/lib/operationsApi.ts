@@ -4,6 +4,7 @@ export async function operationsApi<T>(
   path: string,
   method = "GET",
   body?: Record<string, unknown> | FormData,
+  _isMultipart = false,
 ): Promise<T> {
   const token = localStorage.getItem("ahub_token")
   const isFormData = body instanceof FormData
