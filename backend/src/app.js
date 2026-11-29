@@ -10,6 +10,7 @@ import productionUnitRoutes from './routes/productionUnits.js';
 import sectorProductionRoutes from './routes/sectorProduction.js';
 import governanceRoutes from './routes/governance.js';
 import workflowRoutes from './routes/workflows.js';
+import translationRoutes from './routes/translation.js';
 
 const app = express();
 app.use(cors());
@@ -37,4 +38,5 @@ app.use('/api/production-units', productionUnitRoutes);
 app.use('/api/sector', sectorProductionRoutes);
 app.use('/api', governanceRoutes);
 app.use('/api/workflows', workflowRoutes);
+app.use('/api/translate', translationRoutes);
 export default app;
