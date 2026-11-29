@@ -259,14 +259,69 @@ Write in clear, accessible English suitable for a Rwandan farmer. Use bullet poi
 
 router.get('/plots', auth, roles('farmer'), asyncRoute(async (req, res) => data(res, await Plot.find({ farmerId: req.user._id }).sort({ createdAt: -1 }))));
 router.post('/plots', auth, roles('farmer'), asyncRoute(async (req, res) => { const { name, enterprise, category, ownership, area, unit, gpsLatitude, gpsLongitude, soilType, irrigation, cropName, cropVariety, expectedYield, yieldUnit, animalType, breed, population, plantedAt, expectedHarvest, status, description } = req.body; if (!name?.trim() || !enterprise?.trim()) return res.status(400).json({ message: 'Plot name and crop or livestock type are required.' }); const plot = await Plot.create({ farmerId: req.user._id, name: name.trim(), enterprise: enterprise.trim(), category: category || 'plants', ownership: ownership || 'owned', area: Number(area) || undefined, unit, gpsLatitude: gpsLatitude ? Number(gpsLatitude) : undefined, gpsLongitude: gpsLongitude ? Number(gpsLongitude) : undefined, soilType: soilType || 'loamy', irrigation: irrigation || 'rainfed', cropName: cropName?.trim(), cropVariety: cropVariety?.trim(), expectedYield: expectedYield ? Number(expectedYield) : undefined, yieldUnit, animalType: animalType?.trim(), breed: breed?.trim(), population: population ? Number(population) : undefined, plantedAt, expectedHarvest, stage: status || (plantedAt ? 'growing' : 'planning'), nextAction: 'Record your first farm activity', regionPath: [req.user.province, req.user.district, req.user.sector].filter(Boolean), description: description?.trim() }); const guides = await Course.find({ status: 'published', $or: [{ scopeLevel: 'national' }, { ownerSectorId: req.user.sector }], enterpriseIds: { $in: [enterprise.trim()] } }).select('title code description enterpriseIds lessons').lean(); data(res, { plot, guides }, 201); }));
+
+router.put('/plots/:id', auth, roles('farmer'), asyncRoute(async (req, res) => {
+  const plot = await Plot.findOne({ _id: req.params.id, farmerId: req.user._id }); if (!plot) return hide(res);
+  for (const field of ['name', 'enterprise', 'category', 'ownership', 'area', 'unit', 'soilType', 'irrigation', 'cropName', 'cropVariety', 'expectedYield', 'yieldUnit', 'animalType', 'breed', 'population', 'plantedAt', 'expectedHarvest', 'description', 'stage', 'nextAction']) if (req.body[field] !== undefined) plot[field] = req.body[field];
+  await plot.save(); data(res, plot);
+}));
+router.delete('/plots/:id', auth, roles('farmer'), asyncRoute(async (req, res) => {
+  const plot = await Plot.findOneAndDelete({ _id: req.params.id, farmerId: req.user._id }); if (!plot) return hide(res);
+  await PlotActivity.deleteMany({ plotId: plot._id, farmerId: req.user._id }); data(res, { deleted: true });
+}));
+
 router.get('/plots/:id/activities', auth, roles('farmer'), asyncRoute(async (req, res) => { const plot = await Plot.exists({ _id: req.params.id, farmerId: req.user._id }); if (!plot) return hide(res); data(res, await PlotActivity.find({ plotId: req.params.id, farmerId: req.user._id }).sort({ occurredAt: -1 }).limit(50)); }));
 router.post('/plots/:id/activities', auth, roles('farmer'), asyncRoute(async (req, res) => { const plot = await Plot.findOne({ _id: req.params.id, farmerId: req.user._id }); if (!plot) return hide(res); if (!req.body.note?.trim()) return res.status(400).json({ message: 'Describe the farm activity.' }); const activity = await PlotActivity.create({ plotId: plot._id, farmerId: req.user._id, kind: req.body.kind || 'other', note: req.body.note.trim(), occurredAt: req.body.occurredAt || new Date() }); plot.lastActivityAt = activity.occurredAt; if (req.body.stage) plot.stage = req.body.stage; if (req.body.nextAction) plot.nextAction = req.body.nextAction; await plot.save(); data(res, activity, 201); }));
 router.patch('/plots/:id', auth, roles('farmer'), asyncRoute(async (req, res) => { const plot = await Plot.findOne({ _id: req.params.id, farmerId: req.user._id }); if (!plot) return hide(res); for (const field of ['stage', 'nextAction', 'plantedAt']) if (req.body[field] !== undefined) plot[field] = req.body[field]; await plot.save(); data(res, plot); }));
-router.get('/products', auth, roles('farmer', 'customer'), asyncRoute(async (req, res) => { const filter = { status: 'available', deletedAt: { $exists: false } }; if (req.user.portal === 'farmer') filter.farmerId = req.user._id; else { if (req.query.sector) filter['regionPath.2'] = String(req.query.sector); if (req.query.district) filter['regionPath.1'] = String(req.query.district); if (req.query.enterprise) filter.enterprise = String(req.query.enterprise); if (req.query.q) filter.title = { $regex: String(req.query.q).slice(0, 80).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' }; } let products = await Product.find(filter).populate('farmerId', 'fullName sector district province').sort({ availableAt: 1, createdAt: -1 }).lean(); let origin = null; if (req.user.portal === 'customer' && (req.query.near || req.user.sector || req.user.district)) { try { origin = await resolveLocation([req.query.near, req.user.sector, req.user.district, req.user.province, 'Rwanda']); } catch {} } if (origin) { products = products.map(product => ({ ...product, distanceKm: product.latitude && product.longitude ? Math.round(earthDistance(origin.latitude, origin.longitude, product.latitude, product.longitude) * 10) / 10 : null })).sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity)); const maxDistance = Number(req.query.maxDistanceKm); if (maxDistance > 0) products = products.filter(product => product.distanceKm == null || product.distanceKm <= maxDistance); } const saved = req.user.portal === 'customer' ? new Set((await Favorite.find({ customerId: req.user._id }).distinct('productId')).map(String)) : new Set(); data(res, products.map(product => ({ ...product, isFavorite: saved.has(String(product._id)) }))); }));
+router.get('/products', auth, roles('farmer', 'customer'), asyncRoute(async (req, res) => {
+  const filter = { status: 'available', deletedAt: { $exists: false } };
+  if (req.user.portal === 'farmer') filter.farmerId = req.user._id;
+  else {
+    if (req.query.sector) filter['regionPath.2'] = String(req.query.sector);
+    if (req.query.district) filter['regionPath.1'] = String(req.query.district);
+    if (req.query.enterprise) filter.enterprise = String(req.query.enterprise);
+    if (req.query.category) filter.category = String(req.query.category);
+    if (req.query.status) filter.status = String(req.query.status);
+    if (req.query.q) filter.title = { $regex: String(req.query.q).slice(0, 80).replace(/[.*+?^$\{\}()|[\\]\\\\]/g, '\\\\router.get('/products', auth, roles('farmer', 'customer'), asyncRoute(async (req, res) => { const filter = { status: 'available', deletedAt: { $exists: false } }; if (req.user.portal === 'farmer') filter.farmerId = req.user._id; else { if (req.query.sector) filter['regionPath.2'] = String(req.query.sector); if (req.query.district) filter['regionPath.1'] = String(req.query.district); if (req.query.enterprise) filter.enterprise = String(req.query.enterprise); if (req.query.q) filter.title = { $regex: String(req.query.q).slice(0, 80).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' }; } let products = await Product.find(filter).populate('farmerId', 'fullName sector district province').sort({ availableAt: 1, createdAt: -1 }).lean(); let origin = null; if (req.user.portal === 'customer' && (req.query.near || req.user.sector || req.user.district)) { try { origin = await resolveLocation([req.query.near, req.user.sector, req.user.district, req.user.province, 'Rwanda']); } catch {} } if (origin) { products = products.map(product => ({ ...product, distanceKm: product.latitude && product.longitude ? Math.round(earthDistance(origin.latitude, origin.longitude, product.latitude, product.longitude) * 10) / 10 : null })).sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity)); const maxDistance = Number(req.query.maxDistanceKm); if (maxDistance > 0) products = products.filter(product => product.distanceKm == null || product.distanceKm <= maxDistance); } const saved = req.user.portal === 'customer' ? new Set((await Favorite.find({ customerId: req.user._id }).distinct('productId')).map(String)) : new Set(); data(res, products.map(product => ({ ...product, isFavorite: saved.has(String(product._id)) }))); }));'), $options: 'i' };
+  }
+  let products = await Product.find(filter).populate('farmerId', 'fullName sector district province').sort({ availableAt: 1, createdAt: -1 }).lean();
+  let origin = null;
+  if (req.user.portal === 'customer' && (req.query.near || req.user.sector || req.user.district)) { try { origin = await resolveLocation([req.query.near, req.user.sector, req.user.district, req.user.province, 'Rwanda']); } catch {} }
+  if (origin) {
+    products = products.map(product => ({ ...product, distanceKm: product.latitude && product.longitude ? Math.round(earthDistance(origin.latitude, origin.longitude, product.latitude, product.longitude) * 10) / 10 : null })).sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
+    const maxDistance = Number(req.query.maxDistanceKm); if (maxDistance > 0) products = products.filter(product => product.distanceKm == null || product.distanceKm <= maxDistance);
+  }
+  const saved = req.user.portal === 'customer' ? new Set((await Favorite.find({ customerId: req.user._id }).distinct('productId')).map(String)) : new Set();
+  products = products.map(product => ({ ...product, isFavorite: saved.has(String(product._id)) }));
+  const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1), limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 20));
+  const total = products.length, pages = Math.max(1, Math.ceil(total / limit));
+  data(res, { items: products.slice((page - 1) * limit, page * limit), total, pages, page, limit });
+}));
 
-router.post('/products', auth, roles('farmer'), upload.single('image'), handleMulterError, asyncRoute(async (req, res) => { const { title, enterprise, quantity, unit, availableAt } = req.body; if (!title?.trim() || !(Number(quantity) > 0)) return res.status(400).json({ message: 'Product name and positive quantity are required.' }); let coordinates = {}; try { const location = await resolveLocation([req.user.sector, req.user.district, req.user.province, 'Rwanda']); coordinates = { latitude: location.latitude, longitude: location.longitude }; } catch {} let imageUrl = req.body.imageUrl; let imagePublicId = req.body.imagePublicId; if (req.file) { imageUrl = `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`; imagePublicId = `local-${Date.now()}`; } data(res, await Product.create({ farmerId: req.user._id, title: title.trim(), enterprise, quantity: Number(quantity), unit, availableAt, ...coordinates, regionPath: [req.user.province, req.user.district, req.user.sector].filter(Boolean), imageUrl, imagePublicId }), 201); }));
+router.post('/products', auth, roles('farmer'), upload.fields([{ name: 'image', maxCount: 1 }, { name: 'images', maxCount: 5 }]), handleMulterError, asyncRoute(async (req, res) => {
+  const { title, description, enterprise, category, subcategory, quantity, unit, price, priceUnit, availableAt } = req.body;
+  if (!title?.trim() || !(Number(quantity) > 0) || !(Number(price) >= 0) || !category || !priceUnit) return res.status(400).json({ message: 'Product name, category, positive quantity, price and price unit are required.' });
+  if (!['crops', 'vegetables', 'fruits', 'eggs', 'milk', 'poultry', 'livestock', 'other'].includes(category)) return res.status(400).json({ message: 'Choose a valid product category.' });
+  let coordinates = {};
+  try { const location = await resolveLocation([req.user.sector, req.user.district, req.user.province, 'Rwanda']); coordinates = { latitude: location.latitude, longitude: location.longitude }; } catch {}
+  let attributes = {}; try { attributes = req.body.attributes ? JSON.parse(req.body.attributes) : {}; } catch { return res.status(400).json({ message: 'Product attributes must be valid JSON.' }); }
+  const files = [...(req.files?.images || []), ...(req.files?.image || [])];
+  const images = files.map((file, index) => ({ url: `data:${file.mimetype};base64,${file.buffer.toString('base64')}`, publicId: `local-${Date.now()}-${index}` }));
+  const product = await Product.create({ farmerId: req.user._id, title: title.trim(), description, enterprise, category, subcategory, quantity: Number(quantity), unit, price: Number(price), priceUnit, availableAt, attributes, ...coordinates, regionPath: [req.user.province, req.user.district, req.user.sector].filter(Boolean), images, primaryImage: images[0] || undefined });
+  data(res, product, 201);
+}));
 
-router.patch('/products/:id', auth, roles('farmer'), upload.single('image'), handleMulterError, asyncRoute(async (req, res) => { const product = await Product.findOne({ _id: req.params.id, farmerId: req.user._id }); if (!product) return hide(res); const allowedFields = ['title', 'enterprise', 'quantity', 'unit', 'availableAt', 'status', 'imageUrl', 'imagePublicId']; for (const field of allowedFields) if (req.body[field] !== undefined) product[field] = req.body[field]; if (req.file) { product.imageUrl = `data:${req.file.mimetype};base64,${req.file.buffer.toString('base64')}`; product.imagePublicId = `local-${Date.now()}`; } if (req.body.quantity !== undefined && Number(req.body.quantity) <= 0) product.status = 'soldout'; if (product.status === 'soldout' && !product.soldoutAt) product.soldoutAt = new Date(); await product.save(); data(res, product); }));
+router.patch('/products/:id', auth, roles('farmer'), upload.fields([{ name: 'image', maxCount: 1 }, { name: 'images', maxCount: 5 }]), handleMulterError, asyncRoute(async (req, res) => {
+  const product = await Product.findOne({ _id: req.params.id, farmerId: req.user._id }); if (!product) return hide(res);
+  const allowedFields = ['title', 'description', 'enterprise', 'category', 'subcategory', 'quantity', 'unit', 'price', 'priceUnit', 'availableAt', 'status'];
+  for (const field of allowedFields) if (req.body[field] !== undefined) product[field] = ['quantity', 'price'].includes(field) ? Number(req.body[field]) : req.body[field];
+  if (req.body.attributes !== undefined) { try { product.attributes = JSON.parse(req.body.attributes); } catch { return res.status(400).json({ message: 'Product attributes must be valid JSON.' }); } }
+  const files = [...(req.files?.images || []), ...(req.files?.image || [])];
+  if (files.length) { product.images = files.map((file, index) => ({ url: `data:${file.mimetype};base64,${file.buffer.toString('base64')}`, publicId: `local-${Date.now()}-${index}` })); product.primaryImage = product.images[0]; }
+  if (req.body.quantity !== undefined && Number(req.body.quantity) <= 0) product.status = 'soldout';
+  if (product.status === 'soldout' && !product.soldoutAt) product.soldoutAt = new Date();
+  await product.save(); data(res, product);
+}));
 
 router.patch('/products/:id/soldout', auth, roles('farmer'), asyncRoute(async (req, res) => { const product = await Product.findOne({ _id: req.params.id, farmerId: req.user._id }); if (!product) return hide(res); product.status = 'soldout'; product.soldoutAt = new Date(); await product.save(); data(res, product); }));
 
@@ -275,9 +330,64 @@ router.delete('/products/:id', auth, roles('farmer'), asyncRoute(async (req, res
 router.get('/favorites', auth, roles('customer'), asyncRoute(async (req, res) => data(res, await Favorite.find({ customerId: req.user._id }).populate({ path: 'productId', populate: { path: 'farmerId', select: 'fullName sector district' } }).sort({ createdAt: -1 }))));
 router.put('/favorites/:productId', auth, roles('customer'), asyncRoute(async (req, res) => { const product = await Product.exists({ _id: req.params.productId, status: 'available' }); if (!product) return hide(res); await Favorite.updateOne({ customerId: req.user._id, productId: req.params.productId }, { $setOnInsert: { customerId: req.user._id, productId: req.params.productId } }, { upsert: true }); data(res, { productId: req.params.productId, saved: true }, 201); }));
 router.delete('/favorites/:productId', auth, roles('customer'), asyncRoute(async (req, res) => { await Favorite.deleteOne({ customerId: req.user._id, productId: req.params.productId }); data(res, { productId: req.params.productId, saved: false }); }));
-router.post('/orders', auth, roles('customer'), asyncRoute(async (req, res) => { if (!mongoose.isValidObjectId(req.body.productId) || !(Number(req.body.quantity) > 0)) return res.status(400).json({ message: 'A valid product and positive quantity are required.' }); const product = await Product.findOne({ _id: req.body.productId, status: 'available' }); if (!product) return hide(res); if (Number(req.body.quantity) > product.quantity) return res.status(409).json({ message: `Only ${product.quantity} ${product.unit || 'units'} are currently listed.` }); const order = await Order.create({ customerId: req.user._id, farmerId: product.farmerId, productId: product._id, quantity: Number(req.body.quantity), events: [{ status: 'requested', note: 'Request sent to farmer', actorId: req.user._id }] }); await notify(product.farmerId, 'New product request', `${req.user.fullName} requested ${order.quantity} ${product.unit || ''} of ${product.title}.`, 'order', order._id); data(res, order, 201); }));
-router.get('/orders', auth, roles('farmer', 'customer'), asyncRoute(async (req, res) => data(res, await Order.find(req.user.portal === 'farmer' ? { farmerId: req.user._id } : { customerId: req.user._id }).populate('productId').populate('farmerId', 'fullName').populate('customerId', 'fullName').sort({ createdAt: -1 }))));
-router.patch('/orders/:id', auth, roles('farmer'), asyncRoute(async (req, res) => { const decision = req.body.decision; if (!['approved', 'rejected'].includes(decision)) return res.status(400).json({ message: 'Decision must be approved or rejected.' }); if (decision === 'rejected' && !req.body.reason?.trim()) return res.status(400).json({ message: 'A rejection reason is required.' }); const order = await Order.findOne({ _id: req.params.id, farmerId: req.user._id, status: 'requested' }); if (!order) return hide(res); if (decision === 'approved') { const product = await Product.findOneAndUpdate({ _id: order.productId, status: 'available', quantity: { $gte: order.quantity } }, { $inc: { quantity: -order.quantity } }, { new: true }); if (!product) return res.status(409).json({ message: 'There is not enough available stock to approve this request.' }); if (product.quantity <= 0) { product.status = 'soldout'; product.soldoutAt = new Date(); await product.save(); } } order.status = decision; order.rejectionReason = decision === 'rejected' ? req.body.reason.trim() : ''; order.events.push({ status: decision, note: decision === 'approved' ? 'Farmer approved the request' : order.rejectionReason, actorId: req.user._id }); await order.save(); await notify(order.customerId, decision === 'approved' ? 'Product request approved' : 'Product request declined', decision === 'approved' ? 'The farmer approved your request. Open messages to agree on payment and collection.' : req.body.reason.trim(), 'order', order._id); data(res, order); }));
+router.post('/orders', auth, roles('customer'), asyncRoute(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.body.productId) || !(Number(req.body.quantity) > 0)) return res.status(400).json({ message: 'A valid product and positive quantity are required.' });
+  const product = await Product.findOne({ _id: req.body.productId, status: 'available', deletedAt: { $exists: false } });
+  if (!product) return hide(res);
+  const quantity = Number(req.body.quantity);
+  if (quantity > product.quantity) return res.status(409).json({ message: `Only ${product.quantity} ${product.unit || 'units'} are currently listed.` });
+  const unitPrice = Number(product.price);
+  const deliveryFee = Math.max(0, Number(req.body.deliveryFee) || 0);
+  const order = await Order.create({ customerId: req.user._id, farmerId: product.farmerId, productId: product._id, quantity, unit: product.unit, unitPrice, deliveryFee, totalAmount: unitPrice * quantity + deliveryFee, deliveryAddress: req.body.deliveryAddress, deliveryMethod: req.body.deliveryMethod || 'pickup', paymentMethod: req.body.paymentMethod || 'cash_on_delivery', events: [{ status: 'requested', note: 'Request sent to farmer', actorId: req.user._id }] });
+  await notify(product.farmerId, 'New product request', `${req.user.fullName} requested ${order.quantity} ${product.unit || ''} of ${product.title}.`, 'order', order._id);
+  data(res, order, 201);
+}));
+router.get('/orders', auth, roles('farmer', 'customer'), asyncRoute(async (req, res) => {
+  const filter = req.user.portal === 'farmer' ? { farmerId: req.user._id } : { customerId: req.user._id };
+  if (req.query.status) filter.status = { $in: String(req.query.status).split(',').map(value => value.trim()).filter(Boolean) };
+  const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1), limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 20));
+  const [items, total] = await Promise.all([Order.find(filter).populate('productId').populate('farmerId', 'fullName').populate('customerId', 'fullName').sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit), Order.countDocuments(filter)]);
+  data(res, { items, total, pages: Math.max(1, Math.ceil(total / limit)), page, limit });
+}));
+router.get('/orders/:id', auth, roles('farmer', 'customer'), asyncRoute(async (req, res) => {
+  const filter = req.user.portal === 'farmer' ? { _id: req.params.id, farmerId: req.user._id } : { _id: req.params.id, customerId: req.user._id };
+  const order = await Order.findOne(filter).populate('productId').populate('farmerId', 'fullName').populate('customerId', 'fullName');
+  if (!order) return hide(res); data(res, order);
+}));
+router.patch('/orders/:id', auth, roles('farmer'), asyncRoute(async (req, res) => {
+  const decision = req.body.decision || (req.body.status === 'rejected' ? 'rejected' : req.body.status === 'confirmed' ? 'approved' : null);
+  if (!['approved', 'rejected'].includes(decision)) return res.status(400).json({ message: 'Decision must be approved or rejected.' });
+  if (decision === 'rejected' && !req.body.reason?.trim()) return res.status(400).json({ message: 'A rejection reason is required.' });
+  const order = await Order.findOne({ _id: req.params.id, farmerId: req.user._id, status: 'requested' }); if (!order) return hide(res);
+  if (decision === 'approved') {
+    const product = await Product.findOneAndUpdate({ _id: order.productId, status: 'available', quantity: { $gte: order.quantity } }, { $inc: { quantity: -order.quantity } }, { new: true });
+    if (!product) return res.status(409).json({ message: 'There is not enough available stock to approve this request.' });
+    if (product.quantity <= 0) { product.status = 'soldout'; product.soldoutAt = new Date(); await product.save(); }
+    order.status = 'confirmed';
+  } else { order.status = 'rejected'; order.rejectionReason = req.body.reason.trim(); }
+  order.events.push({ status: order.status, note: decision === 'approved' ? 'Farmer confirmed the request' : order.rejectionReason, actorId: req.user._id });
+  await order.save();
+  await notify(order.customerId, decision === 'approved' ? 'Product request confirmed' : 'Product request declined', decision === 'approved' ? 'The farmer confirmed your request.' : order.rejectionReason, 'order', order._id);
+  data(res, order);
+}));
+router.patch('/orders/:id/status', auth, roles('farmer', 'customer'), asyncRoute(async (req, res) => {
+  const { status, reason = '' } = req.body || {};
+  const allowed = ['processing', 'ready', 'out_for_delivery', 'completed', 'cancelled'];
+  const filter = req.user.portal === 'farmer' ? { _id: req.params.id, farmerId: req.user._id } : { _id: req.params.id, customerId: req.user._id };
+  const order = await Order.findOne(filter); if (!order) return hide(res);
+  const transitions = req.user.portal === 'farmer'
+    ? { confirmed: ['processing', 'ready', 'out_for_delivery', 'completed'], processing: ['ready', 'out_for_delivery'], ready: ['out_for_delivery', 'completed'], out_for_delivery: ['completed'] }
+    : { requested: ['cancelled'], confirmed: ['cancelled'], processing: ['cancelled'], ready: ['completed', 'cancelled'] };
+  if (!allowed.includes(status) || !transitions[order.status]?.includes(status)) return res.status(409).json({ message: `Cannot move an order from ${order.status} to ${status}.` });
+  if (status === 'cancelled') order.cancellationReason = String(reason).trim().slice(0, 500);
+  order.status = status;
+  if (status === 'completed') { order.completedAt = new Date(); order.deliveredAt = new Date(); }
+  order.events.push({ status, note: String(reason || `Order status changed to ${status}`).trim(), actorId: req.user._id });
+  await order.save();
+  const recipient = req.user.portal === 'farmer' ? order.customerId : order.farmerId;
+  await notify(recipient, 'Order status updated', `Your order is now ${status}.`, 'order', order._id);
+  data(res, order);
+}));
 router.patch('/orders/:id/arrangement', auth, roles('farmer', 'customer'), asyncRoute(async (req, res) => { const filter = req.user.portal === 'farmer' ? { _id: req.params.id, farmerId: req.user._id } : { _id: req.params.id, customerId: req.user._id }; const order = await Order.findOne(filter); if (!order || order.status !== 'approved') return hide(res); const collectionAt = req.body.collectionAt ? new Date(req.body.collectionAt) : null; if (collectionAt && Number.isNaN(collectionAt.getTime())) return res.status(400).json({ message: 'Provide a valid collection date and time.' }); if (req.body.status === 'completed') order.status = 'completed'; if (collectionAt) order.collectionAt = collectionAt; order.events.push({ status: order.status, note: collectionAt ? `Collection proposed for ${collectionAt.toISOString()}` : 'Order marked complete', actorId: req.user._id }); await order.save(); const recipient = req.user.portal === 'farmer' ? order.customerId : order.farmerId; await notify(recipient, 'Order arrangement updated', collectionAt ? `Collection proposed for ${collectionAt.toLocaleString()}.` : 'The order was marked complete.', 'order', order._id); data(res, order); }));
 router.post('/orders/:id/messages', auth, roles('farmer', 'customer'), asyncRoute(async (req, res) => { if (!req.body.text?.trim()) return res.status(400).json({ message: 'Message text is required.' }); const filter = req.user.portal === 'farmer' ? { _id: req.params.id, farmerId: req.user._id } : { _id: req.params.id, customerId: req.user._id }; const order = await Order.findOne(filter); if (!order) return hide(res); order.messages.push({ senderId: req.user._id, text: req.body.text.trim() }); await order.save(); await notify(req.user.portal === 'farmer' ? order.customerId : order.farmerId, 'New order message', req.body.text.trim(), 'order', order._id); data(res, order.messages.at(-1), 201); }));
 router.post('/problems', auth, roles('farmer'), asyncRoute(async (req, res) => { if (!req.body.title?.trim() || !req.body.description?.trim()) return res.status(400).json({ message: 'Problem title and description are required.' }); const problem = await Problem.create({ farmerId: req.user._id, sectorId: sector(req.user), title: req.body.title.trim(), description: req.body.description.trim(), enterprise: req.body.enterprise }); await notifySector(sector(req.user), 'New farm problem reported', `${req.user.fullName}: ${problem.title}`, 'problem', problem._id); data(res, problem, 201); }));
