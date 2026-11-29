@@ -34,5 +34,18 @@
   "auth.activateWithCode": "Activate Account with Access Code",
   "auth.approvalNotice": "Official accounts require approval from the immediate parent authority level before activation via a 1-time access code.",
   "auth.farmerOtpNotice": "Farmers log in securely via Phone Number + SMS OTP code.",
-  "auth.customerNotice": "Customers self-register directly using Email/Phone and Password."
+  "auth.customerNotice": "Customers self-register directly using Email/Phone and Password.",
+  "nav.language": "Choose language",
+  "nav.toggleNavigation": "Toggle navigation",
+  "about.badge": "About Agriculture Hub",
+  "about.heading": "Connecting Rwanda's farms, authorities, and markets.",
+  "about.description": "AHub bridges the gap between local farmers, customers, veterinary authorities, and agricultural leaders. Our unified platform enables transparent account approvals, real-time field task tracking, and direct marketplace access.",
+  "about.backHome": "Back to Home",
+  "landing.badge": "Rwanda's Agriculture, Connected",
+  "landing.titleStart": "Good things grow",
+  "landing.titleEnd": "together.",
+  "landing.description": "AHub connects Rwanda's farmers, buyers, and public agricultural authorities through secure region-matched accounts, transparent approvals, and fast field coordination.",
+  "landing.trustApprovals": "NSG & RAB Hierarchical Approvals",
+  "landing.trustVeterinary": "District & Sector Veterinary Scope",
+  "landing.trustMarketplace": "Direct Farmer-Customer Marketplace"
 }
