@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react"
 import { workflowsApi } from "../lib/workflowsApi"
+import { TranslateText } from "../components/TranslateText"
 import { FullPageLayout } from "../components/FullPageLayout"
 import {
   Search,
@@ -319,7 +320,8 @@ export function FarmerMessagesPage() {
                             />
                           )}
                           <div className="p-3">
-                            <p className="text-sm">{msg.text}</p>
+                            <p className="text-sm whitespace-pre-wrap">{msg.text}</p>
+                            {msg.text && <TranslateText text={msg.text} className="mt-1" />}
                             {msg.productShare && (
                               <div className="mt-2 p-2 bg-slate-100 rounded-xl text-xs">
                                 <p className="font-semibold">
