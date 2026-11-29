@@ -386,11 +386,11 @@ router.patch('/orders/:id', auth, roles('farmer'), asyncRoute(async (req, res) =
 }));
 router.patch('/orders/:id/status', auth, roles('farmer', 'customer'), asyncRoute(async (req, res) => {
   const { status, reason = '' } = req.body || {};
-  const allowed = ['processing', 'ready', 'out_for_delivery', 'completed', 'cancelled', 'rejected'];
+  const allowed = ['confirmed', 'processing', 'ready', 'out_for_delivery', 'completed', 'cancelled', 'rejected'];
   const filter = req.user.portal === 'farmer' ? { _id: req.params.id, farmerId: req.user._id } : { _id: req.params.id, customerId: req.user._id };
   const order = await Order.findOne(filter); if (!order) return hide(res);
   const transitions = req.user.portal === 'farmer'
-    ? { confirmed: ['processing', 'ready', 'out_for_delivery', 'completed'], processing: ['ready', 'out_for_delivery'], ready: ['out_for_delivery', 'completed'], out_for_delivery: ['completed'] }
+    ? { requested: ['confirmed', 'rejected'], confirmed: ['processing', 'ready', 'out_for_delivery', 'completed'], processing: ['ready', 'out_for_delivery'], ready: ['out_for_delivery', 'completed'], out_for_delivery: ['completed'] }
     : { requested: ['confirmed', 'cancelled', 'rejected'], confirmed: ['processing', 'ready', 'out_for_delivery', 'completed', 'cancelled'], processing: ['ready', 'out_for_delivery', 'cancelled'], ready: ['out_for_delivery', 'completed', 'cancelled'] };
   if (!allowed.includes(status) || !transitions[order.status]?.includes(status)) return res.status(409).json({ message: `Cannot move an order from ${order.status} to ${status}.` });
   if (status === 'cancelled') order.cancellationReason = String(reason).trim().slice(0, 500);
