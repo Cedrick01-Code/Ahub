@@ -1,5 +1,6 @@
 import express from 'express';
-import jwt from 'jsonwebtoken';
+import { authenticate } from '../middleware/auth.js';
+import { canAccessRegion } from '../utils/regionAccess.js';
 import mongoose from 'mongoose';
 import multer from 'multer';
 import User from '../models/User.js';
@@ -34,13 +35,32 @@ const handleMulterError = (err, req, res, next) => {
   }
   next();
 };
-const auth = asyncRoute(async (req, res, next) => { const [scheme, token] = String(req.headers.authorization || '').split(' '); if (scheme !== 'Bearer' || !token) return res.status(401).json({ message: 'A valid active session is required.' }); try { const payload = jwt.verify(token, process.env.JWT_SECRET || 'ahub-dev-secret'); const user = await User.findById(payload.sub); if (!user || user.status !== 'active' || Number(user.tokenVersion || 0) !== Number(payload.tokenVersion || 0)) return res.status(401).json({ message: 'A valid active session is required.' }); req.user = user; next(); } catch { res.status(401).json({ message: 'A valid active session is required.' }); } });
+const auth = authenticate;
 const roles = (...allowed) => (req, res, next) => allowed.includes(req.user.portal) ? next() : res.status(403).json({ message: 'This portal cannot perform that action.' });
 const data = (res, value, status = 200) => res.status(status).json({ data: value });
 const hide = res => res.status(404).json({ message: 'Not found.' });
 const sector = user => user.sector || user.regionScope;
 const earthDistance = (lat1, lon1, lat2, lon2) => { const radians = value => value * Math.PI / 180; const dLat = radians(lat2 - lat1); const dLon = radians(lon2 - lon1); const a = Math.sin(dLat / 2) ** 2 + Math.cos(radians(lat1)) * Math.cos(radians(lat2)) * Math.sin(dLon / 2) ** 2; return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)); };
 const scopedFarmerIds = async user => { const filter = { portal: 'farmer', status: 'active' }; if (user.portal === 'sector') filter.sector = sector(user); if (user.portal === 'district') filter.district = user.district; if (user.portal === 'province') filter.province = user.province; return User.find(filter).distinct('_id'); };
+const isStaffPortal = user => ['sector', 'district', 'province', 'rab'].includes(user?.portal);
+const canViewAnnouncement = (user, announcement) => {
+  if (String(announcement.authorId?._id || announcement.authorId) === String(user._id)) return true;
+  if (announcement.status !== 'published') return false;
+  if (user.portal === 'nsg') return false;
+  if (isStaffPortal(user)) {
+    if (announcement.level === 'national') return true;
+    return canAccessRegion(user, announcement);
+  }
+  if (announcement.level === 'national') return true;
+  if (announcement.level === 'province') return Boolean(user.province) && user.province === announcement.province;
+  if (announcement.level === 'district') return Boolean(user.district) && user.district === announcement.district && (!user.province || user.province === announcement.province);
+  if (announcement.level === 'local') return Boolean(user.sector) && user.sector === announcement.sector && (!user.district || user.district === announcement.district) && (!user.province || user.province === announcement.province);
+  return false;
+};
+const canManageAnnouncement = (user, announcement) =>
+  String(announcement.authorId) === String(user._id) ||
+  (isStaffPortal(user) && (announcement.level === 'national' ? user.portal === 'rab' : canAccessRegion(user, announcement)));
+
 const notify = (userId, title, body, entityType, entityId) => Notification.create({ userId, title, body, entityType, entityId });
 const notifySector = async (sectorName, title, body, entityType, entityId) => { const vets = await User.find({ portal: 'sector', status: 'active', $or: [{ sector: sectorName }, { regionScope: sectorName }] }).distinct('_id'); if (vets.length) await Notification.insertMany(vets.map(userId => ({ userId, title, body, entityType, entityId }))); };
 const isTimeoutError = error => [408, 504].includes(Number(error?.status)) || error?.name === 'TimeoutError' || error?.name === 'AbortError' || /timed? ?out|timeout|deadline exceeded|operation was aborted/i.test(error?.message || '') || ['ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'ECONNABORTED'].includes(error?.cause?.code);
@@ -259,75 +279,40 @@ router.get('/announcements', auth, asyncRoute(async (req, res) => {
   const u = req.user;
   const { status, level, search, page = 1, limit = 20, dateFilter, dateFrom, dateTo } = req.query;
   const filter = {};
-  
-  // Role-based visibility
-  if (['sector', 'district', 'province', 'rab'].includes(u.portal)) {
-    // Staff can see all announcements in their scope
-    const clauses = [{ level: 'national' }];
-    if (u.province) clauses.push({ level: 'province', province: u.province });
-    if (u.district) clauses.push({ level: 'district', district: u.district });
-    if (u.sector) clauses.push({ level: 'local', sector: u.sector });
+  const clauses = [];
+
+  if (u.portal === 'nsg') {
+    filter.authorId = u._id;
+  } else if (isStaffPortal(u)) {
+    clauses.push({ level: 'national' });
+    if (u.portal === 'province' && u.province) clauses.push({ province: u.province, level: { $in: ['province', 'district', 'local'] } });
+    if (u.portal === 'district' && u.district) clauses.push({ district: u.district, level: { $in: ['district', 'local'] } });
+    if (u.portal === 'sector' && u.sector) clauses.push({ sector: u.sector, level: 'local' });
+    clauses.push({ authorId: u._id });
     filter.$or = clauses;
-    
-    // Staff can also see their own drafts
-    if (u.portal !== 'farmer' && u.portal !== 'customer') {
-      filter.$or = [...filter.$or, { authorId: u._id }];
-    }
   } else {
-    // Farmers and customers only see published, non-expired announcements in their scope
+    // Farmers and customers only see published announcements in their scope
     const clauses = [{ level: 'national' }];
     if (u.province) clauses.push({ level: 'province', province: u.province });
     if (u.district) clauses.push({ level: 'district', district: u.district });
     if (u.sector) clauses.push({ level: 'local', sector: u.sector });
     filter.$or = clauses;
     filter.status = 'published';
-    // Exclude expired announcements
-    filter.$and = [
-      { $or: [{ expiresAt: { $exists: false } }, { expiresAt: null }, { expiresAt: { $gt: new Date() } }] }
-    ];
   }
 
-  if (status) filter.status = status;
+  if (status && isStaffPortal(u)) filter.status = status;
   if (level) filter.level = level;
   if (search) {
     filter.$text = { $search: String(search) };
   }
 
-  // Date range filter
-  if (dateFilter && dateFilter !== 'all' && (dateFrom || dateTo)) {
-    const dateFieldMap = {
-      created: 'createdAt',
-      published: 'publishedAt',
-      scheduled: 'publishAt',
-      expires: 'expiresAt'
-    }
-    const dateField = dateFieldMap[dateFilter]
-    if (dateField) {
-      const dateCondition = {}
-      if (dateFrom) dateCondition.$gte = new Date(dateFrom)
-      if (dateTo) {
-        const toDate = new Date(dateTo)
-        toDate.setHours(23, 59, 59, 999)
-        dateCondition.$lte = toDate
-      }
-      if (Object.keys(dateCondition).length > 0) {
-        filter[dateField] = dateCondition
-      }
-    }
-  }
-
-  const skip = (Number(page) - 1) * Number(limit);
+  const safePage = Math.max(1, Number(page) || 1);
+  const safeLimit = Math.min(100, Math.max(1, Number(limit) || 20));
   const [items, total] = await Promise.all([
-    Announcement.find(filter)
-      .populate('authorId', 'fullName portal')
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(Number(limit))
-      .lean(),
-    Announcement.countDocuments(filter)
+    Announcement.find(filter).populate('authorId', 'fullName portal').sort({ createdAt: -1 }).skip((safePage - 1) * safeLimit).limit(safeLimit).lean(),
+    Announcement.countDocuments(filter),
   ]);
-
-  data(res, { items, total, page: Number(page), pages: Math.ceil(total / Number(limit)) });
+  data(res, { items, total, page: safePage, pages: Math.ceil(total / safeLimit) });
 }));
 
 router.post('/announcements', auth, roles('sector', 'district', 'province', 'rab'), asyncRoute(async (req, res) => {
@@ -335,12 +320,6 @@ router.post('/announcements', auth, roles('sector', 'district', 'province', 'rab
   const level = levelByRole[req.user.portal];
   const { title, body, priority = 'normal', status = 'draft', publishAt, expiresAt } = req.body;
   if (!title?.trim() || !body?.trim()) return res.status(400).json({ message: 'Announcement title and content are required.' });
-  if (!['draft', 'published'].includes(status)) return res.status(400).json({ message: 'Invalid status.' });
-  
-  // Validate expiresAt is after publishAt
-  if (publishAt && expiresAt && new Date(expiresAt) <= new Date(publishAt)) {
-    return res.status(400).json({ message: 'Expires At must be after Schedule Publish date.' });
-  }
   
   const announcementData = {
     authorId: req.user._id,
@@ -370,9 +349,7 @@ router.get('/announcements/:id', auth, asyncRoute(async (req, res) => {
   
   // Check visibility
   const u = req.user;
-  const isPublished = announcement.status === 'published';
-  const isNotExpired = !announcement.expiresAt || new Date(announcement.expiresAt) > new Date();
-  const canView = (isPublished && isNotExpired) || 
+  const canView = announcement.status === 'published' || 
     announcement.authorId._id.toString() === u._id.toString() ||
     ['sector', 'district', 'province', 'rab'].includes(u.portal);
   
@@ -385,10 +362,9 @@ router.patch('/announcements/:id', auth, roles('sector', 'district', 'province',
   if (!announcement) return hide(res);
   
   // Only author or higher authority can edit
-  const isAuthor = announcement.authorId.toString() === req.user._id.toString();
-  const canEdit = isAuthor || ['district', 'province', 'rab'].includes(req.user.portal);
-  
-  if (!canEdit) return res.status(403).json({ message: 'You can only edit your own announcements.' });
+  if (!canManageAnnouncement(req.user, announcement)) {
+    return res.status(403).json({ message: 'You can only manage announcements authored by you or within your assigned region.' });
+  }
   
 const { title, body, priority, status, publishAt, expiresAt } = req.body;
   const updates = {};
@@ -408,6 +384,12 @@ const { title, body, priority, status, publishAt, expiresAt } = req.body;
   // Level is auto-derived from user's portal role and cannot be changed
   
   // Handle status changes
+  if (status && !['draft', 'published', 'archived'].includes(status)) {
+    return res.status(400).json({ message: 'Invalid announcement status.' });
+  }
+  if (priority && !['normal', 'high', 'urgent'].includes(priority)) {
+    return res.status(400).json({ message: 'Invalid announcement priority.' });
+  }
   if (status && status !== announcement.status) {
     updates.status = status;
     if (status === 'published' && !announcement.publishedAt) {
@@ -426,10 +408,9 @@ router.delete('/announcements/:id', auth, roles('sector', 'district', 'province'
   const announcement = await Announcement.findById(req.params.id);
   if (!announcement) return hide(res);
   
-  const isAuthor = announcement.authorId.toString() === req.user._id.toString();
-  const canDelete = isAuthor || ['district', 'province', 'rab'].includes(req.user.portal);
-  
-  if (!canDelete) return res.status(403).json({ message: 'You can only delete your own announcements.' });
+  if (!canManageAnnouncement(req.user, announcement)) {
+    return res.status(403).json({ message: 'You can only manage announcements authored by you or within your assigned region.' });
+  }
   
   await Announcement.findByIdAndDelete(req.params.id);
   data(res, { deleted: true });
@@ -439,10 +420,9 @@ router.post('/announcements/:id/publish', auth, roles('sector', 'district', 'pro
   const announcement = await Announcement.findById(req.params.id);
   if (!announcement) return hide(res);
   
-  const isAuthor = announcement.authorId.toString() === req.user._id.toString();
-  const canPublish = isAuthor || ['district', 'province', 'rab'].includes(req.user.portal);
-  
-  if (!canPublish) return res.status(403).json({ message: 'You can only publish your own announcements.' });
+  if (!canManageAnnouncement(req.user, announcement)) {
+    return res.status(403).json({ message: 'You can only manage announcements authored by you or within your assigned region.' });
+  }
   
   announcement.status = 'published';
   announcement.publishedAt = new Date();
@@ -457,10 +437,9 @@ router.post('/announcements/:id/archive', auth, roles('sector', 'district', 'pro
   const announcement = await Announcement.findById(req.params.id);
   if (!announcement) return hide(res);
   
-  const isAuthor = announcement.authorId.toString() === req.user._id.toString();
-  const canArchive = isAuthor || ['district', 'province', 'rab'].includes(req.user.portal);
-  
-  if (!canArchive) return res.status(403).json({ message: 'You can only archive your own announcements.' });
+  if (!canManageAnnouncement(req.user, announcement)) {
+    return res.status(403).json({ message: 'You can only manage announcements authored by you or within your assigned region.' });
+  }
   
   announcement.status = 'archived';
   announcement.archivedAt = new Date();
@@ -684,925 +663,23 @@ router.post('/guides/generate', auth, roles('farmer'), asyncRoute(async (req, re
   }
 }));
 
-// ===== ENHANCED MARKET ROUTES =====
-
-// Product categories
-router.get('/products/categories', auth, asyncRoute(async (req, res) => {
-  const categories = await Product.aggregate([
-    { $match: { status: 'available', deletedAt: { $exists: false } } },
-    { $group: { _id: '$category', count: { $sum: 1 } } },
-    { $project: { category: '$_id', count: 1, _id: 0 } },
-    { $sort: { count: -1 } }
-  ]);
-  data(res, categories);
-}));
-
-// Get single product with reviews
-router.get('/products/:id', auth, roles('farmer', 'customer'), asyncRoute(async (req, res) => {
-  const product = await Product.findOne({ _id: req.params.id, deletedAt: { $exists: false } })
-    .populate('farmerId', 'fullName sector district province phone')
-    .lean();
-  if (!product) return hide(res);
-  
-  // Increment views
-  await Product.updateOne({ _id: req.params.id }, { $inc: { views: 1 } });
-  
-  // Get reviews
-  const reviews = await Review.find({ productId: req.params.id })
-    .populate('customerId', 'fullName')
-    .sort({ createdAt: -1 })
-    .lean();
-  
-  const avgRating = reviews.length > 0 
-    ? reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length 
-    : 0;
-  
-  // Check if favorited
-  let isFavorite = false;
-  if (req.user.portal === 'customer') {
-    const fav = await Favorite.findOne({ customerId: req.user._id, productId: req.params.id });
-    isFavorite = !!fav;
-  }
-  
-  data(res, { ...product, isFavorite, reviews, avgRating, reviewCount: reviews.length });
-}));
-
-// Enhanced product creation with multiple images
-router.post('/products', auth, roles('farmer'), upload.array('images', 5), handleMulterError, asyncRoute(async (req, res) => {
-  const { title, description, enterprise, category, subcategory, quantity, unit, price, priceUnit, availableAt, attributes } = req.body;
-  if (!title?.trim() || !category || !(Number(quantity) > 0) || !(Number(price) >= 0)) {
-    return res.status(400).json({ message: 'Title, category, positive quantity, and price are required.' });
-  }
-  
-  let coordinates = {};
+// Auto-delete soldout products after 5 days
+async function cleanupSoldoutProducts() {
   try {
-    const location = await resolveLocation([req.user.sector, req.user.district, req.user.province, 'Rwanda']);
-    coordinates = { latitude: location.latitude, longitude: location.longitude };
-  } catch {}
-  
-  const images = req.files?.map(f => ({ 
-    url: `data:${f.mimetype};base64,${f.buffer.toString('base64')}`, 
-    publicId: `local-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-    caption: ''
-  })) || [];
-  
-  const primaryImage = images[0] || null;
-  
-  const parsedAttributes = attributes ? JSON.parse(attributes) : {};
-  
-  const product = await Product.create({
-    farmerId: req.user._id,
-    title: title.trim(),
-    description: description?.trim(),
-    enterprise,
-    category,
-    subcategory,
-    quantity: Number(quantity),
-    unit,
-    price: Number(price),
-    priceUnit: priceUnit || unit,
-    availableAt,
-    status: 'available',
-    ...coordinates,
-    regionPath: [req.user.province, req.user.district, req.user.sector].filter(Boolean),
-    images,
-    primaryImage,
-    attributes: parsedAttributes,
-  });
-  
-  data(res, product, 201);
-}));
-
-// Update product with multiple images
-router.patch('/products/:id', auth, roles('farmer'), upload.array('images', 5), handleMulterError, asyncRoute(async (req, res) => {
-  const product = await Product.findOne({ _id: req.params.id, farmerId: req.user._id });
-  if (!product) return hide(res);
-  
-  const allowedFields = ['title', 'description', 'enterprise', 'category', 'subcategory', 'quantity', 'unit', 'price', 'priceUnit', 'availableAt', 'status', 'attributes'];
-  for (const field of allowedFields) {
-    if (req.body[field] !== undefined) {
-      if (field === 'attributes') {
-        product[field] = JSON.parse(req.body[field]);
-      } else {
-        product[field] = req.body[field];
-      }
-    }
-  }
-  
-  if (req.files?.length) {
-    const newImages = req.files.map(f => ({ 
-      url: `data:${f.mimetype};base64,${f.buffer.toString('base64')}`, 
-      publicId: `local-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      caption: ''
-    }));
-    product.images.push(...newImages);
-    if (!product.primaryImage) product.primaryImage = newImages[0];
-  }
-  
-  if (req.body.quantity !== undefined && Number(req.body.quantity) <= 0) product.status = 'soldout';
-  if (product.status === 'soldout' && !product.soldoutAt) product.soldoutAt = new Date();
-  
-  await product.save();
-  data(res, product);
-}));
-
-// Cart routes
-router.get('/cart', auth, roles('customer'), asyncRoute(async (req, res) => {
-  let cart = await Cart.findOne({ customerId: req.user._id })
-    .populate('items.productId')
-    .lean();
-  if (!cart) {
-    cart = { customerId: req.user._id, items: [] };
-  }
-  data(res, cart);
-}));
-
-router.post('/cart', auth, roles('customer'), asyncRoute(async (req, res) => {
-  const { productId, quantity } = req.body;
-  if (!mongoose.isValidObjectId(productId) || !(Number(quantity) > 0)) {
-    return res.status(400).json({ message: 'Valid product ID and positive quantity required.' });
-  }
-  
-  const product = await Product.findOne({ _id: productId, status: 'available' });
-  if (!product) return hide(res);
-  if (Number(quantity) > product.quantity) {
-    return res.status(409).json({ message: `Only ${product.quantity} ${product.unit} available.` });
-  }
-  
-  let cart = await Cart.findOne({ customerId: req.user._id });
-  if (!cart) cart = new Cart({ customerId: req.user._id, items: [] });
-  
-  const existingItem = cart.items.find(item => item.productId.toString() === productId);
-  if (existingItem) {
-    existingItem.quantity = Number(quantity);
-  } else {
-    cart.items.push({ productId, quantity: Number(quantity) });
-  }
-  
-  await cart.save();
-  cart = await cart.populate('items.productId');
-  data(res, cart);
-}));
-
-router.patch('/cart/:productId', auth, roles('customer'), asyncRoute(async (req, res) => {
-  const { quantity } = req.body;
-  if (!Number.isInteger(Number(quantity)) || Number(quantity) < 0) {
-    return res.status(400).json({ message: 'Quantity must be a non-negative integer.' });
-  }
-  
-  const cart = await Cart.findOne({ customerId: req.user._id });
-  if (!cart) return hide(res);
-  
-  if (Number(quantity) === 0) {
-    cart.items = cart.items.filter(item => item.productId.toString() !== req.params.productId);
-  } else {
-    const item = cart.items.find(item => item.productId.toString() === req.params.productId);
-    if (!item) return hide(res);
-    item.quantity = Number(quantity);
-  }
-  
-  await cart.save();
-  const populated = await cart.populate('items.productId');
-  data(res, populated);
-}));
-
-router.delete('/cart/:productId', auth, roles('customer'), asyncRoute(async (req, res) => {
-  const cart = await Cart.findOne({ customerId: req.user._id });
-  if (!cart) return hide(res);
-  
-  cart.items = cart.items.filter(item => item.productId.toString() !== req.params.productId);
-  await cart.save();
-  data(res, { deleted: true });
-}));
-
-// Review routes
-router.post('/products/:id/reviews', auth, roles('customer'), asyncRoute(async (req, res) => {
-  const { rating, comment, images } = req.body;
-  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
-    return res.status(400).json({ message: 'Rating must be 1-5.' });
-  }
-  
-  // Check if customer has completed order for this product
-  const hasOrder = await Order.exists({ 
-    customerId: req.user._id, 
-    productId: req.params.id, 
-    status: 'completed' 
-  });
-  if (!hasOrder) {
-    return res.status(403).json({ message: 'You can only review products you have purchased.' });
-  }
-  
-  // Check if already reviewed
-  const existing = await Review.findOne({ productId: req.params.id, customerId: req.user._id });
-  if (existing) {
-    return res.status(409).json({ message: 'You have already reviewed this product.' });
-  }
-  
-  const order = await Order.findOne({ customerId: req.user._id, productId: req.params.id, status: 'completed' });
-  
-  const review = await Review.create({
-    productId: req.params.id,
-    customerId: req.user._id,
-    orderId: order._id,
-    rating,
-    comment: comment?.trim(),
-    images: images || [],
-  });
-  
-  // Update product rating stats (could be done via aggregation)
-  data(res, review, 201);
-}));
-
-router.patch('/reviews/:id/response', auth, roles('farmer'), asyncRoute(async (req, res) => {
-  const { text } = req.body;
-  if (!text?.trim()) return res.status(400).json({ message: 'Response text required.' });
-  
-  const review = await Review.findOne({ _id: req.params.id })
-    .populate('productId');
-  if (!review) return hide(res);
-  
-  // Verify farmer owns the product
-  if (review.productId.farmerId.toString() !== req.user._id.toString()) {
-    return res.status(403).json({ message: 'Not authorized.' });
-  }
-  
-  review.farmerResponse = { text: text.trim(), respondedAt: new Date() };
-  await review.save();
-  data(res, review);
-}));
-
-// ===== ENHANCED ORDER ROUTES =====
-
-// Create order with full details
-router.post('/orders', auth, roles('customer'), asyncRoute(async (req, res) => {
-  const { productId, quantity, unit, deliveryAddress, deliveryMethod, paymentMethod } = req.body;
-  
-  if (!mongoose.isValidObjectId(productId) || !(Number(quantity) > 0)) {
-    return res.status(400).json({ message: 'Valid product and positive quantity required.' });
-  }
-  
-  const product = await Product.findOne({ _id: productId, status: 'available' });
-  if (!product) return hide(res);
-  if (Number(quantity) > product.quantity) {
-    return res.status(409).json({ message: `Only ${product.quantity} ${product.unit} available.` });
-  }
-  
-  const unitPrice = product.price;
-  const totalAmount = unitPrice * Number(quantity);
-  
-  const order = await Order.create({
-    customerId: req.user._id,
-    farmerId: product.farmerId,
-    productId: product._id,
-    quantity: Number(quantity),
-    unit: unit || product.unit,
-    unitPrice,
-    totalAmount,
-    deliveryAddress: deliveryAddress || {},
-    deliveryMethod: deliveryMethod || 'pickup',
-    deliveryFee: deliveryMethod === 'delivery' ? 2000 : 0, // Default delivery fee
-    paymentMethod: paymentMethod || 'cash_on_delivery',
-    status: 'requested',
-    events: [{ status: 'requested', note: 'Order request sent to farmer', actorId: req.user._id }],
-  });
-  
-  await notify(product.farmerId, 'New order received', `${req.user.fullName} ordered ${quantity} ${product.unit} of ${product.title}.`, 'order', order._id);
-  
-  // Auto-create conversation
-  await Conversation.create({
-    participants: [req.user._id, product.farmerId],
-    participantRoles: new Map([[req.user._id.toString(), 'customer'], [product.farmerId.toString(), 'farmer']]),
-    relatedOrderId: order._id,
-    relatedProductId: product._id,
-    subject: `Order for ${product.title}`,
-    lastMessage: { text: 'New order placed', senderId: req.user._id, createdAt: new Date() },
-    lastReadBy: new Map(),
-    unreadCount: new Map([[product.farmerId.toString(), 1]]),
-  });
-  
-  data(res, order, 201);
-}));
-
-// Get orders with full details
-router.get('/orders', auth, roles('farmer', 'customer'), asyncRoute(async (req, res) => {
-  const filter = req.user.portal === 'farmer' ? { farmerId: req.user._id } : { customerId: req.user._id };
-  if (req.query.status) filter.status = req.query.status;
-  
-  const orders = await Order.find(filter)
-    .populate('productId')
-    .populate('farmerId', 'fullName sector district province phone')
-    .populate('customerId', 'fullName sector district province phone')
-    .populate('reviewId')
-    .sort({ createdAt: -1 })
-    .lean();
-  
-  data(res, orders);
-}));
-
-// Get single order with messages
-router.get('/orders/:id', auth, roles('farmer', 'customer'), asyncRoute(async (req, res) => {
-  const filter = req.user.portal === 'farmer' 
-    ? { _id: req.params.id, farmerId: req.user._id }
-    : { _id: req.params.id, customerId: req.user._id };
-  
-  const order = await Order.findOne(filter)
-    .populate('productId')
-    .populate('farmerId', 'fullName sector district province phone')
-    .populate('customerId', 'fullName sector district province phone')
-    .populate('reviewId')
-    .lean();
-  
-  if (!order) return hide(res);
-  
-  // Get conversation messages
-  const conversation = await Conversation.findOne({ relatedOrderId: req.params.id })
-    .populate('participants', 'fullName portal')
-    .lean();
-  
-  const messages = conversation 
-    ? await Message.find({ conversationId: conversation._id }).populate('senderId', 'fullName portal').sort({ createdAt: 1 }).lean()
-    : [];
-  
-  data(res, { ...order, messages, conversation });
-}));
-
-// Farmer order status updates (full lifecycle)
-router.patch('/orders/:id/status', auth, roles('farmer'), asyncRoute(async (req, res) => {
-  const { status, reason, collectionAt } = req.body;
-  
-  const validTransitions = {
-    requested: ['confirmed', 'rejected'],
-    confirmed: ['processing', 'rejected'],
-    processing: ['ready', 'rejected'],
-    ready: ['out_for_delivery', 'completed'], // completed for pickup
-    out_for_delivery: ['completed'],
-    completed: [],
-    rejected: [],
-    cancelled: [],
-  };
-  
-  const order = await Order.findOne({ _id: req.params.id, farmerId: req.user._id });
-  if (!order) return hide(res);
-  
-  const currentStatus = order.status;
-  if (!validTransitions[currentStatus]?.includes(status)) {
-    return res.status(400).json({ 
-      message: `Cannot transition from ${currentStatus} to ${status}. Valid: ${validTransitions[currentStatus]?.join(', ') || 'none'}` 
+    const fiveDaysAgo = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000);
+    const result = await Product.deleteMany({
+      status: 'soldout',
+      soldoutAt: { $lt: fiveDaysAgo },
     });
-  }
-  
-  if (status === 'rejected' && !reason?.trim()) {
-    return res.status(400).json({ message: 'Rejection reason required.' });
-  }
-  
-  if (status === 'confirmed') {
-    const product = await Product.findOne({ _id: order.productId, status: 'available', quantity: { $gte: order.quantity } });
-    if (!product) return res.status(409).json({ message: 'Insufficient stock.' });
-    product.quantity -= order.quantity;
-    if (product.quantity <= 0) {
-      product.status = 'soldout';
-      product.soldoutAt = new Date();
+    if (result.deletedCount > 0) {
+      console.log(`Auto-deleted ${result.deletedCount} soldout products older than 5 days`);
     }
-    await product.save();
+  } catch (error) {
+    console.error('Cleanup soldout products failed:', error);
   }
-  
-  order.status = status;
-  if (reason) order.rejectionReason = reason.trim();
-  if (collectionAt) order.collectionAt = new Date(collectionAt);
-  if (status === 'completed') {
-    order.completedAt = new Date();
-    order.paymentStatus = 'paid';
-  }
-  
-  order.events.push({ 
-    status, 
-    note: reason || `Status changed to ${status}`, 
-    actorId: req.user._id 
-  });
-  
-  await order.save();
-  
-  // Notify customer
-  await notify(order.customerId, `Order ${status}`, `Your order for ${order.productId?.title || 'product'} is now ${status}. ${reason || ''}`, 'order', order._id);
-  
-  data(res, order);
-}));
+}
 
-// Customer can cancel
-router.patch('/orders/:id/cancel', auth, roles('customer'), asyncRoute(async (req, res) => {
-  const { reason } = req.body;
-  const order = await Order.findOne({ _id: req.params.id, customerId: req.user._id });
-  if (!order) return hide(res);
-  
-  if (!['requested', 'confirmed'].includes(order.status)) {
-    return res.status(400).json({ message: 'Can only cancel requested or confirmed orders.' });
-  }
-  
-  // Restore stock if confirmed
-  if (order.status === 'confirmed') {
-    const product = await Product.findById(order.productId);
-    if (product) {
-      product.quantity += order.quantity;
-      product.status = 'available';
-      product.soldoutAt = undefined;
-      await product.save();
-    }
-  }
-  
-  order.status = 'cancelled';
-  order.cancellationReason = reason?.trim() || 'Cancelled by customer';
-  order.events.push({ status: 'cancelled', note: order.cancellationReason, actorId: req.user._id });
-  await order.save();
-  
-  await notify(order.farmerId, 'Order cancelled', `Customer cancelled order: ${order.cancellationReason}`, 'order', order._id);
-  data(res, order);
-}));
-
-// Add message to order conversation
-router.post('/orders/:id/messages', auth, roles('farmer', 'customer'), asyncRoute(async (req, res) => {
-  const { text, image } = req.body;
-  if (!text?.trim() && !image) return res.status(400).json({ message: 'Message text or image required.' });
-  
-  const filter = req.user.portal === 'farmer' 
-    ? { _id: req.params.id, farmerId: req.user._id }
-    : { _id: req.params.id, customerId: req.user._id };
-  
-  const order = await Order.findOne(filter);
-  if (!order) return hide(res);
-  
-  const conversation = await Conversation.findOne({ relatedOrderId: req.params.id });
-  if (!conversation) return res.status(404).json({ message: 'Conversation not found.' });
-  
-  const recipientId = req.user.portal === 'farmer' ? order.customerId : order.farmerId;
-  
-  const message = await Message.create({
-    conversationId: conversation._id,
-    senderId: req.user._id,
-    recipientId,
-    text: text?.trim(),
-    image,
-  });
-  
-  conversation.lastMessage = { text: text?.trim() || 'Image', senderId: req.user._id, createdAt: new Date() };
-  const unread = new Map(conversation.unreadCount);
-  unread.set(recipientId.toString(), (unread.get(recipientId.toString()) || 0) + 1);
-  conversation.unreadCount = unread;
-  await conversation.save();
-  
-  await notify(recipientId, 'New message', text?.trim() || 'New image message', 'message', conversation._id);
-  
-  data(res, message, 201);
-}));
-
-// ===== CONVERSATION/MESSAGE ROUTES =====
-
-// Get conversations
-router.get('/conversations', auth, asyncRoute(async (req, res) => {
-  const conversations = await Conversation.find({ 
-    participants: req.user._id, 
-    isActive: true 
-  })
-    .populate('participants', 'fullName portal sector district')
-    .populate('relatedProductId', 'title price images')
-    .populate('relatedOrderId', 'status')
-    .sort({ updatedAt: -1 })
-    .lean();
-  
-  data(res, conversations);
-}));
-
-// Create/find conversation
-router.post('/conversations', auth, asyncRoute(async (req, res) => {
-  const { participantId, productId, orderId } = req.body;
-  
-  if (!mongoose.isValidObjectId(participantId)) {
-    return res.status(400).json({ message: 'Valid participant ID required.' });
-  }
-  
-  // Check if conversation exists
-  let conversation = await Conversation.findOne({
-    participants: { $all: [req.user._id, participantId] },
-    isActive: true,
-    ...(productId ? { relatedProductId: productId } : {}),
-    ...(orderId ? { relatedOrderId: orderId } : {}),
-  }).populate('participants', 'fullName portal sector district');
-  
-  if (!conversation) {
-    const participant = await User.findById(participantId).select('fullName portal sector district');
-    if (!participant) return hide(res);
-    
-    conversation = await Conversation.create({
-      participants: [req.user._id, participantId],
-      participantRoles: new Map([[req.user._id.toString(), req.user.portal], [participantId.toString(), participant.portal]]),
-      relatedProductId: productId,
-      relatedOrderId: orderId,
-      subject: productId ? 'Product inquiry' : orderId ? 'Order discussion' : 'General inquiry',
-      lastMessage: { text: '', senderId: req.user._id, createdAt: new Date() },
-      lastReadBy: new Map(),
-      unreadCount: new Map([[participantId.toString(), 0], [req.user._id.toString(), 0]]),
-    });
-    conversation = await conversation.populate('participants', 'fullName portal sector district');
-  }
-  
-  data(res, conversation);
-}));
-
-// Get messages for conversation
-router.get('/conversations/:id/messages', auth, asyncRoute(async (req, res) => {
-  const conversation = await Conversation.findOne({ 
-    _id: req.params.id, 
-    participants: req.user._id 
-  });
-  if (!conversation) return hide(res);
-  
-  const messages = await Message.find({ conversationId: req.params.id })
-    .populate('senderId', 'fullName portal')
-    .sort({ createdAt: 1 })
-    .lean();
-  
-  // Mark as read
-  await Message.updateMany(
-    { conversationId: req.params.id, senderId: { $ne: req.user._id }, readAt: { $exists: false } },
-    { readAt: new Date() }
-  );
-  
-  // Update conversation unread count
-  conversation.unreadCount.set(req.user._id.toString(), 0);
-  conversation.lastReadBy.set(req.user._id.toString(), new Date());
-  await conversation.save();
-  
-  data(res, messages);
-}));
-
-// Send message
-router.post('/conversations/:id/messages', auth, asyncRoute(async (req, res) => {
-  const { text, image, productShare, orderShare } = req.body;
-  if (!text?.trim() && !image && !productShare && !orderShare) {
-    return res.status(400).json({ message: 'Message content required.' });
-  }
-  
-  const conversation = await Conversation.findOne({ 
-    _id: req.params.id, 
-    participants: req.user._id 
-  });
-  if (!conversation) return hide(res);
-  
-  if (conversation.blockedBy) {
-    return res.status(403).json({ message: 'Conversation is blocked.' });
-  }
-  
-  const recipientId = conversation.participants.find(p => p.toString() !== req.user._id.toString());
-  
-  const message = await Message.create({
-    conversationId: conversation._id,
-    senderId: req.user._id,
-    recipientId,
-    text: text?.trim(),
-    image,
-    productShare,
-    orderShare,
-  });
-  
-  conversation.lastMessage = { text: text?.trim() || image ? 'Image' : 'Shared content', senderId: req.user._id, createdAt: new Date() };
-  const unread = new Map(conversation.unreadCount);
-  unread.set(recipientId.toString(), (unread.get(recipientId.toString()) || 0) + 1);
-  conversation.unreadCount = unread;
-  await conversation.save();
-  
-  await notify(recipientId, 'New message', text?.trim() || 'New message', 'message', conversation._id);
-  
-  data(res, await message.populate('senderId', 'fullName portal'), 201);
-}));
-
-// Report/block conversation
-router.patch('/conversations/:id/report', auth, asyncRoute(async (req, res) => {
-  const { reason } = req.body;
-  if (!reason?.trim()) return res.status(400).json({ message: 'Report reason required.' });
-  
-  const conversation = await Conversation.findOne({ 
-    _id: req.params.id, 
-    participants: req.user._id 
-  });
-  if (!conversation) return hide(res);
-  
-  conversation.blockedBy = req.user._id;
-  conversation.blockedAt = new Date();
-  conversation.isActive = false;
-  await conversation.save();
-  
-  data(res, { reported: true });
-}));
-
-// ===== ENHANCED ISSUE/REPORT ROUTES =====
-
-// Submit issue
-router.post('/issues', auth, roles('farmer'), asyncRoute(async (req, res) => {
-  const { title, category, subcategory, affectedPlotId, cropAnimal, description, media, location, dateObserved, urgency, contactPreference } = req.body;
-  
-  if (!title?.trim() || !category || !description?.trim() || !dateObserved || !urgency) {
-    return res.status(400).json({ message: 'Title, category, description, date observed, and urgency required.' });
-  }
-  
-  const issue = await Issue.create({
-    farmerId: req.user._id,
-    sectorId: sector(req.user),
-    title: title.trim(),
-    category,
-    subcategory,
-    affectedPlotId,
-    cropAnimal,
-    description: description.trim(),
-    media: media || [],
-    location: location || { sector: req.user.sector, cell: '', village: '' },
-    dateObserved: new Date(dateObserved),
-    urgency,
-    contactPreference: contactPreference || 'any',
-  });
-  
-  await notifySector(sector(req.user), 'New farm issue reported', `${req.user.fullName}: ${issue.title}`, 'issue', issue._id);
-  
-  data(res, issue, 201);
-}));
-
-// Get issues (farmer sees own, officers see by scope)
-router.get('/issues', auth, roles('farmer', 'sector', 'district', 'province', 'rab'), asyncRoute(async (req, res) => {
-  let filter = {};
-  
-  if (req.user.portal === 'farmer') {
-    filter.farmerId = req.user._id;
-  } else if (req.user.portal === 'sector') {
-    filter.sectorId = sector(req.user);
-  } else {
-    const ids = await scopedFarmerIds(req.user);
-    filter.farmerId = { $in: ids };
-  }
-  
-  if (req.query.status) filter.status = req.query.status;
-  if (req.query.category) filter.category = req.query.category;
-  if (req.query.urgency) filter.urgency = req.query.urgency;
-  
-  const issues = await Issue.find(filter)
-    .populate('farmerId', 'fullName sector district province phone')
-    .populate('assignedOfficerId', 'fullName portal')
-    .sort({ createdAt: -1 })
-    .lean();
-  
-  data(res, issues);
-}));
-
-// Get single issue with responses
-router.get('/issues/:id', auth, asyncRoute(async (req, res) => {
-  const issue = await Issue.findById(req.params.id)
-    .populate('farmerId', 'fullName sector district province phone')
-    .populate('assignedOfficerId', 'fullName portal sector district')
-    .populate('affectedPlotId', 'name enterprise category')
-    .lean();
-  
-  if (!issue) return hide(res);
-  
-  // Check access
-  const isFarmer = issue.farmerId._id.toString() === req.user._id.toString();
-  const isOfficer = ['sector', 'district', 'province', 'rab'].includes(req.user.portal);
-  if (!isFarmer && !isOfficer) return hide(res);
-  
-  data(res, issue);
-}));
-
-// Officer responds to issue
-router.post('/issues/:id/responses', auth, roles('sector', 'district', 'province', 'rab'), asyncRoute(async (req, res) => {
-  const { text, action, media } = req.body;
-  if (!text?.trim()) return res.status(400).json({ message: 'Response text required.' });
-  
-  const issue = await Issue.findById(req.params.id);
-  if (!issue) return hide(res);
-  
-  // Check officer has jurisdiction
-  if (req.user.portal === 'sector' && issue.sectorId !== sector(req.user)) {
-    return res.status(403).json({ message: 'Not in your sector.' });
-  }
-  
-  if (issue.status === 'submitted') {
-    issue.status = 'under_review';
-  }
-  if (!issue.assignedOfficerId) {
-    issue.assignedOfficerId = req.user._id;
-    issue.assignedAt = new Date();
-  }
-  
-  issue.responses.push({
-    officerId: req.user._id,
-    text: text.trim(),
-    action: action || 'recommendation',
-    media: media || [],
-  });
-  
-  await issue.save();
-  await notify(issue.farmerId, 'Issue update', `Officer responded: ${text.trim()}`, 'issue', issue._id);
-  
-  data(res, issue);
-}));
-
-// Update issue status
-router.patch('/issues/:id/status', auth, roles('sector', 'district', 'province', 'rab'), asyncRoute(async (req, res) => {
-  const { status, resolution } = req.body;
-  const validStatuses = ['submitted', 'under_review', 'assigned', 'investigation', 'assistance_provided', 'resolved', 'closed'];
-  if (!validStatuses.includes(status)) {
-    return res.status(400).json({ message: 'Invalid status.' });
-  }
-  
-  const issue = await Issue.findById(req.params.id);
-  if (!issue) return hide(res);
-  
-  if (req.user.portal === 'sector' && issue.sectorId !== sector(req.user)) {
-    return res.status(403).json({ message: 'Not in your sector.' });
-  }
-  
-  issue.status = status;
-  if (status === 'resolved' || status === 'closed') {
-    if (!resolution?.trim()) return res.status(400).json({ message: 'Resolution required for resolved/closed.' });
-    issue.resolution = resolution.trim();
-    issue.resolvedAt = new Date();
-  }
-  if (status === 'closed') issue.closedAt = new Date();
-  
-  await issue.save();
-  await notify(issue.farmerId, `Issue ${status}`, resolution || `Status updated to ${status}`, 'issue', issue._id);
-  
-  data(res, issue);
-}));
-
-// Assign issue to officer
-router.patch('/issues/:id/assign', auth, roles('sector', 'district', 'province', 'rab'), asyncRoute(async (req, res) => {
-  const { officerId } = req.body;
-  if (!mongoose.isValidObjectId(officerId)) {
-    return res.status(400).json({ message: 'Valid officer ID required.' });
-  }
-  
-  const officer = await User.findOne({ _id: officerId, portal: { $in: ['sector', 'district', 'province'] }, status: 'active' });
-  if (!officer) return res.status(404).json({ message: 'Officer not found.' });
-  
-  const issue = await Issue.findById(req.params.id);
-  if (!issue) return hide(res);
-  
-  issue.assignedOfficerId = officerId;
-  issue.assignedAt = new Date();
-  if (issue.status === 'submitted' || issue.status === 'under_review') {
-    issue.status = 'assigned';
-  }
-  await issue.save();
-  
-  await notify(officerId, 'Issue assigned', `You have been assigned to: ${issue.title}`, 'issue', issue._id);
-  await notify(issue.farmerId, 'Issue assigned', `An officer has been assigned to your issue`, 'issue', issue._id);
-  
-  data(res, issue);
-}));
-
-// ===== ENHANCED VET VISIT ROUTES =====
-
-// Submit vet visit request
-router.post('/vet-visits', auth, roles('farmer'), asyncRoute(async (req, res) => {
-  const { 
-    title, animalType, breed, numberOfAnimals, animalIdentification, 
-    healthProblem, symptomsDescription, symptomsStartedAt, urgency,
-    plotId, preferredDate, preferredTime, location, attachments, additionalNotes
-  } = req.body;
-  
-  if (!title?.trim() || !animalType || !numberOfAnimals || !healthProblem?.trim() || !symptomsDescription?.trim() || !urgency) {
-    return res.status(400).json({ message: 'All required fields must be filled.' });
-  }
-  
-  const visit = await VetVisit.create({
-    farmerId: req.user._id,
-    sectorId: sector(req.user),
-    title: title.trim(),
-    animalType,
-    breed,
-    numberOfAnimals: Number(numberOfAnimals),
-    animalIdentification,
-    healthProblem: healthProblem.trim(),
-    symptomsDescription: symptomsDescription.trim(),
-    symptomsStartedAt: new Date(symptomsStartedAt),
-    urgency,
-    plotId,
-    preferredDate: preferredDate ? new Date(preferredDate) : undefined,
-    preferredTime: preferredTime || 'any',
-    location: location || { sector: req.user.sector, cell: '', village: '' },
-    attachments: attachments || [],
-    additionalNotes,
-  });
-  
-  await notifySector(sector(req.user), 'New vet visit request', `${req.user.fullName} requested visit for ${visit.animalType}: ${visit.healthProblem}`, 'vet_visit', visit._id);
-  
-  data(res, visit, 201);
-}));
-
-// Get vet visits
-router.get('/vet-visits', auth, roles('farmer', 'sector', 'district', 'province'), asyncRoute(async (req, res) => {
-  let filter = {};
-  
-  if (req.user.portal === 'farmer') {
-    filter.farmerId = req.user._id;
-  } else if (req.user.portal === 'sector') {
-    filter.sectorId = sector(req.user);
-  } else {
-    const ids = await scopedFarmerIds(req.user);
-    filter.farmerId = { $in: ids };
-  }
-  
-  if (req.query.status) filter.status = req.query.status;
-  if (req.query.urgency) filter.urgency = req.query.urgency;
-  
-  const visits = await VetVisit.find(filter)
-    .populate('farmerId', 'fullName sector district province phone')
-    .populate('assignedVetId', 'fullName portal')
-    .populate('plotId', 'name enterprise category')
-    .sort({ createdAt: -1 })
-    .lean();
-  
-  data(res, visits);
-}));
-
-// Get single vet visit
-router.get('/vet-visits/:id', auth, asyncRoute(async (req, res) => {
-  const visit = await VetVisit.findById(req.params.id)
-    .populate('farmerId', 'fullName sector district province phone')
-    .populate('assignedVetId', 'fullName portal sector district')
-    .populate('plotId', 'name enterprise category')
-    .lean();
-  
-  if (!visit) return hide(res);
-  
-  const isFarmer = visit.farmerId._id.toString() === req.user._id.toString();
-  const isOfficer = ['sector', 'district', 'province'].includes(req.user.portal);
-  if (!isFarmer && !isOfficer) return hide(res);
-  
-  data(res, visit);
-}));
-
-// Officer actions on vet visit
-router.patch('/vet-visits/:id', auth, roles('sector'), asyncRoute(async (req, res) => {
-  const { decision, reason, scheduledAt, assignedVetId } = req.body;
-  
-  const visit = await VetVisit.findOne({ _id: req.params.id, sectorId: sector(req.user) });
-  if (!visit) return hide(res);
-  
-  const validTransitions = {
-    pending: ['accepted', 'rejected'],
-    accepted: ['scheduled', 'rejected'],
-    scheduled: ['on_the_way', 'rejected', 'cancelled'],
-    on_the_way: ['in_progress', 'cancelled'],
-    in_progress: ['completed', 'rejected'],
-    completed: [],
-    rejected: [],
-    cancelled: [],
-  };
-  
-  if (!validTransitions[visit.status]?.includes(decision)) {
-    return res.status(400).json({ 
-      message: `Cannot transition from ${visit.status} to ${decision}. Valid: ${validTransitions[visit.status]?.join(', ') || 'none'}` 
-    });
-  }
-  
-  if (decision === 'rejected' && !reason?.trim()) {
-    return res.status(400).json({ message: 'Rejection reason required.' });
-  }
-  if (decision === 'scheduled' && !scheduledAt) {
-    return res.status(400).json({ message: 'Scheduled date/time required.' });
-  }
-  
-  visit.status = decision;
-  if (reason) visit.decisionReason = reason.trim();
-  if (scheduledAt) visit.scheduledAt = new Date(scheduledAt);
-  if (assignedVetId) visit.assignedVetId = assignedVetId;
-  if (decision === 'on_the_way') visit.startedAt = new Date();
-  if (decision === 'completed') visit.completedAt = new Date();
-  
-  await visit.save();
-  await notify(visit.farmerId, `Vet visit ${decision}`, visit.decisionReason || `Visit request ${decision}`, 'vet_visit', visit._id);
-  
-  data(res, visit);
-}));
-
-// Record visit details (diagnosis, treatment)
-router.post('/vet-visits/:id/report', auth, roles('sector'), asyncRoute(async (req, res) => {
-  const { diagnosis, treatment, medication, followUpRecommendations, followUpDate } = req.body;
-  
-  const visit = await VetVisit.findOne({ _id: req.params.id, sectorId: sector(req.user) });
-  if (!visit) return hide(res);
-  
-  if (visit.status !== 'completed' && visit.status !== 'in_progress') {
-    return res.status(400).json({ message: 'Visit must be in progress or completed.' });
-  }
-  
-  visit.diagnosis = diagnosis?.trim();
-  visit.treatment = treatment?.trim();
-  visit.medication = medication?.trim();
-  visit.followUpRecommendations = followUpRecommendations?.trim();
-  visit.followUpDate = followUpDate ? new Date(followUpDate) : undefined;
-  visit.reportGenerated = true;
-  
-  await visit.save();
-  data(res, visit);
-}));
+// Run cleanup every day at midnight
+setInterval(cleanupSoldoutProducts, 24 * 60 * 60 * 1000);
 
 export default router;

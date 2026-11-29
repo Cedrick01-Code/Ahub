@@ -1,13 +1,14 @@
 import mongoose from 'mongoose';
 
 export const connectDB = async () => {
-  const uri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/ahub';
+  const uri = process.env.MONGODB_URI;
+  if (!uri) throw new Error('MONGODB_URI is required. Configure it in the backend environment before starting AHub.');
 
   mongoose.set('strictQuery', true);
 
   await mongoose.connect(uri, {
-    serverSelectionTimeoutMS: 8000,
-    connectTimeoutMS: 8000,
+    serverSelectionTimeoutMS: 30000,
+    connectTimeoutMS: 30000,
     maxPoolSize: 20,
   });
 
