@@ -16,7 +16,7 @@ const asyncRoute = fn => (req, res, next) => Promise.resolve(fn(req, res, next))
 // Multer for product images
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 },
+  limits: { fileSize: 2 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     if (file.mimetype.startsWith('image/')) cb(null, true);
     else cb(new Error('Only image files are allowed'));
@@ -25,7 +25,7 @@ const upload = multer({
 
 const mediaUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 20 * 1024 * 1024 },
+  limits: { fileSize: 2 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     if (file.mimetype.startsWith('image/') || file.mimetype.startsWith('video/')) cb(null, true);
     else cb(new Error('Only image and video files are allowed'));
@@ -41,7 +41,7 @@ const parseJsonField = (value, fallback = {}) => {
 const handleMulterError = (err, req, res, next) => {
   if (err instanceof multer.MulterError) {
     if (err.code === 'LIMIT_FILE_SIZE') {
-      return res.status(400).json({ message: 'File too large. Maximum size is 10MB.' });
+      return res.status(400).json({ message: 'File too large. Maximum size is 2MB per file.' });
     }
     return res.status(400).json({ message: `Upload error: ${err.message}` });
   } else if (err) {
