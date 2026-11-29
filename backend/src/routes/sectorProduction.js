@@ -33,18 +33,19 @@ const canAccessSector = (user, sector, district, province) => canAccessRegion(us
 // Build sector filter based on user role
 const buildSectorFilter = (user) => {
   if (user.portal === 'sector') {
+    if (!user.sector || !user.district || !user.province) return { _id: null };
     return { sector: user.sector, district: user.district, province: user.province };
   }
   if (user.portal === 'district') {
+    if (!user.district || !user.province) return { _id: null };
     return { district: user.district, province: user.province };
   }
   if (user.portal === 'province') {
+    if (!user.province) return { _id: null };
     return { province: user.province };
   }
-  if (user.portal === 'rab') {
-    return {};
-  }
-  return { sector: user.sector, district: user.district, province: user.province };
+  if (user.portal === 'rab') return {};
+  return { _id: null };
 };
 
 // ============================================
