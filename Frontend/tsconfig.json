@@ -11,13 +11,9 @@
     "skipLibCheck": true,
     "moduleResolution": "bundler",
     "baseUrl": ".",
-    "ignoreDeprecations": "6.0",
     "paths": {
       "@/*": [
         "./src/*"
-      ],
-      "@ahub/shared": [
-        "/home/c11edrick/Projects/AHub/packages/shared/src/index.ts"
       ]
     },
     "allowImportingTsExtensions": true,
@@ -33,7 +29,6 @@
   },
   "include": [
     "src",
-    "vite.config.ts",
-    "packages/shared/src"
+    "vite.config.ts"
   ]
 }
