@@ -391,9 +391,14 @@ router.patch('/orders/:id/status', auth, roles('farmer', 'customer'), asyncRoute
   const order = await Order.findOne(filter); if (!order) return hide(res);
   const transitions = req.user.portal === 'farmer'
     ? { confirmed: ['processing', 'ready', 'out_for_delivery', 'completed'], processing: ['ready', 'out_for_delivery'], ready: ['out_for_delivery', 'completed'], out_for_delivery: ['completed'] }
-    : { requested: ['cancelled', 'rejected'], confirmed: ['cancelled'], processing: ['cancelled'], ready: ['completed', 'cancelled'] };
+    : { requested: ['confirmed', 'cancelled', 'rejected'], confirmed: ['processing', 'ready', 'out_for_delivery', 'completed', 'cancelled'], processing: ['ready', 'out_for_delivery', 'cancelled'], ready: ['out_for_delivery', 'completed', 'cancelled'] };
   if (!allowed.includes(status) || !transitions[order.status]?.includes(status)) return res.status(409).json({ message: `Cannot move an order from ${order.status} to ${status}.` });
   if (status === 'cancelled') order.cancellationReason = String(reason).trim().slice(0, 500);
+  if (status === 'confirmed' && order.status === 'requested') {
+    const product = await Product.findOneAndUpdate({ _id: order.productId, status: 'available', quantity: { $gte: order.quantity } }, { $inc: { quantity: -order.quantity } }, { new: true });
+    if (!product) return res.status(409).json({ message: 'There is not enough available stock to confirm this order.' });
+    if (product.quantity <= 0) { product.status = 'soldout'; product.soldoutAt = new Date(); await product.save(); }
+  }
   if (status === 'rejected') { if (req.user.portal !== 'farmer' || !String(reason).trim()) return res.status(400).json({ message: 'A rejection reason is required.' }); order.rejectionReason = String(reason).trim().slice(0, 500); }
   order.status = status;
   if (status === 'completed') { order.completedAt = new Date(); order.deliveredAt = new Date(); }
