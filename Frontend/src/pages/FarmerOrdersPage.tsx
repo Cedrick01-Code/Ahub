@@ -67,13 +67,9 @@ export function FarmerOrdersPage() {
           status: "requested,confirmed,processing,ready,out_for_delivery",
         }),
       })
-      const result = await operationsApi<{
-        items: Order[]
-        total: number
-        pages: number
-      }>(`/orders?${params}`)
-      setOrders(result.items || [])
-      setTotalPages(result.pages || 1)
+      const result = await operationsApi<{ data: { items: Order[]; total: number; pages: number } }>(`/orders?${params}`)
+      setOrders(result.data?.items || [])
+      setTotalPages(result.data?.pages || 1)
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load orders")
     } finally {
