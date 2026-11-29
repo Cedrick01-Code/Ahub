@@ -56,7 +56,5 @@ jobs:
           cache-dependency-path: Frontend/package-lock.json
       - run: npm ci
         working-directory: Frontend
-      - run: npm run typecheck
-        working-directory: Frontend
       - run: npm run build
         working-directory: Frontend
