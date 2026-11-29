@@ -157,6 +157,19 @@ router.patch('/market/demand/:id/status', asyncRoute(async (req, res) => {
 
 // -----------------------------------------------------------------------------
 // DIRECT MESSAGING: conversations are independent from order conversations.
+router.get('/contacts', asyncRoute(async (req, res) => {
+  const query = { _id: { $ne: req.user._id }, status: 'active', portal: { $in: ['farmer', 'customer', 'sector', 'district', 'province', 'rab'] } };
+  if (req.user.portal === 'farmer' || req.user.portal === 'customer') {
+    query.$or = [
+      { portal: 'farmer', province: req.user.province, district: req.user.district, sector: req.user.sector },
+      { portal: 'customer', province: req.user.province, district: req.user.district },
+      { portal: { $in: ['sector', 'district', 'province', 'rab'] } },
+    ];
+  }
+  const items = await User.find(query).select('fullName portal province district sector').sort({ fullName: 1 }).limit(100).lean();
+  data(res, items);
+}));
+
 // -----------------------------------------------------------------------------
 router.get('/conversations', asyncRoute(async (req, res) => {
   const items = await Conversation.find({ participants: req.user._id })
