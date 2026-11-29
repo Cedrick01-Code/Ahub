@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react"
 import rw from "../locales/rw.json"
 import en from "../locales/en.json"
 import fr from "../locales/fr.json"
@@ -57,4 +58,18 @@ export const t = (
   }
 
   return text
+}
+
+
+// Subscribe React components to language changes so translated labels rerender immediately.
+export const useLanguage = (): SupportedLanguage => {
+  const [language, setLanguageState] = useState<SupportedLanguage>(getLanguage())
+
+  useEffect(() => {
+    const syncLanguage = () => setLanguageState(getLanguage())
+    window.addEventListener("languagechange", syncLanguage)
+    return () => window.removeEventListener("languagechange", syncLanguage)
+  }, [])
+
+  return language
 }
