@@ -133,13 +133,9 @@ export function FarmerVetVisitsPage() {
         ...(statusFilter && { status: statusFilter }),
         ...(urgencyFilter && { urgency: urgencyFilter }),
       })
-      const result = await operationsApi<{
-        items: any[]
-        total: number
-        pages: number
-      }>(`/vet-visits?${params}`)
-      setVisits(result.items || [])
-      setTotalPages(result.pages || 1)
+      const result = await operationsApi<{ data: { items: any[]; total: number; pages: number } }>(`/vet-visits?${params}`)
+      setVisits(result.data?.items || [])
+      setTotalPages(result.data?.pages || 1)
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load visits")
     } finally {

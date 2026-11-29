@@ -13,8 +13,8 @@ export function VetRequestsPage({ portal = "sector" }: { portal?: string }) {
   const loadVisits = async () => {
     setLoading(true)
     try {
-      const r = await operationsApi<{ data: Row[] }>("/visits")
-      setVisits(r.data || [])
+      const [legacy, modern] = await Promise.all([operationsApi<{ data: Row[] }>("/visits"), operationsApi<{ data: { items: Row[] } }>("/vet-visits?limit=100")])
+      setVisits([...(legacy.data || []).map((item) => ({ ...item, workflowType: "legacy" })), ...(modern.data?.items || []).map((item) => ({ ...item, workflowType: "modern" }))].sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()))
     } catch (e: any) {
       announce(e.message)
     } finally {
@@ -68,7 +68,7 @@ export function VetRequestsPage({ portal = "sector" }: { portal?: string }) {
                       {v.farmerId?.fullName || "Farmer"}
                     </b>
                     <span className="ml-2 text-xs text-slate-500">
-                      · {v.enterprise || "Livestock"}
+                      · {v.workflowType === "modern" ? `${v.numberOfAnimals} ${v.animalType}` : v.enterprise || "Livestock"}
                     </span>
                   </div>
                   <span
@@ -85,7 +85,7 @@ export function VetRequestsPage({ portal = "sector" }: { portal?: string }) {
                 </div>
 
                 <p className="text-xs text-slate-700 bg-white p-2.5 rounded-lg border border-slate-200/60">
-                  <b>Farmer Concern:</b> {v.concern}
+                  <b>Farmer Concern:</b> {v.workflowType === "modern" ? `${v.title}: ${v.healthProblem} — ${v.symptomsDescription}` : v.concern}
                 </p>
 
                 {portal === "sector" && v.status === "pending" && (
@@ -93,9 +93,8 @@ export function VetRequestsPage({ portal = "sector" }: { portal?: string }) {
                     <button
                       className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 transition min-h-[44px]"
                       onClick={async () => {
-                        await operationsApi(`/visits/${v._id}`, "PATCH", {
-                          decision: "approved",
-                        })
+                        if (v.workflowType === "modern") await operationsApi(`/vet-visits/${v._id}`, "PATCH", { status: "accepted" })
+                        else await operationsApi(`/visits/${v._id}`, "PATCH", { decision: "approved" })
                         await loadVisits()
                         announce("Vet visit request approved.")
                       }}
@@ -105,10 +104,8 @@ export function VetRequestsPage({ portal = "sector" }: { portal?: string }) {
                     <button
                       className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 transition min-h-[44px]"
                       onClick={async () => {
-                        await operationsApi(`/visits/${v._id}`, "PATCH", {
-                          decision: "rejected",
-                          reason: "Declined by sector officer",
-                        })
+                        if (v.workflowType === "modern") await operationsApi(`/vet-visits/${v._id}`, "PATCH", { status: "rejected", reason: "Declined by sector officer" })
+                        else await operationsApi(`/visits/${v._id}`, "PATCH", { decision: "rejected", reason: "Declined by sector officer" })
                         await loadVisits()
                         announce("Vet visit request rejected.")
                       }}

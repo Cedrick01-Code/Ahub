@@ -1,4 +1,6 @@
-const API_BASE = "/api/production-units"
+import { API_BASE_URL } from "./apiBase"
+
+const API_BASE = `${API_BASE_URL}/api/production-units`
 
 async function request(endpoint, options = {}) {
   const token = localStorage.getItem("ahub_token")
@@ -125,7 +127,7 @@ export const productionApi = {
 }
 
 // Sector API
-const SECTOR_API_BASE = "/api/sector"
+const SECTOR_API_BASE = `${API_BASE_URL}/api/sector`
 
 async function sectorRequest(endpoint, options = {}) {
   const token = localStorage.getItem("ahub_token")

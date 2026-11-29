@@ -1,9 +1,10 @@
-const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:4000"
+import { API_BASE_URL } from "./apiBase"
 
 export async function operationsApi<T>(
   path: string,
   method = "GET",
   body?: Record<string, unknown> | FormData,
+  _isMultipart = false,
 ): Promise<T> {
   const token = localStorage.getItem("ahub_token")
   const isFormData = body instanceof FormData

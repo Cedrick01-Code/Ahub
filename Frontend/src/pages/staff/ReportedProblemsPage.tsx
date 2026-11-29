@@ -16,8 +16,8 @@ export function ReportedProblemsPage() {
   const loadProblems = async () => {
     setLoading(true)
     try {
-      const r = await operationsApi<{ data: Row[] }>("/problems")
-      setProblems(r.data || [])
+      const [legacy, modern] = await Promise.all([operationsApi<{ data: Row[] }>("/problems"), operationsApi<{ data: { items: Row[] } }>("/issues?limit=100")])
+      setProblems([...(legacy.data || []).map((item) => ({ ...item, workflowType: "legacy" })), ...(modern.data?.items || []).map((item) => ({ ...item, workflowType: "modern" }))].sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()))
     } catch (e: any) {
       announce(e.message)
     } finally {
@@ -86,10 +86,10 @@ export function ReportedProblemsPage() {
                 </div>
 
                 <p className="text-xs text-slate-700 bg-white p-2.5 rounded-lg border border-slate-200/60">
-                  {p.description}
+                  {p.workflowType === "modern" ? `${p.category} · ${p.urgency}: ${p.description}` : p.description}
                 </p>
 
-                {p.status !== "solved" && (
+                {(p.workflowType === "modern" ? !["resolved", "closed"].includes(p.status) : p.status !== "solved") && (
                   <form
                     className="mt-3 flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-200/60"
                     onSubmit={async (e) => {
@@ -97,12 +97,10 @@ export function ReportedProblemsPage() {
                       const resolution = new FormData(e.currentTarget).get(
                         "resolution",
                       ) as string
-                      await operationsApi(`/problems/${p._id}`, "PATCH", {
-                        status: "solved",
-                        resolution,
-                      })
+                      if (p.workflowType === "modern") await operationsApi(`/issues/${p._id}`, "PATCH", { status: "resolved", resolution, response: resolution })
+                      else await operationsApi(`/problems/${p._id}`, "PATCH", { status: "solved", resolution })
                       await loadProblems()
-                      announce("Problem marked as solved.")
+                      announce("Issue marked as resolved.")
                     }}
                   >
                     <input
@@ -115,7 +113,7 @@ export function ReportedProblemsPage() {
                       type="submit"
                       className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 transition shrink-0 min-h-[44px]"
                     >
-                      Mark Solved
+                      Mark Resolved
                     </button>
                   </form>
                 )}

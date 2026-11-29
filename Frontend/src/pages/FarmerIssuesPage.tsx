@@ -108,13 +108,9 @@ export function FarmerIssuesPage() {
         ...(statusFilter && { status: statusFilter }),
         ...(urgencyFilter && { urgency: urgencyFilter }),
       })
-      const result = await operationsApi<{
-        items: any[]
-        total: number
-        pages: number
-      }>(`/issues?${params}`)
-      setIssues(result.items || [])
-      setTotalPages(result.pages || 1)
+      const result = await operationsApi<{ data: { items: any[]; total: number; pages: number } }>(`/issues?${params}`)
+      setIssues(result.data?.items || [])
+      setTotalPages(result.data?.pages || 1)
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load issues")
     } finally {
