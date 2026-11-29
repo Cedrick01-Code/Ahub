@@ -982,3 +982,52 @@ img, video, canvas, svg {
     padding-bottom: max(1rem, env(safe-area-inset-bottom));
   }
 }
+
+
+/* Farmer production workspace */
+.farmer-production-dashboard {
+  width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.farmer-production-dashboard .farmer-production-filters > * {
+  min-width: 0;
+}
+
+.farmer-production-dashboard input,
+.farmer-production-dashboard select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 640px) {
+  .farmer-production-dashboard h1 {
+    font-size: clamp(1.5rem, 7vw, 2rem);
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+
+  .farmer-production-dashboard .farmer-production-filters > div:nth-child(2) {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .farmer-production-dashboard .farmer-production-filters > div:nth-child(2) > * {
+    flex: 1 1 8rem;
+  }
+
+  .farmer-production-dashboard button {
+    min-height: 44px;
+  }
+
+  .farmer-production-dashboard .grid {
+    min-width: 0;
+  }
+
+  .farmer-production-dashboard [role="dialog"],
+  .farmer-production-dashboard .fixed {
+    max-width: 100vw;
+  }
+}
