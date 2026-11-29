@@ -41,7 +41,23 @@ const data = (res, value, status = 200) => res.status(status).json({ data: value
 const hide = res => res.status(404).json({ message: 'Not found.' });
 const sector = user => user.sector || user.regionScope;
 const earthDistance = (lat1, lon1, lat2, lon2) => { const radians = value => value * Math.PI / 180; const dLat = radians(lat2 - lat1); const dLon = radians(lon2 - lon1); const a = Math.sin(dLat / 2) ** 2 + Math.cos(radians(lat1)) * Math.cos(radians(lat2)) * Math.sin(dLon / 2) ** 2; return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)); };
-const scopedFarmerIds = async user => { const filter = { portal: 'farmer', status: 'active' }; if (user.portal === 'sector') filter.sector = sector(user); if (user.portal === 'district') filter.district = user.district; if (user.portal === 'province') filter.province = user.province; return User.find(filter).distinct('_id'); };
+const scopedFarmerIds = async user => {
+  const filter = { portal: 'farmer', status: 'active' };
+  if (user.portal === 'sector') {
+    if (!user.sector || !user.district || !user.province) return [];
+    Object.assign(filter, { sector: user.sector, district: user.district, province: user.province });
+  }
+  if (user.portal === 'district') {
+    if (!user.district || !user.province) return [];
+    Object.assign(filter, { district: user.district, province: user.province });
+  }
+  if (user.portal === 'province') {
+    if (!user.province) return [];
+    filter.province = user.province;
+  }
+  if (user.portal === 'rab') return User.find(filter).distinct('_id');
+  return User.find(filter).distinct('_id');
+};
 const isStaffPortal = user => ['sector', 'district', 'province', 'rab'].includes(user?.portal);
 const canViewAnnouncement = (user, announcement) => {
   if (String(announcement.authorId?._id || announcement.authorId) === String(user._id)) return true;
