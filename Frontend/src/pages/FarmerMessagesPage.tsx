@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react"
-import { operationsApi } from "../lib/operationsApi"
+import { workflowsApi } from "../lib/workflowsApi"
 import { FullPageLayout } from "../components/FullPageLayout"
 import {
   Search,
@@ -67,14 +67,14 @@ export function FarmerMessagesPage() {
   const [search, setSearch] = useState("")
   const [showNewConv, setShowNewConv] = useState(false)
   const [newConvUser, setNewConvUser] = useState("")
-  const [newConvProduct, setNewConvProduct] = useState("")
+  const [contacts, setContacts] = useState<any[]>([])
   const [sending, setSending] = useState(false)
 
   const fetchConversations = async () => {
     setLoading(true)
     try {
-      const result = await operationsApi<{ items: any[] }>("/conversations")
-      setConversations(result.items || [])
+      const result = await workflowsApi<{ data: any[] }>("/conversations")
+      setConversations((result.data || []).map((conv) => ({ ...conv, lastMessage: { text: conv.lastMessagePreview || "", createdAt: conv.lastMessageAt } })))
     } catch (e) {
       console.error(e)
     } finally {
@@ -84,14 +84,13 @@ export function FarmerMessagesPage() {
 
   useEffect(() => {
     fetchConversations()
+    workflowsApi<{ data: any[] }>("/contacts").then((result) => setContacts(result.data || [])).catch((error) => console.error("Failed to load message contacts", error))
   }, [])
 
   const fetchMessages = async (convId: string) => {
     try {
-      const result = await operationsApi<{ items: any[] }>(
-        `/conversations/${convId}/messages`,
-      )
-      setMessages(result.items || [])
+      const result = await workflowsApi<{ data: any[] }>(`/conversations/${convId}/messages`)
+      setMessages((result.data || []).map((message) => ({ ...message, text: message.body || message.text || "" })))
     } catch (e) {
       console.error(e)
     }
@@ -106,11 +105,7 @@ export function FarmerMessagesPage() {
     if (!newMessage.trim() || !selectedConv || sending) return
     setSending(true)
     try {
-      await operationsApi(
-        `/conversations/${selectedConv._id}/messages`,
-        "POST",
-        { text: newMessage.trim() },
-      )
+      await workflowsApi(`/conversations/${selectedConv._id}/messages`, "POST", { body: newMessage.trim() })
       setNewMessage("")
       await fetchMessages(selectedConv._id)
     } catch (e) {
@@ -123,14 +118,10 @@ export function FarmerMessagesPage() {
   const handleCreateConv = async () => {
     if (!newConvUser) return
     try {
-      await operationsApi("/conversations", "POST", {
-        participantId: newConvUser,
-        productId: newConvProduct || undefined,
-      })
+      await workflowsApi("/conversations", "POST", { recipientId: newConvUser, contextType: "general", subject: "AHub conversation" })
       setShowNewConv(false)
       setNewConvUser("")
-      setNewConvProduct("")
-      fetchConversations()
+      await fetchConversations()
     } catch (e) {
       alert(e instanceof Error ? e.message : "Failed to create conversation")
     }
@@ -304,8 +295,8 @@ export function FarmerMessagesPage() {
                   </div>
                 ) : (
                   messages.map((msg, idx) => {
-                    const isMine =
-                      msg.senderId?._id === messages[0]?.senderId?._id
+                    const currentUser = JSON.parse(localStorage.getItem("ahub_user") || "{}")
+                    const isMine = String(msg.senderId?._id || msg.senderId) === String(currentUser.id || currentUser._id || "")
                     return (
                       <div
                         key={idx}
@@ -416,29 +407,11 @@ export function FarmerMessagesPage() {
                 <label className="block text-sm font-medium text-slate-700 mb-1">
                   Select User
                 </label>
-                <select
-                  value={newConvUser}
-                  onChange={(e) => setNewConvUser(e.target.value)}
-                  className={input}
-                >
-                  <option value="">Choose a user...</option>
-                  <option value="user1">John Farmer (Sector)</option>
-                  <option value="user2">Mary Customer (District)</option>
+                <select value={newConvUser} onChange={(e) => setNewConvUser(e.target.value)} className={input}>
+                  <option value="">Choose an active AHub user...</option>
+                  {contacts.map((contact) => <option key={contact._id} value={contact._id}>{contact.fullName} · {contact.portal}{contact.sector ? " · " + contact.sector : ""}</option>)}
                 </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">
-                  Related Product (Optional)
-                </label>
-                <select
-                  value={newConvProduct}
-                  onChange={(e) => setNewConvProduct(e.target.value)}
-                  className={input}
-                >
-                  <option value="">None</option>
-                  <option value="prod1">Fresh Tomatoes</option>
-                  <option value="prod2">Organic Milk</option>
-                </select>
+                {contacts.length === 0 && <p className="mt-2 text-xs text-slate-500">No eligible contacts are currently available.</p>}
               </div>
               <div className="flex justify-end gap-2 pt-4 border-t border-slate-200">
                 <button
