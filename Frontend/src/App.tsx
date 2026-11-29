@@ -110,29 +110,19 @@ const FarmerTasksPage = lazy(() =>
   })),
 )
 const FarmerMarketPage = lazy(() =>
-  import("./pages/FarmerFullPages").then((m) => ({
-    default: m.FarmerMarketPage,
-  })),
+  import("./pages/FarmerMarketPage").then((m) => ({ default: m.FarmerMarketPage })),
 )
 const FarmerOrdersPage = lazy(() =>
-  import("./pages/FarmerFullPages").then((m) => ({
-    default: m.FarmerOrdersPage,
-  })),
+  import("./pages/FarmerOrdersPage").then((m) => ({ default: m.FarmerOrdersPage })),
 )
 const FarmerMessagesPage = lazy(() =>
-  import("./pages/FarmerFullPages").then((m) => ({
-    default: m.FarmerMessagesPage,
-  })),
+  import("./pages/FarmerMessagesPage").then((m) => ({ default: m.FarmerMessagesPage })),
 )
 const FarmerIssuesPage = lazy(() =>
-  import("./pages/FarmerFullPages").then((m) => ({
-    default: m.FarmerIssuesPage,
-  })),
+  import("./pages/FarmerIssuesPage").then((m) => ({ default: m.FarmerIssuesPage })),
 )
 const FarmerVetVisitsPage = lazy(() =>
-  import("./pages/FarmerFullPages").then((m) => ({
-    default: m.FarmerVetVisitsPage,
-  })),
+  import("./pages/FarmerVetVisitsPage").then((m) => ({ default: m.FarmerVetVisitsPage })),
 )
 const FarmerUpdatesPage = lazy(() =>
   import("./pages/FarmerFullPages").then((m) => ({
