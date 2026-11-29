@@ -149,7 +149,6 @@ export function CustomerOrdersPage() {
     ).length
     const awaitingAction = orders.filter(
       (o) =>
-        o.status === "approved" ||
         o.status === "confirmed" ||
         o.status === "processing",
     ).length
