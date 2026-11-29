@@ -33,9 +33,14 @@
   "private": true,
   "license": "UNLICENSED",
   "engines": {
-    "node": ">=20.18.1"
+    "node": ">=24 <25"
   },
   "resolutions": {
-    "archiver-utils/glob": "14.0.6"
+    "**/glob": "14.0.6"
+  },
+  "overrides": {
+    "archiver-utils": {
+      "glob": "14.0.6"
+    }
   }
 }
