@@ -28,10 +28,10 @@ export function CustomerBrowsePage() {
       if (district) params.set("district", district)
       if (enterprise) params.set("enterprise", enterprise)
 
-      const r = await operationsApi<{ data: Row[] }>(
+      const r = await operationsApi<{ data: { items: Row[] } }>(
         `/products?${params.toString()}`,
       )
-      setProducts(r.data || [])
+      setProducts(r.data?.items || [])
     } catch (e: any) {
       announce(e.message || "Could not load products.")
     } finally {
