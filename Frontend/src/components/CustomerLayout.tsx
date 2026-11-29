@@ -99,7 +99,7 @@ function CustomerLayoutContent() {
         {/* Top Navigation */}
         <nav
           aria-label="Customer Navigation"
-          className="portal-nav sticky top-2 z-30 mb-5 flex gap-2 overflow-x-auto rounded-xl sm:rounded-2xl border border-slate-200/80 bg-white/95 p-1.5 sm:p-2 shadow-md backdrop-blur-md"
+          className="portal-nav hidden sm:flex sticky top-2 z-30 mb-5 gap-2 overflow-x-auto rounded-xl sm:rounded-2xl border border-slate-200/80 bg-white/95 p-1.5 sm:p-2 shadow-md backdrop-blur-md"
         >
           {navItems.map(({ label, path, icon: Icon }) => {
             const active = isCurrent(path)
@@ -121,7 +121,7 @@ function CustomerLayoutContent() {
         </nav>
 
         {/* Outlet for standalone page */}
-        <main className="w-full min-w-0">
+        <main className="customer-portal-content w-full min-w-0">
           <Outlet />
         </main>
       </div>
@@ -130,21 +130,16 @@ function CustomerLayoutContent() {
       <div className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 border-t border-slate-200 px-4 py-2 flex justify-around items-center backdrop-blur-md shadow-lg">
         {navItems.map(({ label, path, icon: Icon }) => {
           const active = isCurrent(path)
+          const shortLabel = path === "/customer/browse" ? "Browse" : "Orders"
           return (
             <Link
               key={path}
               to={path}
-              className={`flex flex-col items-center justify-center px-4 py-1 rounded-xl transition text-[10px] font-bold min-h-[44px] ${
-                active
-                  ? "text-emerald-700 font-extrabold"
-                  : "text-slate-500 hover:text-slate-900"
-              }`}
+              aria-current={active ? "page" : undefined}
+              className={active ? "flex flex-1 flex-col items-center justify-center gap-1 px-2 py-1 rounded-xl text-[10px] font-extrabold min-h-[48px] min-w-0 text-emerald-700" : "flex flex-1 flex-col items-center justify-center gap-1 px-2 py-1 rounded-xl text-[10px] font-bold min-h-[48px] min-w-0 text-slate-500"}
             >
-              <Icon
-                size={20}
-                className={active ? "text-emerald-700" : "text-slate-500"}
-              />
-              <span>{label}</span>
+              <Icon size={20} className={active ? "text-emerald-700" : "text-slate-500"} />
+              <span>{shortLabel}</span>
             </Link>
           )
         })}

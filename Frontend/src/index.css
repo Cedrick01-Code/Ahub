@@ -840,3 +840,194 @@ footer > p { color: #91a59d; max-width: 460px; line-height: 1.6; }
   .about-content { padding: 4rem 6vw; }
   .about-cta { align-items: flex-start; flex-direction: column; padding: 2.5rem 6vw; }
 }
+
+
+/* AHub farmer and customer mobile experience */
+html, body, #root {
+  width: 100%;
+  max-width: 100%;
+}
+
+body {
+  overflow-x: hidden;
+}
+
+img, video, canvas, svg {
+  max-width: 100%;
+}
+
+.farmer-portal-content,
+.customer-portal-content {
+  min-width: 0;
+  width: 100%;
+}
+
+.farmer-portal-content *,
+.customer-portal-content * {
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .farmer-portal-content,
+  .customer-portal-content {
+    padding-left: .75rem;
+    padding-right: .75rem;
+    overflow-x: clip;
+  }
+
+  .farmer-portal-content h1,
+  .customer-portal-content h1 {
+    overflow-wrap: anywhere;
+  }
+
+  .farmer-portal-content input,
+  .farmer-portal-content select,
+  .farmer-portal-content textarea,
+  .customer-portal-content input,
+  .customer-portal-content select,
+  .customer-portal-content textarea {
+    max-width: 100%;
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .farmer-portal-content textarea,
+  .customer-portal-content textarea {
+    min-height: 6rem;
+  }
+
+  .farmer-portal-content button,
+  .customer-portal-content button,
+  .farmer-portal-content a,
+  .customer-portal-content a {
+    touch-action: manipulation;
+  }
+
+  .farmer-portal-content .overflow-x-auto,
+  .customer-portal-content .overflow-x-auto,
+  .farmer-portal-content .table-wrapper,
+  .customer-portal-content .table-wrapper {
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .farmer-portal-content table,
+  .customer-portal-content table {
+    min-width: 36rem;
+  }
+
+  .farmer-portal-content .fixed.inset-0,
+  .customer-portal-content .fixed.inset-0 {
+    padding: .75rem;
+  }
+
+  .farmer-portal-content .fixed.inset-0 > div,
+  .customer-portal-content .fixed.inset-0 > div {
+    max-height: calc(100dvh - 1.5rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .farmer-portal-content .grid,
+  .customer-portal-content .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .customer-portal-content article form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+  }
+
+  .customer-portal-content article form input {
+    flex: 1 1 9rem;
+    width: 100%;
+  }
+
+  .customer-portal-content article form button {
+    flex: 0 0 auto;
+  }
+
+  .customer-portal-content article {
+    overflow-wrap: anywhere;
+  }
+
+  .portal-shell {
+    padding-left: .5rem;
+    padding-right: .5rem;
+  }
+
+  .portal-hero {
+    border-radius: 1.25rem;
+  }
+}
+
+@media (max-width: 380px) {
+  .farmer-portal-content,
+  .customer-portal-content {
+    padding-left: .5rem;
+    padding-right: .5rem;
+  }
+
+  .farmer-portal-content .grid.grid-cols-2,
+  .customer-portal-content .grid.grid-cols-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@supports (padding: max(0px)) {
+  .farmer-portal-content,
+  .customer-portal-content {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  }
+}
+
+
+/* Farmer production workspace */
+.farmer-production-dashboard {
+  width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.farmer-production-dashboard .farmer-production-filters > * {
+  min-width: 0;
+}
+
+.farmer-production-dashboard input,
+.farmer-production-dashboard select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 640px) {
+  .farmer-production-dashboard h1 {
+    font-size: clamp(1.5rem, 7vw, 2rem);
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+
+  .farmer-production-dashboard .farmer-production-filters > div:nth-child(2) {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+  }
+
+  .farmer-production-dashboard .farmer-production-filters > div:nth-child(2) > * {
+    flex: 1 1 8rem;
+  }
+
+  .farmer-production-dashboard button {
+    min-height: 44px;
+  }
+
+  .farmer-production-dashboard .grid {
+    min-width: 0;
+  }
+
+  .farmer-production-dashboard [role="dialog"],
+  .farmer-production-dashboard .fixed {
+    max-width: 100vw;
+  }
+}

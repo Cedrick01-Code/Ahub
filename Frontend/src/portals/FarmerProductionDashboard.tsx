@@ -407,10 +407,10 @@ export function FarmerProductionDashboard() {
 
   return (
     <div
-      className="min-h-screen bg-[#0A1A12] text-white"
+      className="farmer-production-dashboard min-h-screen bg-[#0A1A12] text-white"
       style={{ fontFamily: "DM Sans, sans-serif" }}
     >
-      <div className="max-w-7xl mx-auto py-8 px-4">
+      <div className="max-w-7xl mx-auto py-5 sm:py-8 px-3 sm:px-4 pb-24 sm:pb-8">
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-8">
           <div>
@@ -475,7 +475,7 @@ export function FarmerProductionDashboard() {
 
         {/* Filters */}
         <div
-          className="bg-[#123D30] rounded-2xl p-4 border mb-6 flex flex-col md:flex-row gap-4"
+          className="farmer-production-filters bg-[#123D30] rounded-2xl p-3 sm:p-4 border mb-6 flex flex-col md:flex-row gap-4"
           style={{ borderColor: COLORS.borderSubtle }}
         >
           <div className="flex-1 relative">
@@ -495,7 +495,7 @@ export function FarmerProductionDashboard() {
               }}
             />
           </div>
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
             <SelectFilter
               value={categoryFilter}
               onChange={setCategoryFilter}
