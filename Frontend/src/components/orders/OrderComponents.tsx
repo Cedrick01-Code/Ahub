@@ -507,8 +507,7 @@ export function OrderCard({
           )}
 
           {role === "customer" &&
-            (order.status === "approved" ||
-              order.status === "confirmed" ||
+            (order.status === "confirmed" ||
               order.status === "processing" ||
               order.status === "ready") && (
               <div className="flex flex-col gap-1 w-full sm:w-auto">
