@@ -33,10 +33,6 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: {
         "@": path.resolve(__dirname, "./src"),
-        "@ahub/shared": path.resolve(
-          __dirname,
-          "../../packages/shared/src/index.ts",
-        ),
       },
     },
     server: {
