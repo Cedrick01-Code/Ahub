@@ -94,7 +94,6 @@ import { useNavigate, Link } from "react-router-dom"
 import { AIChat } from "./components/AIChat"
 import L from "leaflet"
 import "leaflet/dist/leaflet.css"
-import { NotificationBell } from "./components/NotificationBell"
 import { operationsApi } from "./lib/operationsApi"
 
 interface Props {
