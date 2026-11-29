@@ -1,4 +1,4 @@
-import { API_BASE_URL } from "./apiBase.ts"
+import { API_BASE_URL } from "./apiBase"
 
 const API_BASE = `${API_BASE_URL}/api/production-units`
 
