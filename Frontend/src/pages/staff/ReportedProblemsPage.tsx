@@ -16,7 +16,7 @@ export function ReportedProblemsPage() {
   const loadProblems = async () => {
     setLoading(true)
     try {
-      const [legacy, modern] = await Promise.all([operationsApi<{ data: Row[] }>("/problems"), operationsApi<{ data: { items: Row[] } }>("/issues")])
+      const [legacy, modern] = await Promise.all([operationsApi<{ data: Row[] }>("/problems"), operationsApi<{ data: { items: Row[] } }>("/issues?limit=100")])
       setProblems([...(legacy.data || []).map((item) => ({ ...item, workflowType: "legacy" })), ...(modern.data?.items || []).map((item) => ({ ...item, workflowType: "modern" }))].sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()))
     } catch (e: any) {
       announce(e.message)
