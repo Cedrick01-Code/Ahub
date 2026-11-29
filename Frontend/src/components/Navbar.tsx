@@ -1,5 +1,5 @@
 import React, { useState } from "react"
-import { getLanguage, setLanguage, t, useLanguage } from "../lib/i18n.js"
+import { setLanguage, t, useLanguage, type SupportedLanguage } from "../lib/i18n.js"
 import { NotificationBell } from "./NotificationBell"
 
 interface NavbarProps {
