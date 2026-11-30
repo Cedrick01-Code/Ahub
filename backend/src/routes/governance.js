@@ -25,6 +25,7 @@ const authenticate = asyncRoute(async (req, res, next) => {
     if (payload.sid) {
       const session = await SecuritySession.findOne({ sessionId: payload.sid, userId: user._id, status: 'active', expiresAt: { $gt: new Date() } }).select('_id');
       if (!session) return res.status(401).json({ message: 'A valid active session is required.' });
+      await SecuritySession.updateOne({ sessionId: payload.sid, status: 'active', lastSeenAt: { $lt: new Date(Date.now() - 5 * 60 * 1000) } }, { $set: { lastSeenAt: new Date() } });
     }
     req.user = user;
     next();
