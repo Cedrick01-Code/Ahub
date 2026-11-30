@@ -94,6 +94,9 @@ export function NsgSecurityPortal() {
   const [authentication, setAuthentication] = useState<Row>({});
   const [health, setHealth] = useState<Row>({});
   const [reports, setReports] = useState<Row>({});
+  const [backups, setBackups] = useState<Row[]>([]);
+  const [backupForm, setBackupForm] = useState(false);
+  const [backupDraft, setBackupDraft] = useState({ provider: "Render / MongoDB Atlas", backupType: "database", status: "success", reference: "", note: "" });
   const [incidentForm, setIncidentForm] = useState(false);
   const [incidentDraft, setIncidentDraft] = useState({ title: "", description: "", category: "other", severity: "medium" });
   const [busyId, setBusyId] = useState("");
@@ -114,6 +117,7 @@ export function NsgSecurityPortal() {
       nsgApi<Payload<Row>>("/authentication"),
       nsgApi<Payload<Row>>("/system-health"),
       nsgApi<Payload<Row>>("/reports"),
+      nsgApi<Payload<Row[]>>("/backups?limit=50"),
     ]);
     const setters = [
       (v: any) => setOverview(v.data || {}),
@@ -127,6 +131,7 @@ export function NsgSecurityPortal() {
       (v: any) => setAuthentication(v.data || {}),
       (v: any) => setHealth(v.data || {}),
       (v: any) => setReports(v.data || {}),
+      (v: any) => setBackups(v.data || []),
     ];
     let failed = 0;
     jobs.forEach((job, index) => {
@@ -192,6 +197,34 @@ export function NsgSecurityPortal() {
     catch (e) { setError(e instanceof Error ? e.message : "Could not update policy."); }
     finally { setBusyId(""); }
   };
+  const assignIncident = async (id: string, assignedTo: string) => {
+    setBusyId(id);
+    try { await nsgApi(`/incidents/${id}`, "PATCH", { assignedTo, note: "Investigator assignment updated." }); await loadAll(true); }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not assign investigator."); }
+    finally { setBusyId(""); }
+  };
+  const addIncidentEvidence = async (id: string) => {
+    const label = window.prompt("Evidence label:");
+    if (!label?.trim()) return;
+    const reference = window.prompt("Evidence reference (URL, file ID or secure storage reference):");
+    if (!reference?.trim()) return;
+    setBusyId(id);
+    try { await nsgApi(`/incidents/${id}`, "PATCH", { evidence: { label: label.trim(), reference: reference.trim() }, note: "Evidence reference added." }); await loadAll(true); }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not add evidence."); }
+    finally { setBusyId(""); }
+  };
+  const createBackupRecord = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusyId("backup");
+    try {
+      await nsgApi("/backups", "POST", backupDraft);
+      setBackupDraft({ provider: "Render / MongoDB Atlas", backupType: "database", status: "success", reference: "", note: "" });
+      setBackupForm(false);
+      await loadAll(true);
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not record backup."); }
+    finally { setBusyId(""); }
+  };
+
   const exportReport = () => {
     const rows = [
       ["Metric", "Value"],
