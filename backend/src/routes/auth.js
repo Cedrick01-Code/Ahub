@@ -549,6 +549,25 @@ const createMfaChallenge = async (user) => {
   return { mfaRequired: true, delivery: 'whatsapp', maskedPhone: `${user.phone.slice(0, 3)}••••${user.phone.slice(-3)}`, challengeToken, expiresInSeconds: 300 };
 };
 
+router.post('/logout', async (req, res) => {
+  try {
+    const user = await getAuthenticatedUser(req);
+    if (!user) return res.status(401).json({ message: 'Session is already inactive.' });
+    const [, token] = String(req.headers.authorization || '').split(' ');
+    const payload = jwt.verify(token, getTokenSecret());
+    const session = await SecuritySession.findOneAndUpdate(
+      { sessionId: payload.sid, userId: user._id, status: 'active' },
+      { $set: { status: 'revoked', revokedAt: new Date() } },
+      { new: true },
+    );
+    if (session) await recordAuthEvent(req, 'auth.logout', 'info', 'User signed out and session was revoked.', user);
+    return res.json({ message: 'Signed out successfully.' });
+  } catch (error) {
+    console.error('Logout error:', error);
+    return res.status(500).json({ message: 'Unable to revoke this session.' });
+  }
+});
+
 router.get('/whatsapp/status', (_req, res) => res.json(whatsappStatus()));
 
 const recordAuthEvent = async (req, eventType, severity, description, user = null, metadata = {}) => {
