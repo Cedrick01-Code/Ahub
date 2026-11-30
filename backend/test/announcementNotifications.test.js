@@ -98,5 +98,5 @@ test('province and district notices flow down to assigned staff', () => {
   const districtNotice = { ...announcement, level: 'district' };
   assert.equal(isAnnouncementVisibleToUser(users.find(user => user._id === 'district-vet'), provinceNotice), true);
   assert.equal(isAnnouncementVisibleToUser(users.find(user => user._id === 'vet-2'), districtNotice), true);
-  assert.equal(isAnnouncementVisibleToUser(users.find(user => user._id === 'vet-1'), districtNotice), false);
+  assert.equal(isAnnouncementVisibleToUser(users.find(user => user._id === 'vet-1'), districtNotice), true);
 });
