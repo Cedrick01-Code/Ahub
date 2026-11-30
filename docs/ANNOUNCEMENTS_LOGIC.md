@@ -188,7 +188,7 @@ All routes require authentication. Authorization and scope checks belong in back
 
 The backend now has a shared service at `backend/src/services/announcementNotifications.js`:
 
-- Resolves active farmer, customer, and authorized staff recipients against the same geographic visibility rules used by announcement detail access.
+- Resolves active farmer/customer recipients and authorized staff in the target jurisdiction or its descendant jurisdictions (e.g. province notices flow to district/sector staff) against the same geographic visibility rules used by announcement detail access.
 - Excludes the publisher and NSG accounts from ordinary agricultural announcement delivery.
 - Writes in-app notification records with `entityType: "announcement"` and the announcement ID as `entityId`.
 - Uses a stable `dedupeKey` per announcement/recipient and MongoDB upserts so retrying publication does not create duplicate notifications.
