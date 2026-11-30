@@ -19,6 +19,7 @@ const authenticateRequest = async (req, res, next) => {
     return unauthorized(res);
   }
 
+  if (!payload.sid) return unauthorized(res);
   const user = await User.findById(payload.sub);
   if (
     !user ||
