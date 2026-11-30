@@ -436,6 +436,10 @@ router.post('/requests/:requestId/access-code', requireAuth, async (req, res) =>
     request.approverName = actor.fullName;
     request.approverUserId = actor._id;
     await request.save();
+    await Promise.all([
+      AuditEvent.create({ actorId: actor._id, actorPortal: actor.portal, action: 'account_request.access_code_issued', resourceType: 'AccountRequest', resourceId: String(request._id), ipAddress: req.ip, userAgent: String(req.headers['user-agent'] || '').slice(0, 500), metadata: { requestedPortal: request.portal } }),
+      SecurityEvent.create({ eventType: 'security.account_request.access_code_issued', severity: 'medium', actorId: actor._id, actorName: actor.fullName, actorEmail: actor.email, actorPortal: actor.portal, description: `Activation code issued for a ${request.portal} account request.`, ipAddress: req.ip, userAgent: String(req.headers['user-agent'] || '').slice(0, 500), metadata: { requestId: String(request._id), requestedPortal: request.portal } }),
+    ]);
 
     return res.json({
       message: 'New activation code issued. The previous code is invalid.',
@@ -507,6 +511,10 @@ router.post('/activate', async (req, res) => {
 
     request.status = 'activated';
     await request.save();
+    await Promise.all([
+      AuditEvent.create({ actorId: updatedUser._id, actorPortal: portal, action: 'account.activated', resourceType: 'User', resourceId: String(updatedUser._id), ipAddress: req.ip, userAgent: String(req.headers['user-agent'] || '').slice(0, 500), metadata: { requestId: String(request._id), parentPortal: request.parentPortal, approverUserId: request.approverUserId ? String(request.approverUserId) : '' } }),
+      SecurityEvent.create({ eventType: 'security.account.activated', severity: PORTAL_RULES[portal]?.isOfficial ? 'medium' : 'info', actorId: updatedUser._id, actorName: updatedUser.fullName, actorEmail: updatedUser.email, actorPortal: portal, description: `An account in the ${portal} portal was activated.`, ipAddress: req.ip, userAgent: String(req.headers['user-agent'] || '').slice(0, 500), metadata: { requestId: String(request._id), parentPortal: request.parentPortal, approverUserId: request.approverUserId ? String(request.approverUserId) : '' } }),
+    ]);
 
     return res.json({
       message: 'Account activated. Sign in with your password and set up your authenticator app to continue.',
