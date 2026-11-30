@@ -70,6 +70,7 @@ router.patch('/users/:id/status', asyncRoute(async (req, res) => {
   const target = await User.findById(req.params.id);
   if (!target) return res.status(404).json({ message: 'User not found.' });
   if (String(target._id) === String(req.user._id)) return res.status(409).json({ message: 'You cannot change your own security status.' });
+  if (status === 'active' && target.status !== 'suspended') return res.status(409).json({ message: 'Only a previously suspended account can be reactivated here. Pending and rejected accounts must follow the approval workflow.' });
   if (target.portal === 'nsg' && status === 'suspended') {
     const activeNsg = await User.countDocuments({ portal: 'nsg', status: 'active' });
     if (activeNsg <= 1) return res.status(409).json({ message: 'The last active NSG administrator cannot be suspended.' });
@@ -165,6 +166,7 @@ router.get('/audit-logs', asyncRoute(async (req, res) => {
 }));
 
 router.get('/sessions', asyncRoute(async (req, res) => {
+  await SecuritySession.updateMany({ status: 'active', expiresAt: { $lte: new Date() } }, { $set: { status: 'expired' } });
   const { page, limit } = pageParams(req.query);
   const filter = {};
   if (req.query.status) filter.status = String(req.query.status);
