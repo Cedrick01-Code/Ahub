@@ -46,13 +46,17 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
     onNavigate(path)
   }
 
-  const tabs = [
-    { key: "login", label: "Sign in" },
-    { key: "register", label: "Apply for account" },
-    ...(config.parentApprovalRequired
-      ? [{ key: "activate", label: "Activate code" }]
-      : []),
-  ]
+  // Public portals can register; only approval-based official portals expose activation.
+  // NSG is bootstrap-provisioned and must remain sign-in only.
+  const tabs = canCreateAccount
+    ? [
+        { key: "login", label: "Sign in" },
+        { key: "register", label: "Apply for account" },
+        ...(config.parentApprovalRequired
+          ? [{ key: "activate", label: "Activate code" }]
+          : []),
+      ]
+    : [{ key: "login", label: "Sign in" }]
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
