@@ -130,6 +130,12 @@ const FarmerUpdatesPage = lazy(() =>
     default: m.FarmerUpdatesPage,
   })),
 )
+const FarmerSignOutPage = lazy(() =>
+  import("./pages/FarmerFullPages").then((m) => ({
+    default: m.FarmerSignOutPage,
+  })),
+)
+
 const FarmerAIAssistantPage = lazy(() =>
   import("./pages/FarmerFullPages").then((m) => ({
     default: m.FarmerAIAssistantPage,
@@ -670,6 +676,7 @@ function ProtectedRoutes() {
           path="/farmer/ai-assistant"
           element={<FarmerAIAssistantPage />}
         />
+        <Route path="/farmer/sign-out" element={<FarmerSignOutPage />} />
         <Route path="/farmer/courses" element={<FarmerCoursesPage />} />
 
         <Route
