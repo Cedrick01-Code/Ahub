@@ -92,3 +92,15 @@ const apiRequestMetricSchema = new Schema({
   deniedRequests: { type: Number, default: 0 },
 }, { timestamps: false });
 export const ApiRequestMetric = mongoose.models.ApiRequestMetric || mongoose.model('ApiRequestMetric', apiRequestMetricSchema);
+
+const backgroundJobHealthSchema = new Schema({
+  key: { type: String, required: true, unique: true, index: true },
+  name: { type: String, required: true },
+  status: { type: String, enum: ['running', 'healthy', 'failed', 'idle'], default: 'idle', index: true },
+  lastStartedAt: { type: Date, default: null },
+  lastCompletedAt: { type: Date, default: null },
+  lastError: { type: String, default: '', maxlength: 1000 },
+  runCount: { type: Number, default: 0 },
+  failureCount: { type: Number, default: 0 },
+}, timestamps);
+export const BackgroundJobHealth = mongoose.models.BackgroundJobHealth || mongoose.model('BackgroundJobHealth', backgroundJobHealthSchema);
