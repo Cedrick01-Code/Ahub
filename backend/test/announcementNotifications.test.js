@@ -25,6 +25,8 @@ const users = [
   { _id: 'farmer-1', portal: 'farmer', status: 'active', province: 'Eastern', district: 'Kayonza', sector: 'Ruhuha' },
   { _id: 'customer-1', portal: 'customer', status: 'active', province: 'Eastern', district: 'Kayonza', sector: 'Ruhuha' },
   { _id: 'vet-2', portal: 'sector', status: 'active', province: 'Eastern', district: 'Kayonza', sector: 'Ruhuha' },
+  { _id: 'district-vet', portal: 'district', status: 'active', province: 'Eastern', district: 'Kayonza', sector: '' },
+  { _id: 'province-vet', portal: 'province', status: 'active', province: 'Eastern', district: '', sector: '' },
   { _id: 'vet-1', portal: 'sector', status: 'active', province: 'Eastern', district: 'Kayonza', sector: 'Mukarange' },
   { _id: 'farmer-2', portal: 'farmer', status: 'suspended', province: 'Eastern', district: 'Kayonza', sector: 'Ruhuha' },
   { _id: 'nsg-1', portal: 'nsg', status: 'active', province: 'Eastern', district: 'Kayonza', sector: 'Ruhuha' }
@@ -32,7 +34,7 @@ const users = [
 
 test('sector announcement reaches matching active farmers, customers and sector staff only', () => {
   const recipients = resolveAnnouncementRecipients(announcement, users);
-  assert.deepEqual(recipients.map(user => user._id), ['farmer-1', 'customer-1', 'vet-2']);
+  assert.deepEqual(recipients.map(user => user._id), ['farmer-1', 'customer-1', 'vet-2', 'district-vet', 'province-vet']);
 });
 
 test('announcement audience checks reject unpublished and out-of-region notices', () => {
@@ -43,13 +45,13 @@ test('announcement audience checks reject unpublished and out-of-region notices'
 test('national announcements reach all active supported portals except the author and NSG', () => {
   const national = { ...announcement, level: 'national' };
   const recipients = resolveAnnouncementRecipients(national, users);
-  assert.deepEqual(recipients.map(user => user._id), ['farmer-1', 'customer-1', 'vet-2', 'vet-1']);
+  assert.deepEqual(recipients.map(user => user._id), ['farmer-1', 'customer-1', 'vet-2', 'district-vet', 'province-vet', 'vet-1']);
 });
 
 test('notification upserts use a stable per-announcement, per-recipient idempotency key', () => {
   const recipients = resolveAnnouncementRecipients(announcement, users);
   const operations = buildAnnouncementNotificationOperations(announcement, recipients);
-  assert.equal(operations.length, 3);
+  assert.equal(operations.length, 5);
   assert.equal(operations[0].updateOne.filter.dedupeKey, 'announcement:ann-100:farmer-1');
   assert.equal(operations[0].updateOne.upsert, true);
   assert.equal(operations[0].updateOne.update.$setOnInsert.entityType, 'announcement');
@@ -85,8 +87,16 @@ test('notification delivery persists one idempotent notification operation per e
   });
 
   capturedFilter = capturedOperations[0].updateOne.filter;
-  assert.equal(result.recipientCount, 3);
-  assert.equal(result.insertedCount, 3);
+  assert.equal(result.recipientCount, 5);
+  assert.equal(result.insertedCount, 5);
   assert.equal(capturedOperations.length, 3);
   assert.equal(capturedFilter.dedupeKey, 'announcement:ann-100:farmer-1');
+});
+
+test('province and district notices flow down to assigned staff', () => {
+  const provinceNotice = { ...announcement, level: 'province' };
+  const districtNotice = { ...announcement, level: 'district' };
+  assert.equal(isAnnouncementVisibleToUser(users.find(user => user._id === 'district-vet'), provinceNotice), true);
+  assert.equal(isAnnouncementVisibleToUser(users.find(user => user._id === 'vet-2'), districtNotice), true);
+  assert.equal(isAnnouncementVisibleToUser(users.find(user => user._id === 'vet-1'), districtNotice), false);
 });
