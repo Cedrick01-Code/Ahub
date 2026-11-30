@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from "react"
+import { API_BASE_URL } from "../lib/apiBase"
 import {
   Send,
   X,
@@ -120,7 +121,7 @@ export function ChatbotWidget({
   }
 
   const sendMessage = async (text?: string) => {
-    const messageText = text || inputValue.trim()
+    const messageText = (text || inputValue).trim()
     if (!messageText || isLoading) return
 
     addMessage("user", messageText)
@@ -129,36 +130,27 @@ export function ChatbotWidget({
 
     try {
       const token = getToken()
-      if (!token) {
-        // For public pages, we can still provide helpful responses without backend
-        const publicResponse = getPublicResponse(messageText)
-        setTimeout(() => {
-          addMessage("assistant", publicResponse)
-          setIsLoading(false)
-        }, 500)
-        return
-      }
-
-      const response = await fetch("/api/operations/assistant", {
+      const endpoint = token ? "/api/operations/assistant" : "/api/operations/assistant/public"
+      const response = await fetch(`${API_BASE_URL}${endpoint}`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({ question: messageText }),
       })
 
-      const data = await response.json()
-      const answerContent =
-        data.data?.answer ||
-        data.message ||
-        "Sorry, I could not generate a response. Please try again."
+      const data = await response.json().catch(() => ({}))
+      const answerContent = response.ok
+        ? data.data?.answer || "AHub AI returned an empty response. Please try again."
+        : data.message || "AHub AI is temporarily unavailable. Please try again."
 
       addMessage("assistant", answerContent)
     } catch {
-      const errorMsg =
-        "Connection error. Please check your network and try again."
-      addMessage("assistant", errorMsg)
+      addMessage(
+        "assistant",
+        "I could not reach AHub AI. Please check your connection and try again.",
+      )
     } finally {
       setIsLoading(false)
     }
@@ -180,208 +172,6 @@ export function ChatbotWidget({
     }
   }
 
-  const getPublicResponse = (question: string): string => {
-    const q = question.toLowerCase()
-
-    // Security: Refuse to answer questions about authority portals
-    const authorityKeywords = [
-      "veterinary",
-      "vet officer",
-      "vet visit",
-      "vet request",
-      "sector vet",
-      "district vet",
-      "province vet",
-      "rab admin",
-      "rab officer",
-      "nsg",
-      "security admin",
-      "national security",
-      "authority portal",
-      "authority dashboard",
-      "authority access",
-      "approve farmer",
-      "approve account",
-      "approval dashboard",
-      "task assignment",
-      "assign task",
-      "field task",
-      "problem resolution",
-      "resolve problem",
-      "field issue",
-      "announcement",
-      "broadcast",
-      "official announcement",
-      "hierarchical approval",
-      "approval hierarchy",
-      "rab ",
-      "province ",
-      "district ",
-      "sector ",
-      "vet dashboard",
-      "vet workspace",
-      "vet tools",
-    ]
-
-    const isAuthorityQuestion = authorityKeywords.some((keyword) =>
-      q.includes(keyword),
-    )
-
-    if (isAuthorityQuestion) {
-      return `I'm unable to provide information about authority portals (veterinary officers, RAB, NSG, district/province/sector vet dashboards, approval systems, task assignments, or field operations) for security reasons.
-
-I can help you with:
-- **Farmer & Buyer features** - registration, marketplace, AI farming guides
-- **General platform info** - how AHub connects farmers and buyers
-- **Account setup** - creating farmer or customer accounts
-
-Please ask about farmer/buyer features instead!`
-    }
-
-    if (q.includes("what") && (q.includes("ahub") || q.includes("hub"))) {
-      return `**AHub (Agriculture Hub)** is Rwanda's integrated digital platform connecting farmers, buyers, and agricultural authorities.
-
-**Core Purpose:** Bridge the gap between local producers, consumers, and public agricultural services through a unified, region-matched platform.
-
-**Key Features:**
-- **For Farmers:** Register plots/livestock, get AI-generated farming guides, list products for sale, request vet visits, receive tasks from sector officers
-- **For Buyers:** Browse local produce, filter by location/crop, save favorites, message farmers directly
-- **For Authorities (Sector/District/Province/RAB/NSG):** Hierarchical approval system, field task assignment, problem tracking, vet visit management, announcements
-
-**Technology:** React + Node.js + MongoDB + Gemini AI for farming guides`
-    }
-
-    if (
-      q.includes("farm") &&
-      (q.includes("register") || q.includes("join") || q.includes("sign up"))
-    ) {
-      return `**To register as a farmer on AHub:**
-
-1. Go to **/get-started** or click "Get Started" on the landing page
-2. Choose **"Register as Farmer"**
-3. Fill in your details:
-   - Full name
-   - Phone number
-   - Password
-   - **Location**: Province → District → Sector (this determines your region-matched services)
-4. Submit for approval
-
-**After registration:** Your account goes to your **Sector Veterinary Officer** for approval. Once approved, you'll get full access to:
-- Plot & livestock registration
-- AI farming guides (Guide Me)
-- Product marketplace
-- Vet visit requests
-- Daily tasks from your sector officer`
-    }
-
-    if (q.includes("buyer") || q.includes("customer") || q.includes("buy")) {
-      return `**For Buyers/Customers:**
-
-1. Register at **/get-started** → "Register as Buyer"
-2. No approval needed - instant access!
-3. Features available:
-   - **Browse marketplace** with location-based filtering
-   - **Save favorites** (heart icon)
-   - **Request products** - specify quantity, farmer reviews and approves
-   - **Chat with farmers** via order messaging
-   - **View on map** - see product locations by sector/district
-
-**Tip:** Use the "All Products" tab to browse everything without searching, or use filters for specific crops/locations.`
-    }
-
-    if (
-      q.includes("guide") ||
-      q.includes("ai") ||
-      q.includes("farming") ||
-      q.includes("crop") ||
-      q.includes("livestock")
-    ) {
-      return `**Guide Me - AI Farming Guides:**
-
-Once you have registered plots or livestock units:
-1. Go to **Guide Me** (in Farmer Portal)
-2. Click **"Generate Guide"** on any production unit
-3. AHub uses **Gemini AI** to create a comprehensive **11-chapter book** tailored to your:
-   - Specific crop variety or livestock breed
-   - Soil type, irrigation method
-   - Location (Rwanda-specific advice)
-   - Planting/harvest dates
-
-**Crop guides include:** Planning, Soil prep, Planting, Irrigation, Fertilization, Weeds, Pests, Diseases, Growth monitoring, Harvest, Marketing
-**Livestock guides include:** Breed selection, Housing, Nutrition, Water, Health, Diseases, Parasites, Breeding, Young stock, Production, Marketing`
-    }
-
-    if (q.includes("market") || q.includes("sell") || q.includes("product")) {
-      return `**Marketplace - Selling Products:**
-
-**For Farmers:**
-1. In Farmer Portal → "Upload Products"
-2. Add: Title, Crop type, Quantity, Unit (kg, crates, bags), Available date, **Image** (optional)
-3. Products appear to buyers in your region
-
-**Order Flow:**
-1. Buyer requests quantity → 2. You approve/reject → 3. Quantity auto-deducted → 4. If 0, marked "Sold Out" → 5. Auto-deleted after 5 days
-
-**For Buyers:** Browse, filter by location/crop, request quantity, chat with farmer.`
-    }
-
-    if (
-      q.includes("authority") ||
-      q.includes("vet") ||
-      q.includes("officer") ||
-      q.includes("rab") ||
-      q.includes("nsg") ||
-      q.includes("approve")
-    ) {
-      return `**Authority Hierarchy & Approvals:**
-
-**NSG (National Security) →** Approves RAB Admin accounts
-**RAB Admin →** Approves Province Veterinary Officers
-**Province Vet →** Approves District Veterinary Officers
-**District Vet →** Approves Sector Veterinary Officers
-**Sector Vet →** Approves **Farmer** accounts
-
-**Each level only manages within their geographic bounds:**
-- Sector Vet: Only farmers in their sector
-- District Vet: All sectors in their district
-- Province Vet: All districts in their province
-- RAB: National oversight
-
-**Tools per level:** Dashboard stats, farmer management, task assignment, problem resolution, vet visits, announcements.`
-    }
-
-    if (
-      q.includes("help") ||
-      q.includes("what can you do") ||
-      q.includes("how") ||
-      q.includes("features")
-    ) {
-      return `I can help you with:
-
-**🌱 Platform Overview** - What AHub does and who it's for
-**👨‍🌾 Farmer Registration** - Step-by-step signup process
-**🛒 Buyer/Customer Guide** - How to browse and purchase
-**📖 AI Farming Guides** - How "Guide Me" works
-**🏪 Marketplace** - Selling and buying products
-
-**Quick questions you can ask:**
-- "How do I register as a farmer?"
-- "What can buyers do on AHub?"
-- "Tell me about AI farming guides"
-- "How do I list products for sale?"
-
-Just click a quick action below or type your question!`
-    }
-
-    return `I'm here to help you understand AHub! You can ask me about:
-
-- **Getting started** as a farmer or buyer
-- **AI farming guides** (Guide Me feature)
-- **Marketplace** for buying/selling produce
-- **Features** for farmers and buyers
-
-Try clicking one of the quick action buttons below, or type your question!`
-  }
 
   // Position styles
   const positionStyles = {
