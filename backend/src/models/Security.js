@@ -84,3 +84,11 @@ const securityBackupRecordSchema = new Schema({
 }, timestamps);
 securityBackupRecordSchema.index({ createdAt: -1, status: 1 });
 export const SecurityBackupRecord = mongoose.models.SecurityBackupRecord || mongoose.model('SecurityBackupRecord', securityBackupRecordSchema);
+
+const apiRequestMetricSchema = new Schema({
+  minuteBucket: { type: Date, required: true, unique: true, index: true },
+  totalRequests: { type: Number, default: 0 },
+  failedRequests: { type: Number, default: 0 },
+  deniedRequests: { type: Number, default: 0 },
+}, { timestamps: false });
+export const ApiRequestMetric = mongoose.models.ApiRequestMetric || mongoose.model('ApiRequestMetric', apiRequestMetricSchema);
