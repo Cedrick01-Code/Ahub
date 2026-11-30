@@ -18,7 +18,6 @@ import { Navbar } from "./components/Navbar"
 import { BackgroundSlideshow } from "./components/BackgroundSlideshow"
 import { ChatbotWidget } from "./components/ChatbotWidget"
 import { AIChat } from "./components/AIChat"
-import { FarmerProductionDashboard } from "./portals/FarmerProductionDashboard"
 import { SectorVeterinaryDashboard } from "./portals/SectorVeterinaryDashboard"
 import { GuideMe } from "./portals/GuideMe"
 import { StaffLayout } from "./components/StaffLayout"
@@ -651,11 +650,11 @@ function ProtectedRoutes() {
         />
         <Route
           path="/farmer/production-units"
-          element={<FarmerProductionDashboard />}
+          element={<Navigate to="/farmer/plots" replace />}
         />
         <Route
           path="/farmer/production-units/register"
-          element={<FarmerProductionDashboard />}
+          element={<Navigate to="/farmer/plots" replace />}
         />
         <Route path="/farmer/weather" element={<FarmerWeatherPage />} />
         <Route path="/farmer/plots" element={<FarmerPlotsPage />} />

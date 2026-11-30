@@ -219,7 +219,7 @@ export function FarmerMarketPage() {
         </div>
 
         {/* Search & Filters */}
-        <div className="flex flex-wrap gap-3 bg-white border border-slate-200 rounded-2xl p-4">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-3 bg-white border border-slate-200 rounded-2xl p-3 sm:p-4">
           <div className="relative flex-1 min-w-[200px]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <input
@@ -239,7 +239,7 @@ export function FarmerMarketPage() {
               setCategoryFilter(e.target.value)
               setPage(1)
             }}
-            className={input + " w-auto min-w-[150px]"}
+            className={input + " w-full sm:w-auto min-w-0 sm:min-w-[150px]"}
           >
             <option value="">All Categories</option>
             {CATEGORIES.map((c) => (
@@ -254,7 +254,7 @@ export function FarmerMarketPage() {
               setStatusFilter(e.target.value)
               setPage(1)
             }}
-            className={input + " w-auto min-w-[140px]"}
+            className={input + " w-full sm:w-auto min-w-0 sm:min-w-[140px]"}
           >
             <option value="">All Status</option>
             <option value="available">Available</option>
@@ -369,7 +369,7 @@ export function FarmerMarketPage() {
             }}
           >
             <div
-              className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-white rounded-2xl p-6 shadow-xl"
+              className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto bg-white rounded-2xl p-4 sm:p-6 shadow-xl"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-center justify-between mb-6">

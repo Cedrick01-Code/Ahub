@@ -31,20 +31,20 @@ import { productionApi, sectorApi } from "../lib/productionApi"
 import { useAnnounce } from "../lib/announce"
 
 const COLORS = {
-  bgMain: "#0A1A12",
-  bgSidebar: "#123D30",
-  bgCard: "#1A4D35",
-  bgInput: "#176443",
-  bgHover: "#1E5D3D",
-  accent: "#10B981",
-  accentHover: "#059669",
-  accentGlow: "rgba(16, 185, 129, 0.4)",
-  borderSubtle: "#1E5D3D",
-  borderMain: "#27875B",
-  textPrimary: "#FFFFFF",
-  textSecondary: "#A8D5BA",
-  textMuted: "#6B9B7B",
-  textPlaceholder: "#5A8A6A",
+  bgMain: "#F5F8F5",
+  bgSidebar: "#FFFFFF",
+  bgCard: "#FFFFFF",
+  bgInput: "#F7FAF7",
+  bgHover: "#EFF7F0",
+  accent: "#176B45",
+  accentHover: "#145A3B",
+  accentGlow: "rgba(23, 107, 69, 0.14)",
+  borderSubtle: "#E1EAE2",
+  borderMain: "#B9D7C0",
+  textPrimary: "#173B2C",
+  textSecondary: "#52675B",
+  textMuted: "#718078",
+  textPlaceholder: "#94A39A",
   error: "#EF4444",
   warning: "#F59E0B",
   success: "#10B981",
@@ -99,10 +99,7 @@ export function FarmerProductionDashboard() {
   const fetchData = async () => {
     try {
       setLoading(true)
-      const [unitsRes, statsRes] = await Promise.all([
-        productionApi.getUnits(),
-        // We'll compute stats from units
-      ])
+      const unitsRes = await productionApi.getUnits()
       setUnits(unitsRes.units || [])
       computeStats(unitsRes.units || [])
     } catch (error) {
@@ -181,7 +178,7 @@ export function FarmerProductionDashboard() {
 
   const StatCard = ({ label, value, icon: Icon, color, trend }) => (
     <div
-      className="bg-[#1A4D35] rounded-2xl p-6 border flex items-center gap-4 transition-all hover:shadow-lg"
+      className="bg-white rounded-2xl p-6 border flex items-center gap-4 transition-all hover:shadow-lg"
       style={{
         borderColor: COLORS.borderSubtle,
         boxShadow: `0 0 0 1px ${COLORS.borderSubtle}`,
@@ -219,7 +216,7 @@ export function FarmerProductionDashboard() {
 
     return (
       <div
-        className="group bg-[#1A4D35] rounded-2xl p-5 border transition-all hover:shadow-xl cursor-pointer"
+        className="group bg-white rounded-2xl p-5 border transition-all hover:shadow-xl cursor-pointer"
         style={{ borderColor: COLORS.borderSubtle }}
         onClick={() => handleViewUnit(unit)}
       >
@@ -260,7 +257,7 @@ export function FarmerProductionDashboard() {
         <div className="grid grid-cols-2 gap-3 mb-4">
           {unit.category === "plants" ? (
             <>
-              <div className="bg-[#0A1A12] rounded-xl p-3">
+              <div className="bg-[#F7FAF7] rounded-xl p-3">
                 <p
                   className="text-xs font-medium"
                   style={{ color: COLORS.textMuted }}
@@ -274,7 +271,7 @@ export function FarmerProductionDashboard() {
                   {unit.plantData?.cropName || "N/A"}
                 </p>
               </div>
-              <div className="bg-[#0A1A12] rounded-xl p-3">
+              <div className="bg-[#F7FAF7] rounded-xl p-3">
                 <p
                   className="text-xs font-medium"
                   style={{ color: COLORS.textMuted }}
@@ -288,7 +285,7 @@ export function FarmerProductionDashboard() {
                   {unit.plantData?.cropVariety || "N/A"}
                 </p>
               </div>
-              <div className="bg-[#0A1A12] rounded-xl p-3">
+              <div className="bg-[#F7FAF7] rounded-xl p-3">
                 <p
                   className="text-xs font-medium"
                   style={{ color: COLORS.textMuted }}
@@ -302,7 +299,7 @@ export function FarmerProductionDashboard() {
                   {unit.plantData?.landSize} {unit.plantData?.landUnit || "ha"}
                 </p>
               </div>
-              <div className="bg-[#0A1A12] rounded-xl p-3">
+              <div className="bg-[#F7FAF7] rounded-xl p-3">
                 <p
                   className="text-xs font-medium"
                   style={{ color: COLORS.textMuted }}
@@ -319,7 +316,7 @@ export function FarmerProductionDashboard() {
             </>
           ) : (
             <>
-              <div className="bg-[#0A1A12] rounded-xl p-3">
+              <div className="bg-[#F7FAF7] rounded-xl p-3">
                 <p
                   className="text-xs font-medium"
                   style={{ color: COLORS.textMuted }}
@@ -333,7 +330,7 @@ export function FarmerProductionDashboard() {
                   {unit.livestockData?.animalType || "N/A"}
                 </p>
               </div>
-              <div className="bg-[#0A1A12] rounded-xl p-3">
+              <div className="bg-[#F7FAF7] rounded-xl p-3">
                 <p
                   className="text-xs font-medium"
                   style={{ color: COLORS.textMuted }}
@@ -347,7 +344,7 @@ export function FarmerProductionDashboard() {
                   {unit.livestockData?.breed || "N/A"}
                 </p>
               </div>
-              <div className="bg-[#0A1A12] rounded-xl p-3">
+              <div className="bg-[#F7FAF7] rounded-xl p-3">
                 <p
                   className="text-xs font-medium"
                   style={{ color: COLORS.textMuted }}
@@ -361,7 +358,7 @@ export function FarmerProductionDashboard() {
                   {unit.livestockData?.population?.total || 0}
                 </p>
               </div>
-              <div className="bg-[#0A1A12] rounded-xl p-3">
+              <div className="bg-[#F7FAF7] rounded-xl p-3">
                 <p
                   className="text-xs font-medium"
                   style={{ color: COLORS.textMuted }}
@@ -388,13 +385,13 @@ export function FarmerProductionDashboard() {
           </span>
           <div className="flex items-center gap-2">
             <button
-              className="p-2 rounded-lg hover:bg-[#1E5D3D] transition-colors"
+              className="p-2 rounded-lg hover:bg-[#EFF7F0] transition-colors"
               style={{ color: COLORS.textMuted }}
             >
               <Eye className="w-4 h-4" />
             </button>
             <button
-              className="p-2 rounded-lg hover:bg-[#1E5D3D] transition-colors"
+              className="p-2 rounded-lg hover:bg-[#EFF7F0] transition-colors"
               style={{ color: COLORS.textMuted }}
             >
               <Edit className="w-4 h-4" />
@@ -407,10 +404,10 @@ export function FarmerProductionDashboard() {
 
   return (
     <div
-      className="farmer-production-dashboard min-h-screen bg-[#0A1A12] text-white"
+      className="farmer-production-dashboard w-full min-w-0 bg-transparent text-[#173B2C]"
       style={{ fontFamily: "DM Sans, sans-serif" }}
     >
-      <div className="max-w-7xl mx-auto py-5 sm:py-8 px-3 sm:px-4 pb-24 sm:pb-8">
+      <div className="mx-auto w-full min-w-0 py-0 pb-5">
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-8">
           <div>
@@ -424,7 +421,7 @@ export function FarmerProductionDashboard() {
             className="px-6 py-3 rounded-xl font-semibold flex items-center gap-2 transition-colors"
             style={{
               backgroundColor: COLORS.accent,
-              color: "#0A1A12",
+              color: "#FFFFFF",
               boxShadow: `0 0 12px ${COLORS.accentGlow}`,
             }}
           >
@@ -475,7 +472,7 @@ export function FarmerProductionDashboard() {
 
         {/* Filters */}
         <div
-          className="farmer-production-filters bg-[#123D30] rounded-2xl p-3 sm:p-4 border mb-6 flex flex-col md:flex-row gap-4"
+          className="farmer-production-filters bg-white rounded-2xl p-3 sm:p-4 border mb-6 flex flex-col md:flex-row gap-4"
           style={{ borderColor: COLORS.borderSubtle }}
         >
           <div className="flex-1 relative">
@@ -488,7 +485,7 @@ export function FarmerProductionDashboard() {
               placeholder="Search by name, crop, animal..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-10 pr-4 py-3 rounded-xl bg-[#0A1A12] border text-white placeholder-gray-500 focus:outline-none focus:ring-2 transition-colors"
+              className="w-full pl-10 pr-4 py-3 rounded-xl bg-[#F7FAF7] border text-[#173B2C] placeholder-slate-400 focus:outline-none focus:ring-2 transition-colors"
               style={{
                 borderColor: COLORS.borderSubtle,
                 backgroundColor: COLORS.bgInput,
@@ -525,7 +522,7 @@ export function FarmerProductionDashboard() {
                 style={{
                   backgroundColor:
                     viewMode === "grid" ? COLORS.accent : COLORS.bgInput,
-                  color: viewMode === "grid" ? "#0A1A12" : COLORS.textSecondary,
+                  color: viewMode === "grid" ? "#FFFFFF" : COLORS.textSecondary,
                 }}
               >
                 <Grid className="w-5 h-5" />
@@ -536,7 +533,7 @@ export function FarmerProductionDashboard() {
                 style={{
                   backgroundColor:
                     viewMode === "list" ? COLORS.accent : COLORS.bgInput,
-                  color: viewMode === "list" ? "#0A1A12" : COLORS.textSecondary,
+                  color: viewMode === "list" ? "#FFFFFF" : COLORS.textSecondary,
                 }}
               >
                 <List className="w-5 h-5" />
@@ -547,7 +544,7 @@ export function FarmerProductionDashboard() {
 
         {/* Units Grid/List */}
         <div
-          className="bg-[#123D30] rounded-2xl border"
+          className="bg-white rounded-2xl border"
           style={{ borderColor: COLORS.borderSubtle }}
         >
           {loading ? (
@@ -576,7 +573,7 @@ export function FarmerProductionDashboard() {
                 className="px-6 py-3 rounded-xl font-semibold flex items-center gap-2 mx-auto transition-colors"
                 style={{
                   backgroundColor: COLORS.accent,
-                  color: "#0A1A12",
+                  color: "#FFFFFF",
                 }}
               >
                 <Plus className="w-5 h-5" />
@@ -602,7 +599,7 @@ export function FarmerProductionDashboard() {
                     return (
                       <div
                         key={unit._id}
-                        className="p-4 hover:bg-[#1A4D35] transition-colors cursor-pointer flex items-center justify-between"
+                        className="p-4 hover:bg-white transition-colors cursor-pointer flex items-center justify-between"
                         onClick={() => handleViewUnit(unit)}
                       >
                         <div className="flex items-center gap-4">
@@ -662,16 +659,16 @@ export function FarmerProductionDashboard() {
       {/* Detail Modal */}
       {showDetail && selectedUnit && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
           onClick={() => setShowDetail(false)}
         >
           <div
-            className="bg-[#123D30] rounded-2xl border max-w-4xl w-full max-h-[90vh] overflow-y-auto"
+            className="bg-white rounded-2xl border max-w-4xl w-full max-h-[90vh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
             style={{ borderColor: COLORS.borderSubtle }}
           >
             <div
-              className="sticky top-0 bg-[#123D30] border-b p-4 flex items-center justify-between z-10"
+              className="sticky top-0 bg-white border-b p-4 flex items-center justify-between z-10"
               style={{ borderColor: COLORS.borderSubtle }}
             >
               <div className="flex items-center gap-3">
@@ -705,7 +702,7 @@ export function FarmerProductionDashboard() {
               </div>
               <button
                 onClick={() => setShowDetail(false)}
-                className="p-2 rounded-lg hover:bg-[#1E5D3D] transition-colors"
+                className="p-2 rounded-lg hover:bg-[#EFF7F0] transition-colors"
                 style={{ color: COLORS.textMuted }}
               >
                 <X className="w-5 h-5" />
@@ -731,7 +728,7 @@ export function FarmerProductionDashboard() {
                     key={tab.key}
                     onClick={() => setDetailTab(tab.key)}
                     className={`flex items-center gap-2 px-4 py-3 rounded-t-xl border-b-2 transition-colors -mb-px ${
-                      detailTab === tab.key ? "text-white" : ""
+                      detailTab === tab.key ? "text-[#176B45]" : ""
                     }`}
                     style={{
                       color:
@@ -787,7 +784,7 @@ function OverviewTab({ unit }) {
     return (
       <div className="grid md:grid-cols-2 gap-6">
         <div
-          className="bg-[#1A4D35] rounded-2xl p-6 border"
+          className="bg-white rounded-2xl p-6 border"
           style={{ borderColor: COLORS.borderSubtle }}
         >
           <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
@@ -842,7 +839,7 @@ function OverviewTab({ unit }) {
         </div>
 
         <div
-          className="bg-[#1A4D35] rounded-2xl p-6 border"
+          className="bg-white rounded-2xl p-6 border"
           style={{ borderColor: COLORS.borderSubtle }}
         >
           <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
@@ -899,7 +896,7 @@ function OverviewTab({ unit }) {
     return (
       <div className="grid md:grid-cols-2 gap-6">
         <div
-          className="bg-[#1A4D35] rounded-2xl p-6 border"
+          className="bg-white rounded-2xl p-6 border"
           style={{ borderColor: COLORS.borderSubtle }}
         >
           <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
@@ -990,7 +987,7 @@ function OverviewTab({ unit }) {
         </div>
 
         <div
-          className="bg-[#1A4D35] rounded-2xl p-6 border"
+          className="bg-white rounded-2xl p-6 border"
           style={{ borderColor: COLORS.borderSubtle }}
         >
           <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
@@ -1074,7 +1071,7 @@ function ActivitiesTab({ unitId }) {
       {activities.map((activity) => (
         <div
           key={activity._id}
-          className="bg-[#1A4D35] rounded-xl p-4 border"
+          className="bg-white rounded-xl p-4 border"
           style={{ borderColor: COLORS.borderSubtle }}
         >
           <div className="flex items-start justify-between">
@@ -1183,7 +1180,7 @@ function SelectFilter({ value, onChange, options, placeholder }) {
     <select
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="px-4 py-3 rounded-xl bg-[#0A1A12] border text-white focus:outline-none focus:ring-2 transition-colors min-w-[180px]"
+      className="px-4 py-3 rounded-xl bg-[#F7FAF7] border text-[#173B2C] focus:outline-none focus:ring-2 transition-colors min-w-[180px]"
       style={{
         borderColor: COLORS.borderSubtle,
         backgroundColor: COLORS.bgInput,
