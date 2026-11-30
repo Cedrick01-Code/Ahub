@@ -23,8 +23,8 @@ const startServer = async () => {
     // Run cleanup of soldout products after DB connects
     async function cleanupSoldoutProducts() {
       const key = 'soldout-product-cleanup';
-      await markJobStarted(key, 'Sold-out product cleanup');
       try {
+        await markJobStarted(key, 'Sold-out product cleanup');
         const fiveDaysAgo = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000);
         const result = await Product.deleteMany({
           status: 'soldout',
@@ -35,7 +35,7 @@ const startServer = async () => {
         }
         await markJobSucceeded(key, 'Sold-out product cleanup');
       } catch (error) {
-        await markJobFailed(key, 'Sold-out product cleanup', error);
+        await markJobFailed(key, 'Sold-out product cleanup', error).catch(() => {});
         console.error('Cleanup soldout products failed:', error);
       }
     }
@@ -49,13 +49,13 @@ const startServer = async () => {
 
     const autoSubmitExpiredAttempts = async () => {
       const key = 'exam-auto-submit';
-      await markJobStarted(key, 'Expired exam auto-submit');
       try {
+        await markJobStarted(key, 'Expired exam auto-submit');
         const expired = await ExamAttempt.find({ status: 'in_progress', deadlineAt: { $lte: new Date() } }).limit(100);
         for (const attempt of expired) await finalizeAttempt(attempt);
         await markJobSucceeded(key, 'Expired exam auto-submit');
       } catch (error) {
-        await markJobFailed(key, 'Expired exam auto-submit', error);
+        await markJobFailed(key, 'Expired exam auto-submit', error).catch(() => {});
         throw error;
       }
     };
