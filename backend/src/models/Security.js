@@ -70,3 +70,17 @@ const securityPolicySchema = new Schema({
   updatedBy: { type: Types.ObjectId, ref: 'User', default: null },
 }, timestamps);
 export const SecurityPolicy = mongoose.models.SecurityPolicy || mongoose.model('SecurityPolicy', securityPolicySchema);
+
+const securityBackupRecordSchema = new Schema({
+  provider: { type: String, required: true, trim: true, maxlength: 120 },
+  backupType: { type: String, enum: ['database', 'files', 'full'], default: 'database' },
+  status: { type: String, enum: ['running', 'success', 'failed'], required: true, index: true },
+  reference: { type: String, default: '', maxlength: 1000 },
+  note: { type: String, default: '', maxlength: 2000 },
+  startedAt: { type: Date, default: Date.now },
+  completedAt: { type: Date, default: null },
+  reportedBy: { type: Types.ObjectId, ref: 'User', required: true },
+  verificationMethod: { type: String, default: 'operator-reported' },
+}, timestamps);
+securityBackupRecordSchema.index({ createdAt: -1, status: 1 });
+export const SecurityBackupRecord = mongoose.models.SecurityBackupRecord || mongoose.model('SecurityBackupRecord', securityBackupRecordSchema);
