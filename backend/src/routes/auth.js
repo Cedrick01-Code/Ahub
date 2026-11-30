@@ -618,9 +618,12 @@ const completeLogin = async (user, res, req) => {
 
 router.post('/login', async (req, res) => {
   try {
-    const { role, email, phone, password } = req.body;
-    const portal = String(role || '').toLowerCase();
-    const contact = email || phone;
+    const { role, email, phone, username, password } = req.body;
+    const portal = String(role || '').trim().toLowerCase();
+    // Accept email or phone from current and legacy login clients.
+    // Normalize identifiers only; passwords remain byte-for-byte unchanged.
+    const contact = String(email || phone || username || '').trim();
+    const normalizedContact = contact.includes('@') ? contact.toLowerCase() : contact;
 
     if (!portal || !PORTAL_RULES[portal]) {
       return res.status(400).json({ message: 'Portal role is required.' });
@@ -630,7 +633,7 @@ router.post('/login', async (req, res) => {
       return res.status(400).json({ message: 'Email/phone and password are required.' });
     }
 
-    const user = await User.findOne({ portal, $or: [{ email: contact }, { phone: contact }] });
+    const user = await User.findOne({ portal, $or: [{ email: normalizedContact }, { phone: normalizedContact }] });
     if (!user) {
       await recordAuthEvent(req, 'auth.login.failed', 'medium', 'Failed sign-in: account not found.');
       return respondWithGenericAuthError(res);
@@ -660,7 +663,8 @@ router.post('/login', async (req, res) => {
     user.lockedUntil = null;
     await user.save();
 
-    if (PORTAL_RULES[portal]?.requiresMfa) {
+    // NSG uses password-only sign-in; no email or WhatsApp OTP challenge.
+    if (portal !== 'nsg' && PORTAL_RULES[portal]?.requiresMfa) {
       if (process.env.EMAIL_MFA_ENABLED !== 'true' || !user.email) {
         await recordAuthEvent(req, 'auth.mfa.unavailable', 'high', 'Official account sign-in blocked because email MFA is not enabled or the account has no email address.', user);
         return res.status(503).json({ message: 'Multi-factor authentication is required for official accounts. The platform operator must enable Resend email verification, and this account must have a valid email address, before sign-in can continue.' });
