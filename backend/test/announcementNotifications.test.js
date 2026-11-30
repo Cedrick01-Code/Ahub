@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildAnnouncementNotificationOperations,
   isAnnouncementVisibleToUser,
+  notifyAnnouncementRecipients,
   resolveAnnouncementRecipients
 } from '../src/services/announcementNotifications.js';
 
@@ -53,4 +54,39 @@ test('notification upserts use a stable per-announcement, per-recipient idempote
   assert.equal(operations[0].updateOne.upsert, true);
   assert.equal(operations[0].updateOne.update.$setOnInsert.entityType, 'announcement');
   assert.match(operations[0].updateOne.update.$setOnInsert.title, /^Urgent announcement:/);
+});
+
+test('notification delivery persists one idempotent notification operation per eligible recipient', async () => {
+  let capturedFilter;
+  let capturedOperations;
+  const UserModel = {
+    find(filter) {
+      assert.equal(filter.status, 'active');
+      return {
+        select() {
+          return {
+            lean: async () => users
+          };
+        }
+      };
+    }
+  };
+  const NotificationModel = {
+    async bulkWrite(operations, options) {
+      capturedOperations = operations;
+      assert.equal(options.ordered, false);
+      return { upsertedCount: operations.length };
+    }
+  };
+
+  const result = await notifyAnnouncementRecipients(announcement, {
+    UserModel,
+    NotificationModel
+  });
+
+  capturedFilter = capturedOperations[0].updateOne.filter;
+  assert.equal(result.recipientCount, 3);
+  assert.equal(result.insertedCount, 3);
+  assert.equal(capturedOperations.length, 3);
+  assert.equal(capturedFilter.dedupeKey, 'announcement:ann-100:farmer-1');
 });
