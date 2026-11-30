@@ -408,17 +408,11 @@ export function FarmerProductionDashboard() {
       style={{ fontFamily: "DM Sans, sans-serif" }}
     >
       <div className="mx-auto w-full min-w-0 py-0 pb-5">
-        {/* Header */}
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-8">
-          <div>
-            <h1 className="text-3xl font-bold">Production Units</h1>
-            <p className="text-sm mt-1" style={{ color: COLORS.textMuted }}>
-              Manage your crop plots and livestock units
-            </p>
-          </div>
+        {/* Primary page heading is provided by FullPageLayout; keep the page action here. */}
+        <div className="mb-6 flex justify-end">
           <button
             onClick={() => navigate("/farmer/production-units/register")}
-            className="px-6 py-3 rounded-xl font-semibold flex items-center gap-2 transition-colors"
+            className="flex items-center gap-2 rounded-xl px-6 py-3 font-semibold transition-colors"
             style={{
               backgroundColor: COLORS.accent,
               color: "#FFFFFF",
