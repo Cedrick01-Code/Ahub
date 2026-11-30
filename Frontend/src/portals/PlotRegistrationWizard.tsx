@@ -187,8 +187,8 @@ export function PlotRegistrationWizard({
     return `${prefix}-${timestamp}-${random}`
   }, [])
 
-  const [formData, setFormData] = useState<PlotData>({
-    plotId: generatePlotId(),
+  const [formData, setFormData] = useState<PlotData>(() => ({
+    plotId: initialData?.plotId || generatePlotId(),
     name: "",
     category: "plants",
     ownership: "owned",
@@ -210,11 +210,7 @@ export function PlotRegistrationWizard({
     breed: "",
     population: "",
     ...initialData,
-  })
-
-  if (initialData?.plotId) {
-    setFormData((prev) => ({ ...prev, plotId: initialData.plotId! }))
-  }
+  }))
 
   const validateStep = (step: number) => {
     const newErrors: Record<string, string> = {}
@@ -414,9 +410,8 @@ export function PlotRegistrationWizard({
         {/* Navigation */}
         <div className="flex justify-between mt-6">
           <button
-            onClick={handleBack}
-            disabled={currentStep === 0}
-            onClick={onCancel}
+            onClick={() => (onCancel ? onCancel() : handleBack())}
+            disabled={currentStep === 0 && !onCancel}
             className="px-6 py-3 rounded-xl font-medium transition-colors flex items-center gap-2"
             style={{
               backgroundColor: COLORS.bgCard,
