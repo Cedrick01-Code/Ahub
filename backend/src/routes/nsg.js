@@ -4,7 +4,7 @@ import User from '../models/User.js';
 import AccountRequest from '../models/AccountRequest.js';
 import { AuditEvent } from '../models/Governance.js';
 import { authenticate, allowPortals } from '../middleware/auth.js';
-import { SecurityEvent, SecurityIncident, SecurityAlert, SecuritySession, SecurityPolicy } from '../models/Security.js';
+import { SecurityEvent, SecurityIncident, SecurityAlert, SecuritySession, SecurityPolicy, SecurityBackupRecord } from '../models/Security.js';
 
 const router = express.Router();
 const asyncRoute = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -248,11 +248,42 @@ router.get('/authentication', asyncRoute(async (_req, res) => {
 
 router.get('/system-health', asyncRoute(async (_req, res) => {
   const dbState = mongoose.connection.readyState;
-  const [users, activeSessions, openIncidents] = await Promise.all([
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const [users, activeSessions, openIncidents, latestBackup, failedOperations24h, accessDenials24h] = await Promise.all([
     User.countDocuments({}), SecuritySession.countDocuments({ status: 'active', expiresAt: { $gt: new Date() } }),
     SecurityIncident.countDocuments({ status: { $in: ['open', 'investigating', 'contained'] } }),
+    SecurityBackupRecord.findOne().sort({ createdAt: -1 }).lean(),
+    SecurityEvent.countDocuments({ eventType: 'api.request.failed', occurredAt: { $gte: since } }),
+    SecurityEvent.countDocuments({ eventType: 'api.access.denied', occurredAt: { $gte: since } }),
   ]);
-  res.json({ data: { api: 'operational', database: dbState === 1 ? 'connected' : 'disconnected', databaseState: dbState, uptimeSeconds: Math.floor(process.uptime()), nodeVersion: process.version, environment: process.env.NODE_ENV || 'production', users, activeSessions, openIncidents, checkedAt: new Date().toISOString() } });
+  res.json({ data: { api: 'operational', database: dbState === 1 ? 'connected' : 'disconnected', databaseState: dbState, uptimeSeconds: Math.floor(process.uptime()), nodeVersion: process.version, environment: process.env.NODE_ENV || 'production', users, activeSessions, openIncidents, latestBackup, backupStatus: latestBackup?.status || 'not_recorded', failedOperations24h, accessDenials24h, checkedAt: new Date().toISOString() } });
+}));
+
+router.get('/backups', asyncRoute(async (req, res) => {
+  const { page, limit } = pageParams(req.query);
+  const [records, total] = await Promise.all([
+    SecurityBackupRecord.find().populate('reportedBy', 'fullName email').sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean(),
+    SecurityBackupRecord.countDocuments(),
+  ]);
+  res.json({ data: records, total, page, limit, totalPages: Math.ceil(total / limit) });
+}));
+
+router.post('/backups', asyncRoute(async (req, res) => {
+  const { provider, backupType, status, reference, note, startedAt, completedAt } = req.body || {};
+  if (!String(provider || '').trim()) return res.status(400).json({ message: 'Backup provider or storage location is required.' });
+  if (!['running', 'success', 'failed'].includes(status)) return res.status(400).json({ message: 'Backup status must be running, success or failed.' });
+  const record = await SecurityBackupRecord.create({
+    provider: String(provider).trim().slice(0, 120), backupType,
+    status, reference: String(reference || '').slice(0, 1000), note: String(note || '').slice(0, 2000),
+    startedAt: startedAt ? new Date(startedAt) : new Date(),
+    completedAt: completedAt ? new Date(completedAt) : (status === 'running' ? null : new Date()),
+    reportedBy: req.user._id, verificationMethod: 'operator-reported',
+  });
+  await Promise.all([
+    audit(req, 'security.backup_recorded', 'SecurityBackupRecord', record._id, { status, backupType, provider: record.provider }),
+    event(req, 'security.backup.recorded', status === 'failed' ? 'high' : 'info', `Backup record reported: ${record.provider} (${status}).`, { backupId: String(record._id), status, backupType }),
+  ]);
+  res.status(201).json({ data: record });
 }));
 
 router.get('/reports', asyncRoute(async (_req, res) => {
