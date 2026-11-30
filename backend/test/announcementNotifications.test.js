@@ -32,14 +32,14 @@ const users = [
   { _id: 'nsg-1', portal: 'nsg', status: 'active', province: 'Eastern', district: 'Kayonza', sector: 'Ruhuha' }
 ];
 
-test('sector announcement reaches matching active farmers, customers and sector staff only', () => {
+test('sector announcement reaches active recipients in the target sector and its staff hierarchy', () => {
   const recipients = resolveAnnouncementRecipients(announcement, users);
   assert.deepEqual(recipients.map(user => user._id), ['farmer-1', 'customer-1', 'vet-2', 'district-vet', 'province-vet']);
 });
 
 test('announcement audience checks reject unpublished and out-of-region notices', () => {
   assert.equal(isAnnouncementVisibleToUser(users[1], { ...announcement, status: 'draft' }), false);
-  assert.equal(isAnnouncementVisibleToUser(users[3], announcement), false);
+  assert.equal(isAnnouncementVisibleToUser(users[6], announcement), false);
 });
 
 test('national announcements reach all active supported portals except the author and NSG', () => {
@@ -89,7 +89,7 @@ test('notification delivery persists one idempotent notification operation per e
   capturedFilter = capturedOperations[0].updateOne.filter;
   assert.equal(result.recipientCount, 5);
   assert.equal(result.insertedCount, 5);
-  assert.equal(capturedOperations.length, 3);
+  assert.equal(capturedOperations.length, 5);
   assert.equal(capturedFilter.dedupeKey, 'announcement:ann-100:farmer-1');
 });
 
