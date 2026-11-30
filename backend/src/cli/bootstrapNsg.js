@@ -33,7 +33,7 @@ try {
     portal: 'nsg',
     role: 'nsg',
     status: 'active',
-    mfaEnabled: true,
+    mfaEnabled: false,
     regionScope: 'national',
   });
 
