@@ -34,7 +34,9 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
   )
 
   const isSecurityAdmin = portal === PortalType.NSG
-  const canCreateAccount = true
+  // The first NSG administrator is provisioned securely with the backend bootstrap script.
+  // Do not expose public application or activation flows on the NSG sign-in screen.
+  const canCreateAccount = portal !== PortalType.NSG
 
   const navigateFromAuth = (path: string) => {
     if (path === config.loginPath) {
@@ -144,24 +146,26 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
             <strong>{t(config.titleKey)}</strong>
           </div>
 
-          <div className="flex gap-2 rounded-full bg-slate-100 p-1 text-sm font-medium">
-            {tabs.map((tab) => (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() =>
-                  setActiveTab(tab.key as "login" | "register" | "activate")
-                }
-                className={`flex-1 rounded-full px-3 py-2 transition ${
-                  activeTab === tab.key
-                    ? "bg-emerald-700 text-white shadow-sm"
-                    : "text-slate-600 hover:bg-white"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+          {canCreateAccount && (
+            <div className="flex gap-2 rounded-full bg-slate-100 p-1 text-sm font-medium">
+              {tabs.map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() =>
+                    setActiveTab(tab.key as "login" | "register" | "activate")
+                  }
+                  className={`flex-1 rounded-full px-3 py-2 transition ${
+                    activeTab === tab.key
+                      ? "bg-emerald-700 text-white shadow-sm"
+                      : "text-slate-600 hover:bg-white"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          )}
 
           <h2 className="mt-6">{mfaChallengeToken ? "Verify your sign-in" : `Sign In to ${t(config.titleKey)}`}</h2>
           <p className="auth-subtitle">
