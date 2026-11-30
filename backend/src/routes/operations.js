@@ -692,7 +692,8 @@ const { title, body, priority, status, publishAt, expiresAt } = req.body;
   }
   
   const updated = await Announcement.findByIdAndUpdate(req.params.id, updates, { new: true }).populate('authorId', 'fullName portal');
-  if (updated.status === 'published' && updates.status === 'published') {
+  if (updated.status === 'published') {
+    // Re-running this update safely retries delivery if an earlier fan-out failed.
     await notifyAnnouncementRecipients(updated);
   }
   data(res, updated);
