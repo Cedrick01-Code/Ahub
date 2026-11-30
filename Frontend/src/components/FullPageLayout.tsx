@@ -34,7 +34,6 @@ const navGroups = [
     label: "Farm management",
     items: [
       { href: "/farmer/plots", label: "My Farm", icon: MapPinned },
-      { href: "/farmer/production-units", label: "Production Units", icon: Sprout },
       { href: "/farmer/tasks", label: "Farm Tasks", icon: ClipboardCheck },
       { href: "/farmer/weather", label: "Weather", icon: CloudSun },
     ],
