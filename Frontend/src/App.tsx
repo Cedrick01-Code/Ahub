@@ -651,11 +651,11 @@ function ProtectedRoutes() {
         />
         <Route
           path="/farmer/production-units"
-          element={<FarmerProductionDashboard />}
+          element={<Navigate to="/farmer/plots" replace />}
         />
         <Route
           path="/farmer/production-units/register"
-          element={<FarmerProductionDashboard />}
+          element={<Navigate to="/farmer/plots" replace />}
         />
         <Route path="/farmer/weather" element={<FarmerWeatherPage />} />
         <Route path="/farmer/plots" element={<FarmerPlotsPage />} />
