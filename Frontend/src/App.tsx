@@ -24,6 +24,7 @@ import { GuideMe } from "./portals/GuideMe"
 import { StaffLayout } from "./components/StaffLayout"
 import { CustomerLayout } from "./components/CustomerLayout"
 import { NsgSecurityPortal } from "./portals/NsgSecurityPortal"
+import { t, useLanguage } from "./lib/i18n"
 
 import { ArrowRight, ShieldCheck, Sprout, Users, MapPin } from "lucide-react"
 
@@ -214,6 +215,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 function PublicRoutes() {
   const navigate = useNavigate()
   const location = useLocation()
+  useLanguage()
   const currentPath = location.pathname
 
   const handleNavigate = (path: string) => {
@@ -313,29 +315,26 @@ function PublicRoutes() {
         >
           <div className="mx-auto max-w-5xl px-6 py-20 text-white text-center sm:text-left">
             <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-lime-300 backdrop-blur-sm border border-white/20">
-              🌱 About Agriculture Hub
+              {t("about.badge")}
             </span>
             <h1 className="mt-6 text-4xl font-extrabold tracking-tight sm:text-6xl max-w-3xl leading-tight">
-              Connecting Rwanda's farms, authorities, and markets.
+              {t("about.heading")}
             </h1>
             <p className="mt-6 text-lg text-slate-200 max-w-2xl leading-relaxed">
-              AHub bridges the gap between local farmers, customers, veterinary
-              authorities, and agricultural leaders. Our unified platform
-              enables transparent account approvals, real-time field task
-              tracking, and direct marketplace access.
+              {t("about.description")}
             </p>
             <div className="mt-8 flex flex-wrap gap-4 justify-center sm:justify-start">
               <button
                 className="primary-button"
                 onClick={() => handleNavigate("/get-started")}
               >
-                Get Started <ArrowRight size={18} />
+                {t("nav.getStarted")} <ArrowRight size={18} />
               </button>
               <button
                 className="secondary-button"
                 onClick={() => handleNavigate("/")}
               >
-                Back to Home
+                {t("about.backHome")}
               </button>
             </div>
           </div>
@@ -360,43 +359,38 @@ function PublicRoutes() {
         <div className="mx-auto max-w-4xl px-6 py-16 text-center">
           <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-xs font-bold uppercase tracking-widest text-lime-300 backdrop-blur-md border border-white/20">
             <span className="size-2 rounded-full bg-lime-400 animate-pulse" />{" "}
-            Rwanda's Agriculture, Connected
+            {t("landing.badge")}
           </span>
           <h1 className="mt-6 text-5xl font-extrabold tracking-tight sm:text-7xl leading-tight">
-            Good things grow{" "}
-            <em className="not-italic text-lime-300">together.</em>
+            {t("landing.titleStart")}{" "}
+            <em className="not-italic text-lime-300">{t("landing.titleEnd")}</em>
           </h1>
           <p className="mt-6 text-lg sm:text-xl text-slate-200 max-w-2xl mx-auto leading-relaxed">
-            AHub connects Rwanda's farmers, buyers, and public agricultural
-            authorities through secure region-matched accounts, transparent
-            approvals, and fast field coordination.
+            {t("landing.description")}
           </p>
           <div className="mt-10 flex flex-wrap gap-4 justify-center">
             <button
               className="primary-button"
               onClick={() => handleNavigate("/get-started")}
             >
-              Get started <ArrowRight size={18} />
+              {t("nav.getStarted")} <ArrowRight size={18} />
             </button>
             <button
               className="secondary-button"
               onClick={() => handleNavigate("/about")}
             >
-              About
+              {t("nav.about")}
             </button>
           </div>
           <div className="mt-12 flex flex-wrap items-center justify-center gap-6 text-sm text-slate-300">
             <span className="inline-flex items-center gap-2">
-              <ShieldCheck size={18} className="text-lime-300" /> NSG & RAB
-              Hierarchical Approvals
+              <ShieldCheck size={18} className="text-lime-300" /> {t("landing.trustApprovals")}
             </span>
             <span className="inline-flex items-center gap-2">
-              <MapPin size={18} className="text-lime-300" /> District & Sector
-              Veterinary Scope
+              <MapPin size={18} className="text-lime-300" /> {t("landing.trustVeterinary")}
             </span>
             <span className="inline-flex items-center gap-2">
-              <Sprout size={18} className="text-lime-300" /> Direct
-              Farmer-Customer Marketplace
+              <Sprout size={18} className="text-lime-300" /> {t("landing.trustMarketplace")}
             </span>
           </div>
         </div>

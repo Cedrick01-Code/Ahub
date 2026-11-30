@@ -34,5 +34,18 @@
   "auth.activateWithCode": "Activer le compte avec le code d'accès",
   "auth.approvalNotice": "Les comptes officiels nécessitent l'approbation du niveau supérieur avant l'activation via un code d'accès.",
   "auth.farmerOtpNotice": "Les agriculteurs se connectent par numéro de téléphone et code OTP.",
-  "auth.customerNotice": "Les clients s'inscrivent directement par e-mail/téléphone et mot de passe."
+  "auth.customerNotice": "Les clients s'inscrivent directement par e-mail/téléphone et mot de passe.",
+  "nav.language": "Choisir la langue",
+  "nav.toggleNavigation": "Ouvrir ou fermer la navigation",
+  "about.badge": "À propos du Hub Agricole",
+  "about.heading": "Relier les exploitations, les autorités et les marchés du Rwanda.",
+  "about.description": "AHub rapproche les agriculteurs, les clients, les autorités vétérinaires et les responsables agricoles du Rwanda. Notre plateforme facilite les validations transparentes des comptes, le suivi des activités sur le terrain et l'accès direct au marché.",
+  "about.backHome": "Retour à l'accueil",
+  "landing.badge": "L'agriculture du Rwanda, connectée",
+  "landing.titleStart": "Ensemble, faisons",
+  "landing.titleEnd": "grandir.",
+  "landing.description": "AHub relie les agriculteurs, les acheteurs et les autorités agricoles du Rwanda grâce à des comptes sécurisés par région, des validations transparentes et une coordination rapide sur le terrain.",
+  "landing.trustApprovals": "Validations hiérarchiques NSG et RAB",
+  "landing.trustVeterinary": "Compétences vétérinaires des districts et secteurs",
+  "landing.trustMarketplace": "Marché direct entre agriculteurs et clients"
 }

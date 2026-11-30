@@ -1,5 +1,5 @@
 import React, { useState } from "react"
-import { getLanguage, setLanguage, SupportedLanguage } from "../lib/i18n.js"
+import { setLanguage, t, useLanguage, type SupportedLanguage } from "../lib/i18n.js"
 import { NotificationBell } from "./NotificationBell"
 
 interface NavbarProps {
@@ -16,11 +16,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   hidePublicLinks = false,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false)
-  const [lang, setLang] = useState<SupportedLanguage>(getLanguage())
+  const lang = useLanguage()
 
   const handleLangChange = (newLang: SupportedLanguage) => {
     setLanguage(newLang)
-    setLang(newLang)
   }
 
   return (
@@ -50,7 +49,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 setMenuOpen(false)
               }}
             >
-              About
+              {t("nav.about")}
             </button>
             <button
               onClick={() => {
@@ -58,7 +57,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 setMenuOpen(false)
               }}
             >
-              Sign in
+              {t("nav.signin")}
             </button>
           </>
         )}
@@ -66,7 +65,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
       <div className="header-actions">
         {showNotifications && <NotificationBell />}
-        <div className="lang-switcher">
+        <div className="lang-switcher" role="group" aria-label={t("nav.language")}>
           <button
             className={lang === "rw" ? "active" : ""}
             onClick={() => handleLangChange("rw")}
@@ -92,7 +91,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         <button
           className="menu-button"
           onClick={() => setMenuOpen(!menuOpen)}
-          aria-label="Toggle navigation"
+          aria-label={t("nav.toggleNavigation")}
         >
           {menuOpen ? "✕" : "☰"}
         </button>
