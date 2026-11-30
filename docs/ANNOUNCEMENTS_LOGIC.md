@@ -184,7 +184,28 @@ All routes require authentication. Authorization and scope checks belong in back
 13. Notification unread counts and read/acknowledgement state remain correct after refresh and on another device.
 14. Search, filters, and pagination never leak records outside the caller's scope.
 
-## 13. Current frontend observations
+## 13. Notification delivery implementation added in this branch
+
+The backend now has a shared service at `backend/src/services/announcementNotifications.js`:
+
+- Resolves active farmer, customer, and authorized staff recipients against the same geographic visibility rules used by announcement detail access.
+- Excludes the publisher and NSG accounts from ordinary agricultural announcement delivery.
+- Writes in-app notification records with `entityType: "announcement"` and the announcement ID as `entityId`.
+- Uses a stable `dedupeKey` per announcement/recipient and MongoDB upserts so retrying publication does not create duplicate notifications.
+- Prefixes urgent notice titles with "Urgent announcement".
+- Sends notifications when an announcement is created as published, explicitly published, or saved/updated in published state. Re-saving a published announcement safely retries a previous failed fan-out.
+- Adds an expiry filter to the farmer/customer active feed.
+- Uses the same geographic visibility check for announcement detail access, preventing staff from reading another jurisdiction's unpublished records merely by guessing an ID.
+
+The Notification model now has a sparse unique index on `dedupeKey`. Existing notification documents without that field remain valid.
+
+The frontend `NotificationBell` already polls `GET /api/operations/notifications` every 30 seconds and supports read, unread, delete, and mark-all-read actions. Once the backend creates an announcement notification, it appears in that bell on the next poll (or refresh).
+
+Automated tests were added at `backend/test/announcementNotifications.test.js` for sector/national recipient selection, inactive and out-of-region exclusion, urgent formatting, stable idempotency keys, and the notification bulk-write path using injected model doubles.
+
+**Not yet implemented or proven by this change:** a background queue/outbox with automatic retries, scheduled publication, email/SMS/push delivery, announcement revision history, and a live production-database/browser end-to-end run. The current delivery is synchronous in the publish request and creates in-app notifications only. Production verification still requires a successful CI run and a controlled test announcement with test accounts in and outside the target region.
+
+## 14. Current frontend observations
 
 - `Frontend/src/pages/staff/AnnouncementsPublishPage.tsx` is the newer staff publishing UI. It has title/body, priority, draft/published status, publish/expiry dates, status/search/date filters, and edit/publish/archive/restore/delete actions.
 - `Frontend/src/pages/FarmerFullPages.tsx` contains the Updates reader and an older shared announcement manager. Farmers/customers are read-only in that panel; staff roles sector/district/province/RAB receive management controls.
