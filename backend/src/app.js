@@ -10,6 +10,7 @@ import productionUnitRoutes from './routes/productionUnits.js';
 import sectorProductionRoutes from './routes/sectorProduction.js';
 import governanceRoutes from './routes/governance.js';
 import workflowRoutes from './routes/workflows.js';
+import nsgRoutes from './routes/nsg.js';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -38,4 +39,5 @@ app.use('/api/production-units', productionUnitRoutes);
 app.use('/api/sector', sectorProductionRoutes);
 app.use('/api', governanceRoutes);
 app.use('/api/workflows', workflowRoutes);
+app.use('/api/nsg', nsgRoutes);
 export default app;
