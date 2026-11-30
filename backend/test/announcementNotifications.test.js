@@ -23,6 +23,7 @@ const users = [
   { _id: 'staff-1', portal: 'sector', status: 'active', province: 'Eastern', district: 'Kayonza', sector: 'Ruhuha' },
   { _id: 'farmer-1', portal: 'farmer', status: 'active', province: 'Eastern', district: 'Kayonza', sector: 'Ruhuha' },
   { _id: 'customer-1', portal: 'customer', status: 'active', province: 'Eastern', district: 'Kayonza', sector: 'Ruhuha' },
+  { _id: 'vet-2', portal: 'sector', status: 'active', province: 'Eastern', district: 'Kayonza', sector: 'Ruhuha' },
   { _id: 'vet-1', portal: 'sector', status: 'active', province: 'Eastern', district: 'Kayonza', sector: 'Mukarange' },
   { _id: 'farmer-2', portal: 'farmer', status: 'suspended', province: 'Eastern', district: 'Kayonza', sector: 'Ruhuha' },
   { _id: 'nsg-1', portal: 'nsg', status: 'active', province: 'Eastern', district: 'Kayonza', sector: 'Ruhuha' }
@@ -30,7 +31,7 @@ const users = [
 
 test('sector announcement reaches matching active farmers, customers and sector staff only', () => {
   const recipients = resolveAnnouncementRecipients(announcement, users);
-  assert.deepEqual(recipients.map(user => user._id), ['farmer-1', 'customer-1']);
+  assert.deepEqual(recipients.map(user => user._id), ['farmer-1', 'customer-1', 'vet-2']);
 });
 
 test('announcement audience checks reject unpublished and out-of-region notices', () => {
@@ -41,13 +42,13 @@ test('announcement audience checks reject unpublished and out-of-region notices'
 test('national announcements reach all active supported portals except the author and NSG', () => {
   const national = { ...announcement, level: 'national' };
   const recipients = resolveAnnouncementRecipients(national, users);
-  assert.deepEqual(recipients.map(user => user._id), ['farmer-1', 'customer-1', 'vet-1']);
+  assert.deepEqual(recipients.map(user => user._id), ['farmer-1', 'customer-1', 'vet-2', 'vet-1']);
 });
 
 test('notification upserts use a stable per-announcement, per-recipient idempotency key', () => {
   const recipients = resolveAnnouncementRecipients(announcement, users);
   const operations = buildAnnouncementNotificationOperations(announcement, recipients);
-  assert.equal(operations.length, 2);
+  assert.equal(operations.length, 3);
   assert.equal(operations[0].updateOne.filter.dedupeKey, 'announcement:ann-100:farmer-1');
   assert.equal(operations[0].updateOne.upsert, true);
   assert.equal(operations[0].updateOne.update.$setOnInsert.entityType, 'announcement');
