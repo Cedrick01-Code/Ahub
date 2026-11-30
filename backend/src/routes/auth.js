@@ -40,6 +40,7 @@ const getAuthenticatedUser = async (req) => {
 
   try {
     const payload = jwt.verify(token, getTokenSecret());
+    if (!payload.sid) return null;
     const tokenVersion = Number.isInteger(payload.tokenVersion) ? payload.tokenVersion : 0;
     const user = await User.findById(payload.sub);
 
@@ -566,10 +567,8 @@ const recordAuthEvent = async (req, eventType, severity, description, user = nul
 };
 
 const completeLogin = async (user, res, req) => {
-  user.tokenVersion = Number(user.tokenVersion || 0) + 1;
   user.lastLoginAt = new Date();
   await user.save();
-  await SecuritySession.updateMany({ userId: user._id, status: 'active' }, { $set: { status: 'revoked', revokedAt: new Date() } });
   const sessionId = randomUUID();
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
   await SecuritySession.create({ sessionId, userId: user._id, portal: user.portal, ipAddress: req.ip, userAgent: String(req.headers['user-agent'] || '').slice(0, 500), device: String(req.headers['user-agent'] || 'Unknown device').slice(0, 180), expiresAt, lastSeenAt: new Date() });
