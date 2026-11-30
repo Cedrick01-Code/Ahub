@@ -1149,7 +1149,7 @@ export function FarmerSignOutPage() {
   )
 }
 
-function AnnouncementsPanel({
+function AnnouncementsPanelLegacy({
   portal,
   announce,
 }: {
@@ -1621,7 +1621,7 @@ function AnnouncementsPanel({
   )
 }
 
-function AnnouncementCard({
+function AnnouncementCardLegacy({
   announcement,
   canManage,
   onManage,
