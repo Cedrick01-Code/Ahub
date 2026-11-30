@@ -554,6 +554,8 @@ router.get('/announcements', auth, asyncRoute(async (req, res) => {
 
   if (u.portal === 'nsg') {
     filter.authorId = u._id;
+  } else if (u.portal === 'rab') {
+    // RAB Admin has nationwide visibility across all announcement levels.
   } else if (isStaffPortal(u)) {
     clauses.push({ level: 'national' });
     if (u.portal === 'province' && u.province) {
