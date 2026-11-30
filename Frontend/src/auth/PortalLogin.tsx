@@ -199,7 +199,7 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
               <p className="auth-subtitle">We sent a one-time sign-in code to <strong>{maskedEmail}</strong>. Enter it below to securely access your workspace. The code expires in 5 minutes.</p>
               <label>
                 <span>Email verification code</span>
-                <input type="text" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder="Enter 6-digit code" value={verificationCode} onChange={(e) => setVerificationCode(e.target.value.replace(/\\D/g, "").slice(0, 6))} />
+                <input type="text" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder="Enter 6-digit code" value={verificationCode} onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, "").slice(0, 6))} />
               </label>
               <button className="primary-button dark" type="submit" disabled={loading || verificationCode.length !== 6}>
                 {loading ? "Verifying..." : "Verify email and sign in"} →
