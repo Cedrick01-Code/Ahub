@@ -36,7 +36,7 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - name: Install backend dependencies
         working-directory: backend
-        run: npm ci
+        run: npm install --no-audit --no-fund
       - name: Check backend JavaScript syntax
         working-directory: backend
         run: npm run check:syntax
