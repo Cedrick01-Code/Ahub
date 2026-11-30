@@ -10,7 +10,7 @@ import productionUnitRoutes from './routes/productionUnits.js';
 import sectorProductionRoutes from './routes/sectorProduction.js';
 import governanceRoutes from './routes/governance.js';
 import workflowRoutes from './routes/workflows.js';
-import { SecurityEvent } from './models/Security.js';
+import { SecurityEvent, ApiRequestMetric } from './models/Security.js';
 import nsgRoutes from './routes/nsg.js';
 
 const app = express();
@@ -25,6 +25,12 @@ app.use((req, res, next) => {
   res.on('finish', () => {
     if (!req.path.startsWith('/api/') || req.path === '/api/nsg/system-health') return;
     const status = res.statusCode;
+    const minuteBucket = new Date(Math.floor(Date.now() / 60000) * 60000);
+    const increments = { totalRequests: 1 };
+    if (status >= 500) increments.failedRequests = 1;
+    if (status === 401 || status === 403) increments.deniedRequests = 1;
+    ApiRequestMetric.updateOne({ minuteBucket }, { $inc: increments }, { upsert: true })
+      .catch(error => console.error('API request metric write failed:', error.message));
     if (status < 500 && status !== 401 && status !== 403) return;
     const eventType = status >= 500 ? 'api.request.failed' : 'api.access.denied';
     SecurityEvent.create({
