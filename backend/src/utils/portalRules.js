@@ -45,7 +45,7 @@ export const PORTAL_RULES = {
     label: 'NSG Security Admin',
     parentPortal: 'nsg',
     requiresApproval: true,
-    requiresMfa: true,
+    requiresMfa: false,
     isOfficial: true,
   },
 };
