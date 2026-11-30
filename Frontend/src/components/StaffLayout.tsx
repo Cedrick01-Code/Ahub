@@ -33,6 +33,7 @@ import {
 } from "lucide-react"
 import { NotificationBell } from "./NotificationBell"
 import { ToastProvider, useAnnounce } from "../lib/announce"
+import { API_BASE_URL } from "../lib/apiBase"
 
 interface StaffLayoutProps {
   portal: "sector" | "district" | "province" | "rab" | "nsg"
@@ -279,6 +280,13 @@ function StaffLayoutContent({ portal }: StaffLayoutProps) {
   const navItems = portalNavItems[portal] || []
 
   const signOut = () => {
+    const token = localStorage.getItem("ahub_token")
+    if (token) {
+      void fetch(`${API_BASE_URL}/api/auth/logout`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => undefined)
+    }
     localStorage.removeItem("ahub_token")
     localStorage.removeItem("ahub_user")
     navigate("/get-started")
