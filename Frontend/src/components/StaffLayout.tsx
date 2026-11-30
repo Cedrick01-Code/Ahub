@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react"
+import React, { useState, useMemo, useEffect } from "react"
 import { Outlet, useLocation, useNavigate, Link } from "react-router-dom"
 import {
   Activity,
@@ -251,6 +251,30 @@ function StaffLayoutContent({ portal }: StaffLayoutProps) {
   const location = useLocation()
   const navigate = useNavigate()
   const { announce } = useAnnounce()
+
+  useEffect(() => {
+    let currentUser: { portal?: string } | null = null
+    try {
+      const stored = localStorage.getItem("ahub_user")
+      currentUser = stored ? JSON.parse(stored) : null
+    } catch {
+      currentUser = null
+    }
+    if (!localStorage.getItem("ahub_token") || !currentUser?.portal) {
+      navigate("/get-started", { replace: true })
+      return
+    }
+    if (currentUser.portal !== portal) {
+      const destination = currentUser.portal === "farmer"
+        ? "/farmer"
+        : currentUser.portal === "customer"
+          ? "/customer/browse"
+          : ["nsg", "rab", "province", "district", "sector"].includes(currentUser.portal)
+            ? `/${currentUser.portal}/overview`
+            : "/get-started"
+      navigate(destination, { replace: true })
+    }
+  }, [portal, navigate])
 
   const navItems = portalNavItems[portal] || []
 
