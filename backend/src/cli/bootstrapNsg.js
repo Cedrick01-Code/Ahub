@@ -21,23 +21,44 @@ if (process.env.NSG_BOOTSTRAP_PASSWORD.length < 12) {
 try {
   await connectDB();
 
-  if (await User.exists({ portal: 'nsg' })) {
-    throw new Error('An NSG account already exists; bootstrap is only for the first NSG administrator.');
+  const email = process.env.NSG_BOOTSTRAP_EMAIL.trim().toLowerCase();
+  const phone = process.env.NSG_BOOTSTRAP_PHONE.trim();
+  const passwordHash = await bcrypt.hash(process.env.NSG_BOOTSTRAP_PASSWORD, 12);
+  const existingNsg = await User.findOne({ portal: 'nsg' });
+  const matchingNsg = await User.findOne({
+    portal: 'nsg',
+    $or: [{ email }, { phone }],
+  });
+
+  if (existingNsg && !matchingNsg) {
+    throw new Error('A different NSG administrator already exists. Refusing to overwrite another account.');
   }
 
-  await User.create({
-    fullName: process.env.NSG_BOOTSTRAP_NAME,
-    email: process.env.NSG_BOOTSTRAP_EMAIL,
-    phone: process.env.NSG_BOOTSTRAP_PHONE,
-    passwordHash: await bcrypt.hash(process.env.NSG_BOOTSTRAP_PASSWORD, 12),
+  const accountData = {
+    fullName: process.env.NSG_BOOTSTRAP_NAME.trim(),
+    email,
+    phone,
+    passwordHash,
     portal: 'nsg',
     role: 'nsg',
     status: 'active',
     mfaEnabled: false,
     regionScope: 'national',
-  });
+    failedLoginAttempts: 0,
+    lockedUntil: null,
+    tokenVersion: Number(matchingNsg?.tokenVersion || 0) + 1,
+  };
 
-  console.log('Initial NSG administrator created. Remove the bootstrap environment values now.');
+  if (matchingNsg) {
+    Object.assign(matchingNsg, accountData);
+    await matchingNsg.save();
+    console.log('Existing NSG administrator credentials repaired and MFA disabled.');
+  } else {
+    await User.create(accountData);
+    console.log('Initial NSG administrator created.');
+  }
+
+  console.log('Remove the NSG_BOOTSTRAP_* environment values after this run.');
 } catch (error) {
   console.error(`NSG bootstrap failed: ${error.message}`);
   process.exitCode = 1;
