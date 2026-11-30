@@ -25,6 +25,8 @@ import {
   Archive,
   CheckCircle2,
   MoreVertical,
+  Star,
+  Package,
 } from "lucide-react"
 
 const input =
