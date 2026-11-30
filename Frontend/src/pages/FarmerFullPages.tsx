@@ -1057,3 +1057,865 @@ export {
   FarmerIssuesPage,
   FarmerVetVisitsPage,
 }
+
+
+export function FarmerSignOutPage() {
+  const navigate = useNavigate()
+  const [signingOut, setSigningOut] = useState(false)
+  const [accountName, setAccountName] = useState("Farmer")
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem("ahub_user")
+      const user = stored ? JSON.parse(stored) : null
+      if (user?.fullName) setAccountName(user.fullName)
+    } catch {
+      setAccountName("Farmer")
+    }
+  }, [])
+
+  const confirmSignOut = async () => {
+    if (signingOut) return
+    setSigningOut(true)
+    const token = localStorage.getItem("ahub_token")
+    try {
+      if (token) {
+        await fetch(`${API_BASE_URL}/api/auth/logout`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+        })
+      }
+    } catch {
+      // Local credentials are still cleared if the network is unavailable.
+    } finally {
+      localStorage.removeItem("ahub_token")
+      localStorage.removeItem("ahub_user")
+      // Replace the current history entry so Back does not return to this workspace.
+      window.location.replace("/get-started")
+    }
+  }
+
+  return (
+    <FullPageLayout
+      title="Sign Out"
+      subtitle="Securely end your AHub farmer workspace session"
+      activeHref="/farmer/sign-out"
+    >
+      <section className="mx-auto max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+        <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-rose-50 text-rose-600">
+          <LogOut size={25} />
+        </div>
+        <h2 className="mt-5 text-center text-xl font-extrabold text-slate-900">
+          Sign out of AHub?
+        </h2>
+        <p className="mt-2 text-center text-sm leading-relaxed text-slate-600">
+          You are signed in as <strong>{accountName}</strong>. Signing out will
+          end this session on this device and return you to the sign-in page.
+        </p>
+        <div className="mt-6 rounded-xl border border-emerald-100 bg-emerald-50/70 p-4">
+          <div className="flex items-start gap-3">
+            <ShieldCheck className="mt-0.5 shrink-0 text-emerald-700" size={19} />
+            <div>
+              <p className="text-sm font-bold text-emerald-950">Your account stays safe</p>
+              <p className="mt-1 text-xs leading-relaxed text-emerald-900/80">
+                Your farm records and account are not deleted. You can sign in
+                again whenever you need access.
+              </p>
+            </div>
+          </div>
+        </div>
+        <div className="mt-7 flex flex-col-reverse gap-3 sm:flex-row sm:justify-center">
+          <button
+            type="button"
+            onClick={() => navigate("/farmer/ai-assistant")}
+            disabled={signingOut}
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 px-5 py-2.5 text-sm font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
+          >
+            <ArrowLeft size={16} />
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={confirmSignOut}
+            disabled={signingOut}
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-rose-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <LogOut size={16} />
+            {signingOut ? "Signing out…" : "Confirm Sign Out"}
+          </button>
+        </div>
+      </section>
+    </FullPageLayout>
+  )
+}
+
+function AnnouncementsPanel({
+  portal,
+  announce,
+}: {
+  portal: string
+  announce: (message: string) => void
+}) {
+  const [announcements, setAnnouncements] = useState<any[]>([])
+  const [loading, setLoading] = useState(true)
+  const [page, setPage] = useState(1)
+  const [totalPages, setTotalPages] = useState(1)
+  const [filters, setFilters] = useState({ status: "", search: "" })
+  const [showCreate, setShowCreate] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [formData, setFormData] = useState({
+    title: "",
+    body: "",
+    priority: "normal",
+    status: "draft",
+  })
+
+  const canManage = ["sector", "district", "province", "rab"].includes(portal)
+  const userLevel = getLevelForPortal(portal)
+
+  const fetchAnnouncements = async () => {
+    setLoading(true)
+    try {
+      const params = new URLSearchParams({
+        page: String(page),
+        limit: "10",
+        ...(filters.status && { status: filters.status }),
+        ...(filters.search && { search: filters.search }),
+      })
+      const result = await operationsApi<{
+        items: any[]
+        total: number
+        pages: number
+      }>(`/announcements?${params}`)
+      setAnnouncements(result.items || [])
+      setTotalPages(result.pages || 1)
+    } catch (error) {
+      announce(
+        error instanceof Error ? error.message : "Failed to load announcements",
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    fetchAnnouncements()
+  }, [page, filters])
+
+  const handleManage = async (action: string, id: string) => {
+    try {
+      let result
+      switch (action) {
+        case "publish":
+          result = await operationsApi(`/announcements/${id}/publish`, "POST")
+          break
+        case "archive":
+          result = await operationsApi(`/announcements/${id}/archive`, "POST")
+          break
+        case "restore":
+          result = await operationsApi(`/announcements/${id}`, "PATCH", {
+            status: "draft",
+            archivedAt: null,
+          })
+          break
+        case "edit":
+          setEditingId(id)
+          const announce = announcements.find((a) => a._id === id)
+          if (announce) {
+            setFormData({
+              title: announce.title,
+              body: announce.body,
+              priority: announce.priority || "normal",
+              status: announce.status,
+            })
+          }
+          return
+        case "delete":
+          if (
+            !window.confirm(
+              "Are you sure you want to delete this announcement?",
+            )
+          )
+            return
+          result = await operationsApi(`/announcements/${id}`, "DELETE")
+          break
+      }
+      announce("Announcement updated successfully")
+      fetchAnnouncements()
+      if (action === "edit") setEditingId(null)
+    } catch (error) {
+      announce(error instanceof Error ? error.message : "Action failed")
+    }
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!formData.title.trim() || !formData.body.trim()) return
+    try {
+      if (editingId) {
+        await operationsApi(`/announcements/${editingId}`, "PATCH", formData)
+        announce("Announcement updated")
+      } else {
+        await operationsApi("/announcements", "POST", {
+          ...formData,
+          level: userLevel,
+        })
+        announce("Announcement created")
+      }
+      setShowCreate(false)
+      setEditingId(null)
+      setFormData({ title: "", body: "", priority: "normal", status: "draft" })
+      fetchAnnouncements()
+    } catch (error) {
+      announce(error instanceof Error ? error.message : "Failed to save")
+    }
+  }
+
+  const statusOptions = [
+    { value: "", label: "All statuses" },
+    { value: "published", label: "Published" },
+    { value: "draft", label: "Draft" },
+    { value: "archived", label: "Archived" },
+  ]
+
+  const isFarmerOrCustomer = portal === "farmer" || portal === "customer"
+
+  if (isFarmerOrCustomer) {
+    return (
+      <div className="space-y-4">
+        {loading ? (
+          <div className="space-y-3">
+            {[1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="animate-pulse rounded-xl border border-slate-200 p-5"
+              >
+                <div className="h-5 bg-slate-200 rounded w-3/4 mb-3" />
+                <div className="h-4 bg-slate-200 rounded w-1/2 mb-2" />
+                <div className="h-4 bg-slate-200 rounded w-5/6" />
+              </div>
+            ))}
+          </div>
+        ) : announcements.length === 0 ? (
+          <div className="text-center py-8">
+            <Megaphone className="mx-auto h-12 w-12 text-slate-300" />
+            <p className="mt-3 text-slate-500">
+              No announcements for your region
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {announcements.map((announcement) => (
+              <AnnouncementCard
+                key={announcement._id}
+                announcement={announcement}
+                canManage={false}
+                onManage={() => {}}
+                showFull={true}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  const publishedCount = announcements.filter(
+    (a) => a.status === "published",
+  ).length
+  const draftCount = announcements.filter((a) => a.status === "draft").length
+  const urgentCount = announcements.filter(
+    (a) => a.priority === "urgent",
+  ).length
+
+  return (
+    <div className="space-y-6">
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-xs">
+          <div className="flex items-center gap-2.5">
+            <span className="grid size-9 place-items-center rounded-xl bg-purple-50 text-purple-700">
+              <Megaphone size={16} />
+            </span>
+            <div>
+              <p className="text-xl font-black text-slate-900">
+                {announcements.length}
+              </p>
+              <p className="text-[11px] font-medium text-slate-500">
+                Total Bulletins
+              </p>
+            </div>
+          </div>
+        </div>
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-xs">
+          <div className="flex items-center gap-2.5">
+            <span className="grid size-9 place-items-center rounded-xl bg-emerald-50 text-emerald-700">
+              <Eye size={16} />
+            </span>
+            <div>
+              <p className="text-xl font-black text-slate-900">
+                {publishedCount}
+              </p>
+              <p className="text-[11px] font-medium text-slate-500">
+                Published & Live
+              </p>
+            </div>
+          </div>
+        </div>
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-xs">
+          <div className="flex items-center gap-2.5">
+            <span className="grid size-9 place-items-center rounded-xl bg-slate-100 text-slate-700">
+              <Type size={16} />
+            </span>
+            <div>
+              <p className="text-xl font-black text-slate-900">{draftCount}</p>
+              <p className="text-[11px] font-medium text-slate-500">
+                Drafts Pending
+              </p>
+            </div>
+          </div>
+        </div>
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-xs">
+          <div className="flex items-center gap-2.5">
+            <span className="grid size-9 place-items-center rounded-xl bg-rose-50 text-rose-700">
+              <AlertTriangle size={16} />
+            </span>
+            <div>
+              <p className="text-xl font-black text-slate-900">{urgentCount}</p>
+              <p className="text-[11px] font-medium text-slate-500">
+                Urgent Alerts
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => {
+              setShowCreate(true)
+              setEditingId(null)
+              setFormData({
+                title: "",
+                body: "",
+                priority: "normal",
+                status: "draft",
+                level: "",
+              })
+            }}
+            className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-800 transition shadow-xs"
+          >
+            <Plus size={16} /> New Announcement
+          </button>
+          <div className="flex flex-wrap items-center gap-2 ml-2 border-l border-slate-200 pl-3">
+            <select
+              value={filters.status}
+              onChange={(e) =>
+                setFilters({ ...filters, status: e.target.value })
+              }
+              className={input + " text-sm w-auto"}
+            >
+              {statusOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <input
+              type="search"
+              placeholder="Search announcements…"
+              value={filters.search}
+              onChange={(e) =>
+                setFilters({ ...filters, search: e.target.value, page: 1 })
+              }
+              className={input + " text-sm w-64"}
+            />
+          </div>
+        </div>
+        {totalPages > 1 && (
+          <div className="flex items-center gap-2 text-sm text-slate-600">
+            <button
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              disabled={page === 1 || loading}
+              className="p-2 rounded-lg hover:bg-slate-100 disabled:opacity-50"
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <span>
+              Page {page} of {totalPages}
+            </span>
+            <button
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              disabled={page === totalPages || loading}
+              className="p-2 rounded-lg hover:bg-slate-100 disabled:opacity-50"
+            >
+              <ChevronRight size={16} />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {(showCreate || editingId) && (
+        <div className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 p-5">
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <h3 className="font-bold text-emerald-900">
+                {editingId ? "Edit Announcement" : "Create New Announcement"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCreate(false)
+                  setEditingId(null)
+                  setFormData({
+                    title: "",
+                    body: "",
+                    priority: "normal",
+                    status: "draft",
+                    level: "",
+                  })
+                }}
+                className="p-1 rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-200"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block text-sm font-medium text-slate-700">
+                Title
+                <input
+                  required
+                  value={formData.title}
+                  onChange={(e) =>
+                    setFormData({ ...formData, title: e.target.value })
+                  }
+                  className={input}
+                  placeholder="Announcement title"
+                />
+              </label>
+              <label className="block text-sm font-medium text-slate-700">
+                Your Scope
+                <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm text-slate-700">
+                  <span className="font-medium">
+                    {getLevelLabel(userLevel)}
+                  </span>
+                  <span className="text-slate-400">
+                    · Auto-assigned based on your role
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-slate-500">
+                  Announcements you create will reach:{" "}
+                  {getLevelLabel(userLevel)}
+                </p>
+              </label>
+              <label className="block text-sm font-medium text-slate-700">
+                Priority
+                <select
+                  name="priority"
+                  value={formData.priority}
+                  onChange={(e) =>
+                    setFormData({ ...formData, priority: e.target.value })
+                  }
+                  className={input}
+                >
+                  <option value="normal">Normal</option>
+                  <option value="high">High</option>
+                  <option value="urgent">Urgent</option>
+                </select>
+              </label>
+              <label className="block text-sm font-medium text-slate-700">
+                Status
+                <select
+                  name="status"
+                  value={formData.status}
+                  onChange={(e) =>
+                    setFormData({ ...formData, status: e.target.value })
+                  }
+                  className={input}
+                >
+                  <option value="draft">Draft</option>
+                  <option value="published">Published</option>
+                </select>
+              </label>
+            </div>
+            <label className="block text-sm font-medium text-slate-700">
+              Body (supports line breaks)
+              <textarea
+                name="body"
+                required
+                rows={6}
+                value={formData.body}
+                onChange={(e) =>
+                  setFormData({ ...formData, body: e.target.value })
+                }
+                className={input}
+                placeholder="Write your announcement here…"
+              />
+            </label>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCreate(false)
+                  setEditingId(null)
+                  setFormData({
+                    title: "",
+                    body: "",
+                    priority: "normal",
+                    status: "draft",
+                    level: "",
+                  })
+                }}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 transition"
+              >
+                {editingId ? "Update" : "Create"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="space-y-3">
+          {[1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="animate-pulse rounded-xl border border-slate-200 p-5"
+            >
+              <div className="flex flex-wrap items-center gap-2 mb-3">
+                <div className="h-5 bg-slate-200 rounded w-3/4" />
+                <div className="h-5 bg-slate-200 rounded w-20" />
+              </div>
+              <div className="h-4 bg-slate-200 rounded w-full mb-2" />
+              <div className="h-4 bg-slate-200 rounded w-5/6" />
+            </div>
+          ))}
+        </div>
+      ) : announcements.length === 0 ? (
+        <div className="text-center py-12">
+          <Megaphone className="mx-auto h-14 w-14 text-slate-300" />
+          <p className="mt-3 text-slate-500">No announcements found</p>
+          <p className="mt-1 text-sm text-slate-400">
+            Create your first announcement to get started
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {announcements.map((announcement) => (
+            <AnnouncementCard
+              key={announcement._id}
+              announcement={announcement}
+              canManage={true}
+              onManage={handleManage}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function AnnouncementCard({
+  announcement,
+  canManage,
+  onManage,
+  showFull = false,
+}: {
+  announcement: any
+  canManage: boolean
+  onManage: (action: string, id: string) => void
+  showFull?: boolean
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [seen, setSeen] = useState(false)
+  const [acknowledged, setAcknowledged] = useState(false)
+  const body = announcement.body || ""
+  const isLong = body.length > 300
+  const displayBody =
+    showFull || expanded || !isLong ? body : body.slice(0, 300) + "…"
+  const handleAction = async (action: string) => {
+    setLoading(true)
+    try {
+      await onManage(action, announcement._id)
+    } finally {
+      setLoading(false)
+    }
+  }
+  const relTime = formatRelativeTime(
+    announcement.publishedAt || announcement.createdAt,
+  )
+
+  const handleSeen = async () => {
+    if (seen) return
+    try {
+      await operationsApi(`/announcements/${announcement._id}/seen`, "POST")
+      setSeen(true)
+    } catch (e) {
+      console.error("Failed to mark as seen", e)
+    }
+  }
+
+  const handleAcknowledge = async () => {
+    if (acknowledged) return
+    try {
+      await operationsApi(
+        `/announcements/${announcement._id}/acknowledge`,
+        "POST",
+      )
+      setAcknowledged(true)
+      setSeen(true)
+    } catch (e) {
+      console.error("Failed to acknowledge", e)
+    }
+  }
+
+  // Auto-mark as seen when expanded or showFull
+  useEffect(() => {
+    if ((expanded || showFull) && !seen) {
+      handleSeen()
+    }
+  }, [expanded, showFull, seen])
+
+  return (
+    <div
+      className={`rounded-2xl border transition-all ${
+        announcement.priority === "urgent"
+          ? "border-rose-300 bg-rose-50/30 ring-2 ring-rose-100"
+          : "border-slate-200 bg-white hover:border-emerald-200 hover:shadow-md"
+      }`}
+    >
+      <div className="p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3 mb-3">
+          <div className="flex-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 mb-2">
+              <h3 className="font-bold text-slate-900 text-lg pr-2">
+                {announcement.title}
+              </h3>
+              {getLevelBadge(announcement.level)}
+              {getStatusBadge(announcement.status)}
+              {announcement.priority !== "normal" &&
+                getPriorityBadge(announcement.priority)}
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+              {announcement.authorId && (
+                <span className="flex items-center gap-1">
+                  <User size={12} />
+                  {announcement.authorId.fullName || "Unknown"}
+                  {announcement.authorId.portal && (
+                    <span className="text-slate-300">·</span>
+                  )}
+                </span>
+              )}
+              {announcement.authorId?.portal && (
+                <span className="text-xs font-medium uppercase text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+                  {announcement.authorId.portal}
+                </span>
+              )}
+              {announcement.publishedAt && (
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-950 border border-emerald-100">
+                  <Calendar size={12} className="text-emerald-700" />
+                  <span>Published {formatDate(announcement.publishedAt)}</span>
+                  {relTime && (
+                    <span className="font-bold text-emerald-800 bg-emerald-200/60 px-1.5 py-0.5 rounded text-[11px]">
+                      {relTime}
+                    </span>
+                  )}
+                </span>
+              )}
+              {announcement.createdAt && !announcement.publishedAt && (
+                <span className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
+                  <Calendar size={12} className="text-slate-400" />
+                  <span>Created {formatDate(announcement.createdAt)}</span>
+                  {relTime && (
+                    <span className="font-bold text-slate-900 bg-slate-200 px-1.5 py-0.5 rounded text-[11px]">
+                      {relTime}
+                    </span>
+                  )}
+                </span>
+              )}
+            </div>
+          </div>
+          {canManage && (
+            <div className="flex items-center gap-1">
+              <div className="relative">
+                <button
+                  className="p-2 rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition"
+                  aria-label="More actions"
+                >
+                  <MoreHorizontal size={18} />
+                </button>
+                <div className="absolute right-0 top-full mt-1 min-w-40 rounded-xl border border-slate-200 bg-white p-1 shadow-lg opacity-0 invisible group-data-[open=true]:opacity-100 group-data-[open=true]:visible transition-all z-20">
+                  {announcement.status === "draft" && (
+                    <button
+                      onClick={() => handleAction("publish")}
+                      disabled={loading}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-sm text-emerald-700 hover:bg-emerald-50 rounded-lg"
+                    >
+                      <Eye size={14} /> Publish
+                    </button>
+                  )}
+                  {announcement.status === "published" && (
+                    <button
+                      onClick={() => handleAction("archive")}
+                      disabled={loading}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-sm text-amber-700 hover:bg-amber-50 rounded-lg"
+                    >
+                      <Archive size={14} /> Archive
+                    </button>
+                  )}
+                  {announcement.status === "archived" && (
+                    <button
+                      onClick={() => handleAction("restore")}
+                      disabled={loading}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 rounded-lg"
+                    >
+                      <RotateCcw size={14} /> Restore
+                    </button>
+                  )}
+                  <button
+                    onClick={() => handleAction("edit")}
+                    disabled={loading}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-sm text-blue-700 hover:bg-blue-50 rounded-lg"
+                  >
+                    <Edit size={14} /> Edit
+                  </button>
+                  <button
+                    onClick={() => handleAction("delete")}
+                    disabled={loading}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-sm text-rose-700 hover:bg-rose-50 rounded-lg"
+                  >
+                    <Trash2 size={14} /> Delete
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="prose prose-sm max-w-none text-slate-700 leading-relaxed">
+          <p className="whitespace-pre-wrap">{displayBody}</p>
+        </div>
+        {isLong && !showFull && (
+          <button
+            onClick={() => setExpanded(!expanded)}
+            className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-emerald-700 hover:text-emerald-900"
+          >
+            {expanded ? (
+              <>
+                Show less <ChevronUp size={14} />
+              </>
+            ) : (
+              <>
+                Read more <ChevronDown size={14} />
+              </>
+            )}
+          </button>
+        )}
+        {!canManage && announcement.status === "published" && (
+          <div className="mt-4 pt-4 border-t border-slate-100 flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2">
+              <span
+                className={`text-xs font-medium flex items-center gap-1 ${
+                  seen ? "text-emerald-700" : "text-slate-500"
+                }`}
+              >
+                {seen ? (
+                  <>
+                    <CircleCheck size={12} className="text-emerald-600" />
+                    Seen
+                  </>
+                ) : (
+                  <>
+                    <Bell size={12} />
+                    Mark as seen
+                  </>
+                )}
+              </span>
+              {!seen && (
+                <button
+                  onClick={handleSeen}
+                  disabled={loading}
+                  className="text-xs font-medium text-emerald-700 hover:text-emerald-900 underline"
+                >
+                  Click to mark seen
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <span
+                className={`text-xs font-medium flex items-center gap-1 ${
+                  acknowledged ? "text-emerald-700" : "text-slate-500"
+                }`}
+              >
+                {acknowledged ? (
+                  <>
+                    <CheckCircle2 size={12} className="text-emerald-600" />
+                    Acknowledged
+                  </>
+                ) : (
+                  <>
+                    <CircleCheck size={12} />
+                    Acknowledge
+                  </>
+                )}
+              </span>
+              {!acknowledged && (
+                <button
+                  onClick={handleAcknowledge}
+                  disabled={loading}
+                  className="text-xs font-medium text-emerald-700 hover:text-emerald-900 underline"
+                >
+                  Acknowledge receipt
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        {(announcement.province ||
+          announcement.district ||
+          announcement.sector) && (
+          <div className="mt-4 pt-4 border-t border-slate-100">
+            <p className="text-xs font-medium text-slate-500 mb-2">
+              Applicable to:
+            </p>
+            <div className="flex flex-wrap gap-1">
+              {announcement.province && (
+                <span className="inline-flex items-center gap-1 px-2 py-1 text-xs bg-blue-50 text-blue-700 rounded-full">
+                  <Building2 size={10} />
+                  {announcement.province} Province
+                </span>
+              )}
+              {announcement.district && (
+                <span className="inline-flex items-center gap-1 px-2 py-1 text-xs bg-amber-50 text-amber-700 rounded-full">
+                  <MapPinned size={10} />
+                  {announcement.district} District
+                </span>
+              )}
+              {announcement.sector && (
+                <span className="inline-flex items-center gap-1 px-2 py-1 text-xs bg-emerald-50 text-emerald-700 rounded-full">
+                  <Home size={10} />
+                  {announcement.sector} Sector
+                </span>
+              )}
+              {!announcement.province &&
+                !announcement.district &&
+                !announcement.sector && (
+                  <span className="inline-flex items-center gap-1 px-2 py-1 text-xs bg-purple-50 text-purple-700 rounded-full">
+                    <Globe size={10} />
+                    National
+                  </span>
+                )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
