@@ -3,7 +3,7 @@ import { Notification } from '../models/Operations.js';
 import { canAccessRegion } from '../utils/regionAccess.js';
 
 const staffPortals = ['sector', 'district', 'province', 'rab'];
-const recipientPortals = ['farmer', 'customer', ...staffPortals, 'rab'];
+const recipientPortals = ['farmer', 'customer', ...staffPortals];
 
 const same = (left, right) =>
   String(left ?? '').trim().toLocaleLowerCase() === String(right ?? '').trim().toLocaleLowerCase();
