@@ -259,14 +259,22 @@ export function FullPageLayout({
                   <X size={19} />
                 </button>
               </div>
+              <label className="mb-4 flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3">
+                <Search size={16} className="text-slate-400" />
+                <input value={navSearch} onChange={(event) => setNavSearch(event.target.value)} placeholder="Search farmer tools..." aria-label="Search farmer tools" className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-slate-400" />
+                {navSearch && <button type="button" onClick={() => setNavSearch("")} aria-label="Clear search" className="text-slate-400">×</button>}
+              </label>
               <div className="space-y-5">
-                {navGroups.map((group) => (
+                {navGroups.map((group) => {
+                  const visibleItems = group.items.filter((item) => item.label.toLowerCase().includes(navSearch.toLowerCase()))
+                  if (!visibleItems.length) return null
+                  return (
                   <section key={group.label}>
                     <h3 className="mb-2 px-1 text-[10px] font-extrabold uppercase tracking-[0.13em] text-slate-400">
                       {group.label}
                     </h3>
                     <div className="grid grid-cols-2 gap-2">
-                      {group.items.map(({ href, label, icon: Icon }) => (
+                      {visibleItems.map(({ href, label, icon: Icon }) => (
                         <Link
                           key={href}
                           to={href}
@@ -281,7 +289,8 @@ export function FullPageLayout({
                       ))}
                     </div>
                   </section>
-                ))}
+                )})}
+                {!navGroups.some((group) => group.items.some((item) => item.label.toLowerCase().includes(navSearch.toLowerCase()))) && <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">No farmer tools match “{navSearch}”.</p>}
               </div>
             </section>
           </div>
