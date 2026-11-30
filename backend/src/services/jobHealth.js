@@ -2,20 +2,35 @@ import { BackgroundJobHealth } from '../models/Security.js';
 
 export const markJobStarted = async (key, name) => {
   const cutoff = new Date(Date.now() - 60 * 1000);
-  await BackgroundJobHealth.updateOne(
-    { key, $or: [{ lastStartedAt: null }, { lastStartedAt: { $lt: cutoff } }] },
-    { $set: { name, status: 'running', lastStartedAt: new Date(), lastError: '' } },
-    { upsert: true },
-  );
+  const record = await BackgroundJobHealth.findOne({ key });
+  if (!record) {
+    await BackgroundJobHealth.create({ key, name, status: 'running', lastStartedAt: new Date() });
+    return;
+  }
+  if (!record.lastStartedAt || record.lastStartedAt < cutoff) {
+    record.name = name;
+    record.status = 'running';
+    record.lastStartedAt = new Date();
+    record.lastError = '';
+    await record.save();
+  }
 };
 
 export const markJobSucceeded = async (key, name) => {
   const cutoff = new Date(Date.now() - 60 * 1000);
-  await BackgroundJobHealth.updateOne(
-    { key, $or: [{ lastCompletedAt: null }, { lastCompletedAt: { $lt: cutoff } }] },
-    { $set: { name, status: 'healthy', lastCompletedAt: new Date(), lastError: '' }, $inc: { runCount: 1 } },
-    { upsert: true },
-  );
+  const record = await BackgroundJobHealth.findOne({ key });
+  if (!record) {
+    await BackgroundJobHealth.create({ key, name, status: 'healthy', lastCompletedAt: new Date(), runCount: 1 });
+    return;
+  }
+  if (!record.lastCompletedAt || record.lastCompletedAt < cutoff) {
+    record.name = name;
+    record.status = 'healthy';
+    record.lastCompletedAt = new Date();
+    record.lastError = '';
+    record.runCount = Number(record.runCount || 0) + 1;
+    await record.save();
+  }
 };
 
 export const markJobFailed = async (key, name, error) => {
