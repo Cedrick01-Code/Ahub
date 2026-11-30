@@ -6,7 +6,6 @@ import { connectDB } from './config/db.js';
 import app from './app.js';
 import { ExamAttempt } from './models/Learning.js';
 import { finalizeAttempt } from './routes/learning.js';
-import { startWhatsApp } from './services/whatsapp.js';
 import { Product } from './models/Operations.js';
 
 const startServer = async () => {
@@ -40,7 +39,6 @@ const startServer = async () => {
     // Run cleanup daily
     setInterval(cleanupSoldoutProducts, 24 * 60 * 60 * 1000);
 
-    startWhatsApp();
 
     const autoSubmitExpiredAttempts = async () => {
       const expired = await ExamAttempt.find({ status: 'in_progress', deadlineAt: { $lte: new Date() } }).limit(100);
