@@ -26,6 +26,9 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
+  const [challengeToken, setChallengeToken] = useState("")
+  const [maskedEmail, setMaskedEmail] = useState("")
+  const [verificationCode, setVerificationCode] = useState("")
   const [activeTab, setActiveTab] = useState<"login" | "register" | "activate">(
     "login",
   )
@@ -62,6 +65,12 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
         password,
       })
 
+      if (result.mfaRequired && result.challengeToken) {
+        setChallengeToken(result.challengeToken)
+        setMaskedEmail(result.maskedEmail || "your registered email")
+        return
+      }
+
       if (result.token && result.user) {
         localStorage.setItem("ahub_token", result.token)
         localStorage.setItem("ahub_user", JSON.stringify(result.user))
@@ -77,6 +86,29 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
           ? requestError.message
           : "Unable to sign in. Please verify your credentials.",
       )
+    } finally {
+      setLoading(false)
+    }
+  }
+
+
+  const handleVerifyMfa = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError("")
+    setLoading(true)
+    try {
+      const result = await authApi<AuthResult>("/login/verify-mfa", {
+        challengeToken,
+        code: verificationCode.trim(),
+      })
+      if (!result.token || !result.user) {
+        throw new Error("Unable to complete verification. Please sign in again.")
+      }
+      localStorage.setItem("ahub_token", result.token)
+      localStorage.setItem("ahub_user", JSON.stringify(result.user))
+      onSuccess(portal)
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Unable to verify the email code.")
     } finally {
       setLoading(false)
     }
@@ -162,54 +194,40 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
             </div>
           )}
 
-          <form onSubmit={handleLoginSubmit}>
-            <label>
-              <span>Email or Phone Number</span>
-              <input
-                type="text"
-                required
-                autoComplete="username"
-                placeholder="name@example.com or +250..."
-                value={contact}
-                onChange={(e) => setContact(e.target.value)}
-              />
-            </label>
-            <label>
-              <span>Password</span>
-              <div className="relative flex items-center">
-                <input
-                  type={showPassword ? "text" : "password"}
-                  required
-                  autoComplete="current-password"
-                  placeholder="Enter your password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full pr-10"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 text-slate-400 hover:text-slate-700 p-1 focus:outline-none"
-                  title={showPassword ? "Hide password" : "Show password"}
-                >
-                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                </button>
-              </div>
-            </label>
-
-            <button
-              className="primary-button dark"
-              type="submit"
-              disabled={loading}
-            >
-              {loading
-                ? "Authenticating..."
-                : isSecurityAdmin
-                  ? "Open Security Workspace"
-                  : "Sign In"}{" "}
-              →
-            </button>
-          </form>
+          {challengeToken ? (
+            <form onSubmit={handleVerifyMfa}>
+              <p className="auth-subtitle">We sent a one-time sign-in code to <strong>{maskedEmail}</strong>. Enter it below to securely access your workspace. The code expires in 5 minutes.</p>
+              <label>
+                <span>Email verification code</span>
+                <input type="text" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder="Enter 6-digit code" value={verificationCode} onChange={(e) => setVerificationCode(e.target.value.replace(/\\D/g, "").slice(0, 6))} />
+              </label>
+              <button className="primary-button dark" type="submit" disabled={loading || verificationCode.length !== 6}>
+                {loading ? "Verifying..." : "Verify email and sign in"} →
+              </button>
+              <button className="back-link" type="button" onClick={() => { setChallengeToken(""); setVerificationCode(""); setError(""); }}>
+                ← Back to sign in
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleLoginSubmit}>
+              <label>
+                <span>Email or Phone Number</span>
+                <input type="text" required autoComplete="username" placeholder="name@example.com or +250..." value={contact} onChange={(e) => setContact(e.target.value)} />
+              </label>
+              <label>
+                <span>Password</span>
+                <div className="relative flex items-center">
+                  <input type={showPassword ? "text" : "password"} required autoComplete="current-password" placeholder="Enter your password" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full pr-10" />
+                  <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 text-slate-400 hover:text-slate-700 p-1 focus:outline-none" title={showPassword ? "Hide password" : "Show password"}>
+                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
+              </label>
+              <button className="primary-button dark" type="submit" disabled={loading}>
+                {loading ? "Authenticating..." : isSecurityAdmin ? "Open Security Workspace" : "Sign In"} →
+              </button>
+            </form>
+          )}
         </div>
       </section>
     </div>
