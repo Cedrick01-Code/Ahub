@@ -11,7 +11,7 @@
     "seed:users": "node src/cli/seedUsers.js",
     "check:syntax": "node scripts/check-syntax.js",
     "dev:watch": "node --watch src/index.js",
-    "prestart": "if [ \"$NSG_BOOTSTRAP_ON_START\" = \"true\" ]; then node src/cli/bootstrapNsg.js; fi"
+    "prestart": "if [ \"$NSG_BOOTSTRAP_ON_START\" = \"true\" ] && [ -n \"$NSG_BOOTSTRAP_PASSWORD\" ]; then node src/cli/bootstrapNsg.js; else echo \"NSG bootstrap skipped: one-time flag or password not configured.\"; fi"
   },
   "dependencies": {
     "@google/genai": "^3.3.0",
