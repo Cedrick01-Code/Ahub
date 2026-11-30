@@ -34,7 +34,9 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
   )
 
   const isSecurityAdmin = portal === PortalType.NSG
-  const canCreateAccount = true
+  // NSG administrators are provisioned only through the secure backend bootstrap flow.
+  // Keep public registration and activation unavailable on the NSG sign-in screen.
+  const canCreateAccount = portal !== PortalType.NSG
 
   const navigateFromAuth = (path: string) => {
     if (path === config.loginPath) {
