@@ -9,6 +9,7 @@ import { PORTAL_RULES } from '../utils/portalRules.js';
 import MfaChallenge from '../models/MfaChallenge.js';
 import { sendWhatsAppOtp, whatsappStatus } from '../services/whatsapp.js';
 import { SecuritySession, SecurityEvent, SecurityAlert } from '../models/Security.js';
+import { AuditEvent } from '../models/Governance.js';
 
 const router = express.Router();
 
@@ -22,6 +23,16 @@ const tokenExpiry = process.env.JWT_EXPIRES_IN || '7d';
 const isOfficialRole = (portal) => !!PORTAL_RULES[portal] && PORTAL_RULES[portal].isOfficial;
 
 const makeAccessCode = () => `AHUB-${randomBytes(4).toString('hex').toUpperCase()}`;
+
+const recordApprovalAction = async (req, request, approved, reason = '') => {
+  const actor = req.authUser;
+  const action = approved ? 'account_request.approved' : 'account_request.rejected';
+  const metadata = { requestedPortal: request.portal, reason: String(reason || '').slice(0, 500) };
+  await Promise.all([
+    AuditEvent.create({ actorId: actor._id, actorPortal: actor.portal, action, resourceType: 'AccountRequest', resourceId: String(request._id), ipAddress: req.ip, userAgent: String(req.headers['user-agent'] || '').slice(0, 500), metadata }),
+    SecurityEvent.create({ eventType: `security.${action}`, severity: approved ? 'info' : 'medium', actorId: actor._id, actorName: actor.fullName, actorEmail: actor.email, actorPortal: actor.portal, description: `NSG / parent authority ${approved ? 'approved' : 'rejected'} a ${request.portal} account request.`, ipAddress: req.ip, userAgent: String(req.headers['user-agent'] || '').slice(0, 500), metadata }),
+  ]);
+};
 
 const getAuthenticatedUser = async (req) => {
   const [scheme, token] = String(req.headers.authorization || '').split(' ');
@@ -377,6 +388,7 @@ router.post('/approve-request', requireAuth, async (req, res) => {
       request.approverName = actor.fullName;
       request.approverUserId = actor._id;
       await request.save();
+      await recordApprovalAction(req, request, false, request.rejectionReason);
       return res.json({ message: 'Account request rejected.', status: 'rejected' });
     }
 
@@ -387,6 +399,7 @@ router.post('/approve-request', requireAuth, async (req, res) => {
     request.approverName = actor.fullName;
     request.approverUserId = actor._id;
     await request.save();
+    await recordApprovalAction(req, request, true);
 
     return res.json({
       message: 'Request approved. Share the access code securely with the user.',
