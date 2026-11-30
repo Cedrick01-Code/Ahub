@@ -225,6 +225,18 @@ export function NsgSecurityPortal() {
     finally { setBusyId(""); }
   };
 
+  const exportAuditLogs = () => {
+    const rows = [
+      ["Action", "Resource type", "Resource id", "Actor", "Portal", "Outcome", "IP address", "Timestamp"],
+      ...filteredAudit.map(item => [item.action, item.resourceType, item.resourceId, item.actorId?.email || item.actorId?.fullName || "Unknown", item.actorPortal, item.outcome, item.ipAddress, item.createdAt]),
+    ];
+    const csv = rows.map(row => row.map(value => `"${String(value ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url; link.download = "ahub-nsg-audit-trail.csv"; link.click();
+    URL.revokeObjectURL(url);
+  };
   const exportReport = () => {
     const rows = [
       ["Metric", "Value"],
@@ -298,7 +310,7 @@ export function NsgSecurityPortal() {
         </Panel>
       </div>}
 
-      {section === "audit-logs" && <Panel title="Immutable audit history" subtitle={`${filteredAudit.length} audit record(s) loaded · records are read-only`}>{filteredAudit.length ? <Table headers={["Action", "Resource", "Actor", "Outcome", "Timestamp"]}>{filteredAudit.map(item => <tr key={item._id}><Cell><span className="font-bold text-white">{pretty(item.action)}</span><div className="text-[10px] text-slate-500">{item.resourceId || "—"}</div></Cell><Cell>{item.resourceType}</Cell><Cell>{item.actorId?.fullName || item.actorId?.email || "Unknown"}<div className="text-[10px] text-slate-500">{item.actorPortal}</div></Cell><Cell><Badge value={item.outcome || "success"}/></Cell><Cell>{dateTime(item.createdAt)}</Cell></tr>)}</Table> : <Empty>No audit records match this search.</Empty>}<p className="mt-3 text-[10px] text-slate-500">Audit records have no edit or delete controls in this portal.</p></Panel>}
+      {section === "audit-logs" && <Panel title="Immutable audit history" subtitle={`${filteredAudit.length} audit record(s) loaded · records are read-only`} action={<ActionButton onClick={exportAuditLogs}><ArrowDownToLine size={14}/> Export audit trail</ActionButton>}>{filteredAudit.length ? <Table headers={["Action", "Resource", "Actor", "Outcome", "Timestamp"]}>{filteredAudit.map(item => <tr key={item._id}><Cell><span className="font-bold text-white">{pretty(item.action)}</span><div className="text-[10px] text-slate-500">{item.resourceId || "—"}</div></Cell><Cell>{item.resourceType}</Cell><Cell>{item.actorId?.fullName || item.actorId?.email || "Unknown"}<div className="text-[10px] text-slate-500">{item.actorPortal}</div></Cell><Cell><Badge value={item.outcome || "success"}/></Cell><Cell>{dateTime(item.createdAt)}</Cell></tr>)}</Table> : <Empty>No audit records match this search.</Empty>}<p className="mt-3 text-[10px] text-slate-500">Audit records have no edit or delete controls in this portal.</p></Panel>}
 
       {section === "access-control" && <div className="space-y-4">
         <Panel title="AHub role boundaries" subtitle="NSG monitors privileged roles but does not receive agricultural record-editing permissions.">
