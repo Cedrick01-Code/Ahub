@@ -12,6 +12,7 @@ import governanceRoutes from './routes/governance.js';
 import workflowRoutes from './routes/workflows.js';
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(cors());
 app.use(express.json({ limit: '2mb' }));
 app.use(morgan('dev'));
