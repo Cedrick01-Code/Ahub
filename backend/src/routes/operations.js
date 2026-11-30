@@ -9,6 +9,7 @@ import { Course } from '../models/Learning.js';
 import { Exam, ExamAttempt } from '../models/Learning.js';
 import { getFourDayForecast, resolveLocation } from '../services/weather.js';
 import { ai } from '../lib/gemini.js';
+import { isAnnouncementVisibleToUser, notifyAnnouncementRecipients } from '../services/announcementNotifications.js';
 
 const router = express.Router();
 
@@ -98,67 +99,12 @@ const scopedFarmerIds = async user => {
   return User.find(filter).distinct('_id');
 };
 const isStaffPortal = user => ['sector', 'district', 'province', 'rab'].includes(user?.portal);
-const canViewAnnouncement = (user, announcement) => {
-  if (String(announcement.authorId?._id || announcement.authorId) === String(user._id)) return true;
-  if (announcement.status !== 'published') return false;
-  if (user.portal === 'nsg') return false;
-  if (isStaffPortal(user)) {
-    if (announcement.level === 'national') return true;
-    return canAccessRegion(user, announcement);
-  }
-  if (announcement.level === 'national') return true;
-  if (announcement.level === 'province') return Boolean(user.province) && user.province === announcement.province;
-  if (announcement.level === 'district') return Boolean(user.district) && user.district === announcement.district && (!user.province || user.province === announcement.province);
-  if (announcement.level === 'local') return Boolean(user.sector) && user.sector === announcement.sector && (!user.district || user.district === announcement.district) && (!user.province || user.province === announcement.province);
-  return false;
-};
+const canViewAnnouncement = (user, announcement) =>
+  String(announcement.authorId?._id || announcement.authorId) === String(user._id) ||
+  isAnnouncementVisibleToUser(user, announcement);
 const canManageAnnouncement = (user, announcement) =>
   String(announcement.authorId) === String(user._id) ||
   (isStaffPortal(user) && (announcement.level === 'national' ? user.portal === 'rab' : canAccessRegion(user, announcement)));
-
-const getAnnouncementRecipients = (announcement, users) => users.filter(user => {
-  if (String(announcement.authorId?._id || announcement.authorId) === String(user._id)) return false;
-  if (user.status !== 'active' || user.portal === 'nsg') return false;
-  return canViewAnnouncement(user, announcement);
-});
-
-const notifyAnnouncementRecipients = async announcement => {
-  const users = await User.find({
-    status: 'active',
-    portal: { $in: ['farmer', 'customer', 'sector', 'district', 'province', 'rab'] }
-  }).select('_id portal province district sector regionScope').lean();
-
-  const recipients = getAnnouncementRecipients(announcement, users);
-  if (!recipients.length) return { recipientCount: 0, insertedCount: 0 };
-
-  const operations = recipients.map(user => {
-    const dedupeKey = `announcement:${announcement._id}:${user._id}`;
-    return {
-      updateOne: {
-        filter: { dedupeKey },
-        update: {
-          $setOnInsert: {
-            userId: user._id,
-            title: announcement.priority === 'urgent'
-              ? `Urgent announcement: ${announcement.title}`
-              : `New announcement: ${announcement.title}`,
-            body: String(announcement.body || '').slice(0, 2000),
-            entityType: 'announcement',
-            entityId: announcement._id,
-            dedupeKey
-          }
-        },
-        upsert: true
-      }
-    };
-  });
-
-  const result = await Notification.bulkWrite(operations, { ordered: false });
-  return {
-    recipientCount: recipients.length,
-    insertedCount: Number(result.upsertedCount || 0)
-  };
-};
 
 const notify = (userId, title, body, entityType, entityId) => Notification.create({ userId, title, body, entityType, entityId });
 const notifySector = async (sectorName, title, body, entityType, entityId) => { const vets = await User.find({ portal: 'sector', status: 'active', $or: [{ sector: sectorName }, { regionScope: sectorName }] }).distinct('_id'); if (vets.length) await Notification.insertMany(vets.map(userId => ({ userId, title, body, entityType, entityId }))); };
