@@ -19,6 +19,7 @@ import {
   ChevronRight,
   X,
   LayoutDashboard,
+  LogOut,
 } from "lucide-react"
 
 interface FullPageLayoutProps {
@@ -55,6 +56,7 @@ const navGroups = [
       { href: "/farmer/guide-me", label: "Guide Me", icon: Sparkles },
       { href: "/farmer/courses", label: "Courses", icon: GraduationCap },
       { href: "/farmer/ai-assistant", label: "AI Assistant", icon: BookOpen },
+      { href: "/farmer/sign-out", label: "Sign Out", icon: LogOut },
     ],
   },
 ]
