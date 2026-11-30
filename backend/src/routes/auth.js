@@ -578,10 +578,21 @@ const recordAuthEvent = async (req, eventType, severity, description, user = nul
 const completeLogin = async (user, res, req) => {
   user.lastLoginAt = new Date();
   await user.save();
+  const previousSession = await SecuritySession.findOne({ userId: user._id }).sort({ createdAt: -1 }).lean();
   const sessionId = randomUUID();
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-  await SecuritySession.create({ sessionId, userId: user._id, portal: user.portal, ipAddress: req.ip, userAgent: String(req.headers['user-agent'] || '').slice(0, 500), device: String(req.headers['user-agent'] || 'Unknown device').slice(0, 180), expiresAt, lastSeenAt: new Date() });
+  const userAgent = String(req.headers['user-agent'] || '').slice(0, 500);
+  await SecuritySession.create({ sessionId, userId: user._id, portal: user.portal, ipAddress: req.ip, userAgent, device: userAgent.slice(0, 180) || 'Unknown device', expiresAt, lastSeenAt: new Date() });
   await recordAuthEvent(req, 'auth.login.success', 'info', 'Successful sign-in.', user);
+  if (previousSession && ((previousSession.ipAddress && req.ip && previousSession.ipAddress !== req.ip) || (previousSession.userAgent && userAgent && previousSession.userAgent !== userAgent))) {
+    await recordAuthEvent(req, 'auth.login.new_device', 'medium', 'Sign-in detected from a new network address or device fingerprint.', user, { previousIpAddress: previousSession.ipAddress || '', currentIpAddress: req.ip, previousUserAgent: previousSession.userAgent || '', currentUserAgent: userAgent });
+    await SecurityAlert.create({ title: 'New sign-in device or network', message: `AHub detected a sign-in for ${user.email || user.fullName} from a different IP address or browser/device.`, severity: 'medium', source: 'authentication' });
+  }
+  const activeSessions = await SecuritySession.countDocuments({ userId: user._id, status: 'active', expiresAt: { $gt: new Date() } });
+  if (activeSessions > 3) {
+    await recordAuthEvent(req, 'auth.login.multiple_sessions', 'medium', 'Account has more than three active authenticated sessions.', user, { activeSessions });
+    await SecurityAlert.create({ title: 'Unusual number of active sessions', message: `${user.email || user.fullName} has ${activeSessions} active sessions.`, severity: 'medium', source: 'authentication' });
+  }
   const token = generateToken(user, sessionId);
   return res.json({ message: 'Login successful.', token, user: { id: user._id, fullName: user.fullName, portal: user.portal, role: user.role } });
 };
