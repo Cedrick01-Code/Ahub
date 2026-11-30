@@ -1,13 +1,14 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 
 import User from '../models/User.js';
 import AccountRequest from '../models/AccountRequest.js';
 import { PORTAL_RULES } from '../utils/portalRules.js';
 import MfaChallenge from '../models/MfaChallenge.js';
 import { sendWhatsAppOtp, whatsappStatus } from '../services/whatsapp.js';
+import { SecuritySession, SecurityEvent } from '../models/Security.js';
 
 const router = express.Router();
 
@@ -33,6 +34,10 @@ const getAuthenticatedUser = async (req) => {
 
     if (!user || user.status !== 'active') return null;
     if (Number(user.tokenVersion || 0) !== tokenVersion) return null;
+    if (payload.sid) {
+      const session = await SecuritySession.findOne({ sessionId: payload.sid, userId: user._id, status: 'active', expiresAt: { $gt: new Date() } }).select('_id');
+      if (!session) return null;
+    }
 
     return user;
   } catch {
@@ -52,7 +57,7 @@ const requireAuth = async (req, res, next) => {
   }
 };
 
-const generateToken = (user) =>
+const generateToken = (user, sessionId) =>
   jwt.sign(
     {
       sub: user._id,
@@ -60,6 +65,7 @@ const generateToken = (user) =>
       role: user.role,
       fullName: user.fullName,
       tokenVersion: Number(user.tokenVersion || 0),
+      ...(sessionId ? { sid: sessionId } : {}),
     },
     getTokenSecret(),
     { expiresIn: tokenExpiry }
@@ -523,11 +529,23 @@ const createMfaChallenge = async (user) => {
 
 router.get('/whatsapp/status', (_req, res) => res.json(whatsappStatus()));
 
-const completeLogin = async (user, res) => {
+const recordAuthEvent = (req, eventType, severity, description, user = null, metadata = {}) => SecurityEvent.create({
+  eventType, severity, actorId: user?._id || null, actorName: user?.fullName || '',
+  actorEmail: user?.email || String(req.body?.email || req.body?.phone || '').slice(0, 254),
+  actorPortal: user?.portal || String(req.body?.role || '').slice(0, 40), description,
+  ipAddress: req.ip, userAgent: String(req.headers['user-agent'] || '').slice(0, 500), metadata,
+}).catch(error => console.error('Security event write failed:', error.message));
+
+const completeLogin = async (user, res, req) => {
   user.tokenVersion = Number(user.tokenVersion || 0) + 1;
   user.lastLoginAt = new Date();
   await user.save();
-  const token = generateToken(user);
+  await SecuritySession.updateMany({ userId: user._id, status: 'active' }, { $set: { status: 'revoked', revokedAt: new Date() } });
+  const sessionId = randomUUID();
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+  await SecuritySession.create({ sessionId, userId: user._id, portal: user.portal, ipAddress: req.ip, userAgent: String(req.headers['user-agent'] || '').slice(0, 500), device: String(req.headers['user-agent'] || 'Unknown device').slice(0, 180), expiresAt, lastSeenAt: new Date() });
+  await recordAuthEvent(req, 'auth.login.success', 'info', 'Successful sign-in.', user);
+  const token = generateToken(user, sessionId);
   return res.json({ message: 'Login successful.', token, user: { id: user._id, fullName: user.fullName, portal: user.portal, role: user.role } });
 };
 
@@ -547,20 +565,23 @@ router.post('/login', async (req, res) => {
 
     const user = await User.findOne({ portal, $or: [{ email: contact }, { phone: contact }] });
     if (!user) {
+      await recordAuthEvent(req, 'auth.login.failed', 'medium', 'Failed sign-in: account not found.');
       return respondWithGenericAuthError(res);
     }
 
     if (user.status !== 'active') {
+      await recordAuthEvent(req, 'auth.login.failed', 'high', 'Sign-in attempted for an inactive or suspended account.', user);
       return res.status(403).json({ message: 'This account is not active yet. Please activate it first.' });
     }
 
     const validPassword = await bcrypt.compare(password, user.passwordHash);
     if (!validPassword) {
+      await recordAuthEvent(req, 'auth.login.failed', 'medium', 'Incorrect password submitted.', user);
       return respondWithGenericAuthError(res);
     }
 
     if (process.env.WHATSAPP_ENABLED !== 'true') {
-      return completeLogin(user, res);
+      return completeLogin(user, res, req);
     }
 
     return res.json(await createMfaChallenge(user));
@@ -585,7 +606,7 @@ router.post('/login/verify-mfa', async (req, res) => {
     }
     const consumed = await MfaChallenge.findOneAndUpdate({ _id: challenge._id, consumedAt: null, expiresAt: { $gt: new Date() } }, { $set: { consumedAt: new Date() } }, { new: true });
     if (!consumed) return res.status(401).json({ message: 'The sign-in challenge has already been used or expired.' });
-    return completeLogin(user, res);
+    return completeLogin(user, res, req);
   } catch (error) {
     if (error.name === 'JsonWebTokenError' || error.name === 'TokenExpiredError') return res.status(401).json({ message: 'The sign-in challenge expired. Enter your password again.' });
     console.error('WhatsApp OTP verification error:', error);
