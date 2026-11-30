@@ -517,7 +517,7 @@ router.post('/activate', async (req, res) => {
     ]);
 
     return res.json({
-      message: 'Account activated. Sign in with your password and set up your authenticator app to continue.',
+      message: 'Account activated. Sign in with your password and verify the WhatsApp one-time code sent to your registered phone.',
       portal,
       user: {
         id: updatedUser._id,
