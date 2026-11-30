@@ -26,16 +26,16 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
-  const [mfaChallengeToken, setMfaChallengeToken] = useState("")
-  const [mfaMaskedPhone, setMfaMaskedPhone] = useState("")
-  const [mfaCode, setMfaCode] = useState("")
+  const [challengeToken, setChallengeToken] = useState("")
+  const [maskedEmail, setMaskedEmail] = useState("")
+  const [verificationCode, setVerificationCode] = useState("")
   const [activeTab, setActiveTab] = useState<"login" | "register" | "activate">(
     "login",
   )
 
   const isSecurityAdmin = portal === PortalType.NSG
-  // The first NSG administrator is provisioned securely with the backend bootstrap script.
-  // Do not expose public application or activation flows on the NSG sign-in screen.
+  // NSG administrators are provisioned only through the secure backend bootstrap flow.
+  // Keep public registration and activation unavailable on the NSG sign-in screen.
   const canCreateAccount = portal !== PortalType.NSG
 
   const navigateFromAuth = (path: string) => {
@@ -60,22 +60,16 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
     setLoading(true)
 
     try {
-      const result = mfaChallengeToken
-        ? await authApi<AuthResult>("/login/verify-mfa", {
-            challengeToken: mfaChallengeToken,
-            code: mfaCode.trim(),
-          })
-        : await authApi<AuthResult>("/login", {
-            role: portal,
-            email: contact.includes("@") ? contact : undefined,
-            phone: contact.includes("@") ? undefined : contact,
-            password,
-          })
+      const result = await authApi<AuthResult>("/login", {
+        role: portal,
+        email: contact.includes("@") ? contact : undefined,
+        phone: contact.includes("@") ? undefined : contact,
+        password,
+      })
 
       if (result.mfaRequired && result.challengeToken) {
-        setMfaChallengeToken(result.challengeToken)
-        setMfaMaskedPhone(result.maskedPhone || "")
-        setMfaCode("")
+        setChallengeToken(result.challengeToken)
+        setMaskedEmail(result.maskedEmail || "your registered email")
         return
       }
 
@@ -84,7 +78,9 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
         localStorage.setItem("ahub_user", JSON.stringify(result.user))
         onSuccess(portal)
       } else {
-        throw new Error("Unable to complete sign-in. Please check your credentials.")
+        throw new Error(
+          "Unable to complete sign-in. Please check your credentials.",
+        )
       }
     } catch (requestError) {
       setError(
@@ -92,6 +88,29 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
           ? requestError.message
           : "Unable to sign in. Please verify your credentials.",
       )
+    } finally {
+      setLoading(false)
+    }
+  }
+
+
+  const handleVerifyMfa = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError("")
+    setLoading(true)
+    try {
+      const result = await authApi<AuthResult>("/login/verify-mfa", {
+        challengeToken,
+        code: verificationCode.trim(),
+      })
+      if (!result.token || !result.user) {
+        throw new Error("Unable to complete verification. Please sign in again.")
+      }
+      localStorage.setItem("ahub_token", result.token)
+      localStorage.setItem("ahub_user", JSON.stringify(result.user))
+      onSuccess(portal)
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Unable to verify the email code.")
     } finally {
       setLoading(false)
     }
@@ -146,32 +165,29 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
             <strong>{t(config.titleKey)}</strong>
           </div>
 
-          {canCreateAccount && (
-            <div className="flex gap-2 rounded-full bg-slate-100 p-1 text-sm font-medium">
-              {tabs.map((tab) => (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() =>
-                    setActiveTab(tab.key as "login" | "register" | "activate")
-                  }
-                  className={`flex-1 rounded-full px-3 py-2 transition ${
-                    activeTab === tab.key
-                      ? "bg-emerald-700 text-white shadow-sm"
-                      : "text-slate-600 hover:bg-white"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="flex gap-2 rounded-full bg-slate-100 p-1 text-sm font-medium">
+            {tabs.map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() =>
+                  setActiveTab(tab.key as "login" | "register" | "activate")
+                }
+                className={`flex-1 rounded-full px-3 py-2 transition ${
+                  activeTab === tab.key
+                    ? "bg-emerald-700 text-white shadow-sm"
+                    : "text-slate-600 hover:bg-white"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
 
-          <h2 className="mt-6">{mfaChallengeToken ? "Verify your sign-in" : `Sign In to ${t(config.titleKey)}`}</h2>
+          <h2 className="mt-6">Sign In to {t(config.titleKey)}</h2>
           <p className="auth-subtitle">
-            {mfaChallengeToken
-              ? `Enter the six-digit WhatsApp verification code sent to ${mfaMaskedPhone || "your registered phone"}.`
-              : "Enter your email or phone number and password to access your workspace."}
+            Enter your email or phone number and password to access your
+            workspace.
           </p>
 
           {error && (
@@ -180,64 +196,31 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
             </div>
           )}
 
-          {mfaChallengeToken ? (
-            <form onSubmit={handleLoginSubmit} className="space-y-4">
+          {challengeToken ? (
+            <form onSubmit={handleVerifyMfa}>
+              <p className="auth-subtitle">We sent a one-time sign-in code to <strong>{maskedEmail}</strong>. Enter it below to securely access your workspace. The code expires in 5 minutes.</p>
               <label>
-                <span>Six-digit verification code</span>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  pattern="[0-9]{6}"
-                  maxLength={6}
-                  required
-                  placeholder="000000"
-                  value={mfaCode}
-                  onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                />
+                <span>Email verification code</span>
+                <input type="text" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} placeholder="Enter 6-digit code" value={verificationCode} onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, "").slice(0, 6))} />
               </label>
-              <button className="primary-button dark" type="submit" disabled={loading || mfaCode.length !== 6}>
-                {loading ? "Verifying…" : "Verify and Open Workspace"} →
+              <button className="primary-button dark" type="submit" disabled={loading || verificationCode.length !== 6}>
+                {loading ? "Verifying..." : "Verify email and sign in"} →
               </button>
-              <button
-                type="button"
-                className="w-full rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50"
-                onClick={() => { setMfaChallengeToken(""); setMfaMaskedPhone(""); setMfaCode(""); setError(""); }}
-              >
-                Back to password sign-in
+              <button className="back-link" type="button" onClick={() => { setChallengeToken(""); setVerificationCode(""); setError(""); }}>
+                ← Back to sign in
               </button>
             </form>
           ) : (
             <form onSubmit={handleLoginSubmit}>
               <label>
                 <span>Email or Phone Number</span>
-                <input
-                  type="text"
-                  required
-                  autoComplete="username"
-                  placeholder="name@example.com or +250..."
-                  value={contact}
-                  onChange={(e) => setContact(e.target.value)}
-                />
+                <input type="text" required autoComplete="username" placeholder="name@example.com or +250..." value={contact} onChange={(e) => setContact(e.target.value)} />
               </label>
               <label>
                 <span>Password</span>
                 <div className="relative flex items-center">
-                  <input
-                    type={showPassword ? "text" : "password"}
-                    required
-                    autoComplete="current-password"
-                    placeholder="Enter your password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full pr-10"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 text-slate-400 hover:text-slate-700 p-1 focus:outline-none"
-                    title={showPassword ? "Hide password" : "Show password"}
-                  >
+                  <input type={showPassword ? "text" : "password"} required autoComplete="current-password" placeholder="Enter your password" value={password} onChange={(e) => setPassword(e.target.value)} className="w-full pr-10" />
+                  <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 text-slate-400 hover:text-slate-700 p-1 focus:outline-none" title={showPassword ? "Hide password" : "Show password"}>
                     {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                   </button>
                 </div>

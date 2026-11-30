@@ -6,7 +6,6 @@ import { connectDB } from './config/db.js';
 import app from './app.js';
 import { ExamAttempt } from './models/Learning.js';
 import { finalizeAttempt } from './routes/learning.js';
-import { startWhatsApp } from './services/whatsapp.js';
 import { Product } from './models/Operations.js';
 import { markJobStarted, markJobSucceeded, markJobFailed } from './services/jobHealth.js';
 
@@ -44,8 +43,6 @@ const startServer = async () => {
     await cleanupSoldoutProducts();
     // Run cleanup daily
     setInterval(cleanupSoldoutProducts, 24 * 60 * 60 * 1000);
-
-    startWhatsApp();
 
     const autoSubmitExpiredAttempts = async () => {
       const key = 'exam-auto-submit';
