@@ -3,6 +3,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
+import { SecuritySession } from '../src/models/Security.js';
 import bcrypt from 'bcryptjs';
 import app from '../src/app.js';
 import User from '../src/models/User.js';
@@ -15,7 +16,11 @@ process.env.WHATSAPP_ENABLED = 'true';
 
 const secret = process.env.JWT_SECRET || 'ahub-dev-secret';
 let server, baseUrl, sector, rab, farmer, teammate, otherFarmer, sectorToken, rabToken, farmerToken, teammateToken, otherFarmerToken;
-const tokenFor = user => jwt.sign({ sub: String(user._id), portal: user.portal, role: user.role, tokenVersion: 0 }, secret, { expiresIn: '1h' });
+const tokenFor = async user => {
+  const sessionId = `test-session-${user._id}`;
+  await SecuritySession.create({ sessionId, userId: user._id, portal: user.portal, device: 'CI test session', expiresAt: new Date(Date.now() + 60 * 60 * 1000) });
+  return jwt.sign({ sub: String(user._id), portal: user.portal, role: user.role, tokenVersion: 0, sid: sessionId }, secret, { expiresIn: '1h' });
+};
 const api = async (path, { token, method = 'GET', body, key } = {}) => {
   const response = await fetch(`${baseUrl}/api/learning${path}`, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}), ...(key ? { 'Idempotency-Key': key } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
   return { status: response.status, body: await response.json() };
@@ -32,7 +37,7 @@ before(async () => {
   farmer = await User.create({ fullName: 'Farmer A', email: 'farmer@test.invalid', phone: '+250700000003', passwordHash: 'test', portal: 'farmer', role: 'farmer', status: 'active', sector: 'Sector A', regionScope: 'Sector A', enterpriseIds: ['Maize'], tokenVersion: 0 });
   teammate = await User.create({ fullName: 'Farmer A2', email: 'farmer3@test.invalid', phone: '+250700000005', passwordHash: 'test', portal: 'farmer', role: 'farmer', status: 'active', sector: 'Sector A', regionScope: 'Sector A', enterpriseIds: ['Maize'], tokenVersion: 0 });
   otherFarmer = await User.create({ fullName: 'Farmer B', email: 'farmer2@test.invalid', phone: '+250700000004', passwordHash: 'test', portal: 'farmer', role: 'farmer', status: 'active', sector: 'Sector B', regionScope: 'Sector B', enterpriseIds: ['Maize'], tokenVersion: 0 });
-  sectorToken = tokenFor(sector); rabToken = tokenFor(rab); farmerToken = tokenFor(farmer); teammateToken = tokenFor(teammate); otherFarmerToken = tokenFor(otherFarmer);
+  [sectorToken, rabToken, farmerToken, teammateToken, otherFarmerToken] = await Promise.all([tokenFor(sector), tokenFor(rab), tokenFor(farmer), tokenFor(teammate), tokenFor(otherFarmer)]);
 });
 after(async () => { if (server) await new Promise(resolve => server.close(resolve)); await mongoose.connection.dropDatabase(); await mongoose.disconnect(); });
 
@@ -104,9 +109,9 @@ test('expired exam attempts auto-submit the last saved answers on the next serve
 
 test('learning endpoints require active authentication', async () => { assert.equal((await api('/courses')).status, 401); });
 
-test('enabled WhatsApp MFA sends a code and enforces a five-minute sign-in challenge', async () => {
-  const user = await User.create({ fullName: 'MFA Farmer', email: 'mfa@test.invalid', phone: '+250700000006', passwordHash: await bcrypt.hash('GoodPass!2026', 4), portal: 'farmer', role: 'farmer', status: 'active', sector: 'Sector A', regionScope: 'Sector A', tokenVersion: 0 });
-  const credentials = { role: 'farmer', email: user.email, password: 'GoodPass!2026' };
+test('enabled WhatsApp MFA sends a code and enforces a five-minute official sign-in challenge', async () => {
+  const user = await User.create({ fullName: 'MFA Sector Officer', email: 'mfa@test.invalid', phone: '+250700000006', passwordHash: await bcrypt.hash('GoodPass!2026', 4), portal: 'sector', role: 'sector', status: 'active', sector: 'Sector A', regionScope: 'Sector A', tokenVersion: 0 });
+  const credentials = { role: 'sector', email: user.email, password: 'GoodPass!2026' };
   const challenge = await authApi('/login', credentials); assert.equal(challenge.status, 200); assert.equal(challenge.body.mfaRequired, true); assert.equal(challenge.body.delivery, 'whatsapp'); assert.equal(challenge.body.expiresInSeconds, 300);
   const decoded = jwt.decode(challenge.body.challengeToken); assert.equal(decoded.exp - decoded.iat, 300);
   const code = getLastTestOtp(); assert.match(code, /^\d{6}$/);
@@ -114,10 +119,10 @@ test('enabled WhatsApp MFA sends a code and enforces a five-minute sign-in chall
   assert.equal((await authApi('/login/verify-mfa', { challengeToken: challenge.body.challengeToken, code })).status, 401);
 });
 
-test('WhatsApp MFA can be paused while the provider is being configured', async () => {
-  const user = await User.create({ fullName: 'Paused MFA Farmer', email: 'paused-mfa@test.invalid', phone: '+250700000007', passwordHash: await bcrypt.hash('GoodPass!2026', 4), portal: 'farmer', role: 'farmer', status: 'active', sector: 'Sector A', regionScope: 'Sector A', tokenVersion: 0 });
+test('official sign-in fails closed while WhatsApp MFA transport is unavailable', async () => {
+  const user = await User.create({ fullName: 'MFA Pending Officer', email: 'paused-mfa@test.invalid', phone: '+250700000007', passwordHash: await bcrypt.hash('GoodPass!2026', 4), portal: 'sector', role: 'sector', status: 'active', sector: 'Sector A', regionScope: 'Sector A', tokenVersion: 0 });
   process.env.WHATSAPP_ENABLED = 'false';
-  const login = await authApi('/login', { role: 'farmer', email: user.email, password: 'GoodPass!2026' });
+  const login = await authApi('/login', { role: 'sector', email: user.email, password: 'GoodPass!2026' });
   process.env.WHATSAPP_ENABLED = 'true';
-  assert.equal(login.status, 200); assert.ok(login.body.token); assert.equal(login.body.mfaRequired, undefined);
+  assert.equal(login.status, 503); assert.match(login.body.message, /Multi-factor authentication is required/); assert.equal(login.body.token, undefined);
 });

@@ -11,6 +11,31 @@ import { getFourDayForecast, resolveLocation } from '../services/weather.js';
 import { ai } from '../lib/gemini.js';
 
 const router = express.Router();
+
+// Public chatbot protection: 12 requests per IP per minute.
+const publicAssistantWindows = new Map();
+const publicAssistantLimiter = (req, res, next) => {
+  const key = req.ip || req.socket.remoteAddress || 'unknown';
+  const now = Date.now();
+  const windowMs = 60_000;
+  const maxRequests = 12;
+  let entry = publicAssistantWindows.get(key);
+  if (!entry || now - entry.startedAt >= windowMs) {
+    entry = { startedAt: now, count: 0 };
+    publicAssistantWindows.set(key, entry);
+  }
+  if (entry.count >= maxRequests) {
+    return res.status(429).json({ message: 'Too many messages. Please wait a minute and try again.' });
+  }
+  entry.count += 1;
+  if (publicAssistantWindows.size > 5000) {
+    for (const [ip, value] of publicAssistantWindows) {
+      if (now - value.startedAt >= windowMs) publicAssistantWindows.delete(ip);
+    }
+  }
+  next();
+};
+
 const asyncRoute = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 // Multer for product images
@@ -95,6 +120,33 @@ const notify = (userId, title, body, entityType, entityId) => Notification.creat
 const notifySector = async (sectorName, title, body, entityType, entityId) => { const vets = await User.find({ portal: 'sector', status: 'active', $or: [{ sector: sectorName }, { regionScope: sectorName }] }).distinct('_id'); if (vets.length) await Notification.insertMany(vets.map(userId => ({ userId, title, body, entityType, entityId }))); };
 const isTimeoutError = error => [408, 504].includes(Number(error?.status)) || error?.name === 'TimeoutError' || error?.name === 'AbortError' || /timed? ?out|timeout|deadline exceeded|operation was aborted/i.test(error?.message || '') || ['ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'ECONNABORTED'].includes(error?.cause?.code);
 const logGeminiError = (model, error) => console.error('Gemini request failed', { model, status: error?.status, message: error?.message, causeCode: error?.cause?.code, causeMessage: error?.cause?.message });
+const isDateTimeQuestion = question => /\\b(what|which|tell me|give me|current|today'?s?|today|date|day|time|calendar)\\b/i.test(question)
+  && /\\b(date|day|time|today|now|calendar)\\b/i.test(question);
+const getKigaliDateAnswer = () => {
+  const now = new Date();
+  const date = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Kigali', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+  }).format(now);
+  const time = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Kigali', hour: '2-digit', minute: '2-digit', hour12: false,
+  }).format(now);
+  return `Today is ${date}. The current time in Rwanda (Africa/Kigali, UTC+2) is ${time}.`;
+};
+const getAssistantGrounding = response => {
+  const metadata = response?.candidates?.[0]?.groundingMetadata;
+  const sources = (metadata?.groundingChunks || [])
+    .map(chunk => chunk?.web)
+    .filter(web => typeof web?.uri === 'string' && /^https:\/\//i.test(web.uri))
+    .map(web => ({ title: String(web.title || new URL(web.uri).hostname).slice(0, 180), uri: web.uri }))
+    .filter((source, index, all) => all.findIndex(item => item.uri === source.uri) === index)
+    .slice(0, 8);
+  return {
+    sources,
+    searchWidgetHtml: typeof metadata?.searchEntryPoint?.renderedContent === 'string'
+      ? metadata.searchEntryPoint.renderedContent
+      : null,
+  };
+};
 
 async function generateGuideBook(unitData, user) {
   const category = unitData.category || (unitData.cropName ? 'plants' : 'animals');
@@ -755,9 +807,68 @@ router.get('/notifications', auth, asyncRoute(async (req, res) => data(res, awai
 router.patch('/notifications/:id/read', auth, asyncRoute(async (req, res) => { const item = await Notification.findOneAndUpdate({ _id: req.params.id, userId: req.user._id }, { $set: { readAt: new Date() } }, { new: true }); if (!item) return hide(res); data(res, item); }));
 router.patch('/notifications/:id/unread', auth, asyncRoute(async (req, res) => { const item = await Notification.findOneAndUpdate({ _id: req.params.id, userId: req.user._id }, { $unset: { readAt: 1 } }, { new: true }); if (!item) return hide(res); data(res, item); }));
 router.delete('/notifications/:id', auth, asyncRoute(async (req, res) => { const item = await Notification.findOneAndDelete({ _id: req.params.id, userId: req.user._id }); if (!item) return hide(res); data(res, { deleted: true }); }));
+router.post('/assistant/public', publicAssistantLimiter, asyncRoute(async (req, res) => {
+  const question = String(req.body.question || '').trim();
+  if (!question || question.length > 4000) {
+    return res.status(400).json({ message: 'Enter a question of 1 to 4,000 characters.' });
+  }
+  if (isDateTimeQuestion(question)) {
+    return data(res, { answer: getKigaliDateAnswer(), sources: [], searchWidgetHtml: null }, 200);
+  }
+
+  const primaryModel = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+  const fallbackModel = process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash-lite';
+  const currentKigaliDateTime = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Kigali', dateStyle: 'full', timeStyle: 'short',
+  }).format(new Date());
+  const systemInstruction = `You are AHub Assistant, the public AI assistant for AHub, an agriculture and market platform serving Rwanda. Answer naturally and specifically, not with canned FAQ text. You can explain AHub's public features (farmer and customer registration, marketplace, product orders, messaging, and how the platform connects farmers with buyers) and provide practical general education about crops, soil, irrigation, pests, livestock, poultry, post-harvest handling, and farm planning. Give step-by-step answers and ask a focused follow-up when the question lacks important context. Match the user's language: English, Kinyarwanda, or French. When relevant, explain that local advice depends on the user's district, sector, crop or animal, and production stage. The current date and time in Rwanda (Africa/Kigali), verified by the server clock, is ${currentKigaliDateTime}; answer date/time questions directly using this value. You can use Google Search to retrieve current public information whenever the question depends on recent facts, official guidance, market information, weather context, crop disease alerts, or information you are unsure about. Prefer Rwanda-specific and authoritative sources such as MINAGRI, RAB, Meteo Rwanda, and recognized research or extension organizations. Distinguish verified current information from general guidance, and include source links when search results are used. If a live search is unavailable or finds no reliable evidence, say so rather than pretending to have searched. Do not claim access to private accounts or dashboards. Never invent current market prices, weather, government loan terms, official announcements, or product availability. Never prescribe pesticide, veterinary medicine, or vaccination doses; advise checking the approved product label and consulting a qualified sector officer. If unsure, say so clearly and give the safest next step.`;
+
+  const generate = model => ai.models.generateContent({
+    model,
+    contents: [{ role: 'user', parts: [{ text: question }] }],
+    config: {
+      systemInstruction,
+      tools: [{ googleSearch: {} }],
+      thinkingConfig: { thinkingLevel: 'LOW' },
+      temperature: 1,
+      maxOutputTokens: 1400,
+    },
+  });
+
+  let model = primaryModel;
+  let response;
+  try {
+    response = await generate(primaryModel);
+  } catch (error) {
+    logGeminiError(primaryModel, error);
+    const retryable = isTimeoutError(error) || [404, 429, 500, 502, 503, 504].includes(Number(error?.status));
+    if (!retryable) {
+      return res.status(error.status || 502).json({ message: 'AHub AI could not complete that request. Please try again later.' });
+    }
+    model = fallbackModel;
+    try {
+      response = await generate(fallbackModel);
+    } catch (fallbackError) {
+      logGeminiError(fallbackModel, fallbackError);
+      return res.status(fallbackError.status || 502).json({ message: 'AHub AI is temporarily unavailable. Please try again later.' });
+    }
+  }
+
+  const answer = String(response.text || '').trim();
+  if (!answer) return res.status(502).json({ message: 'AHub AI returned an empty response. Please try again.' });
+  const grounding = getAssistantGrounding(response);
+  console.info('Public Gemini response generated', { model, grounded: grounding.sources.length > 0 });
+  return data(res, { answer, ...grounding }, 200);
+}));
+
 router.post('/assistant', auth, roles('farmer', 'customer'), asyncRoute(async (req, res) => {
   const question = String(req.body.question || '').trim();
   if (!question || question.length > 4000) return res.status(400).json({ message: 'Enter a question of 1 to 4,000 characters.' });
+  if (isDateTimeQuestion(question)) {
+    const answer = getKigaliDateAnswer();
+    const turn = await AssistantTurn.create({ userId: req.user._id, question, answer, topic: 'general' });
+    return data(res, { ...turn.toObject(), sources: [], searchWidgetHtml: null }, 201);
+  }
   const priorTurns = await AssistantTurn.find({ userId: req.user._id }).sort({ createdAt: -1 }).limit(8).lean();
   const history = priorTurns.reverse().flatMap(turn => [
     { role: 'user', parts: [{ text: turn.question }] },
@@ -770,10 +881,11 @@ router.post('/assistant', auth, roles('farmer', 'customer'), asyncRoute(async (r
     model,
     contents: [...history, { role: 'user', parts: [{ text: question }] }],
     config: {
-      systemInstruction: `You are AHub, a patient agriculture and farming educator for farmers and agricultural customers. Answer questions about crop production, soil, irrigation, pests and disease, livestock, poultry, post-harvest handling, markets, farm planning, and agricultural loans. Give clear, practical, step-by-step guidance suited to Rwanda when relevant. Match the user's language (English, Kinyarwanda, or French). Use the farmer's region when relevant: ${location || 'Rwanda'}. Use the user's saved crops and livestock as context: ${(req.user.enterpriseIds || []).join(', ') || 'not specified'}. Keep the conversation as a continuing learning session and refer to prior turns when useful. Be honest when details are uncertain; never invent government loan terms, prices, or programs. For pesticide, veterinary medicine, or vaccination dosing, do not guess a dose: advise checking the product label and consulting a qualified sector veterinary or agriculture officer. Structure useful answers with short headings or steps.`,
+      systemInstruction: `You are AHub, a patient agriculture and farming educator for farmers and agricultural customers. Answer questions about crop production, soil, irrigation, pests and disease, livestock, poultry, post-harvest handling, markets, farm planning, and agricultural loans. Give clear, practical, step-by-step guidance suited to Rwanda when relevant. Match the user's language (English, Kinyarwanda, or French). Use the farmer's region when relevant: ${location || 'Rwanda'}. Use the user's saved crops and livestock as context: ${(req.user.enterpriseIds || []).join(', ') || 'not specified'}. The current date and time in Rwanda (Africa/Kigali), verified by the server clock, is ${new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Kigali', dateStyle: 'full', timeStyle: 'short' }).format(new Date())}; answer date/time questions directly. Use Google Search for up-to-date public information when recent facts, official advice, market information, weather context, disease alerts, or uncertain details matter. Prefer authoritative Rwanda sources including MINAGRI, RAB, and Meteo Rwanda. Cite useful sources in the answer and distinguish current verified information from general guidance. If search is unavailable or inconclusive, say so. Keep the conversation as a continuing learning session and refer to prior turns when useful. Never invent government loan terms, prices, or programs. For pesticide, veterinary medicine, or vaccination dosing, do not guess a dose: advise checking the product label and consulting a qualified sector veterinary or agriculture officer. Structure useful answers with short headings or steps.`,
+      tools: [{ googleSearch: {} }],
       thinkingConfig: { thinkingLevel: 'LOW' },
-      temperature: 0.45,
-      maxOutputTokens: 1200,
+      temperature: 1,
+      maxOutputTokens: 1400,
     },
   });
   let model = primaryModel;
@@ -782,7 +894,7 @@ router.post('/assistant', auth, roles('farmer', 'customer'), asyncRoute(async (r
     response = await request(primaryModel);
   } catch (error) {
     logGeminiError(primaryModel, error);
-    if (!isTimeoutError(error)) return res.status(error.status || 502).json({ message: 'AHub is not available right now. Please try again later.' });
+    if (!(isTimeoutError(error) || [404, 429, 500, 502, 503, 504].includes(Number(error?.status)))) return res.status(error.status || 502).json({ message: 'AHub is not available right now. Please try again later.' });
     model = fallbackModel;
     try {
       response = await request(fallbackModel);
@@ -795,7 +907,9 @@ router.post('/assistant', auth, roles('farmer', 'customer'), asyncRoute(async (r
   if (!answer) return res.status(502).json({ message: 'AHub is not available right now. Please try again later.' });
   console.info('Gemini response generated', { model });
   const turn = await AssistantTurn.create({ userId: req.user._id, question, answer, topic: /loan|credit|finance/i.test(question) ? 'loan' : 'agriculture' });
-  data(res, turn, 201);
+  const grounding = getAssistantGrounding(response);
+  console.info('Gemini response generated', { model, grounded: grounding.sources.length > 0 });
+  data(res, { ...turn.toObject(), ...grounding }, 201);
 }));
 router.get('/assistant/history', auth, roles('farmer', 'customer'), asyncRoute(async (req, res) => data(res, await AssistantTurn.find({ userId: req.user._id }).sort({ createdAt: 1 }))));
 router.delete('/assistant/history', auth, roles('farmer', 'customer'), asyncRoute(async (req, res) => {

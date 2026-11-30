@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from "react"
+import { API_BASE_URL } from "../lib/apiBase"
 import {
   Plus,
   Search,
@@ -33,6 +34,8 @@ export interface ChatMessage {
   content: string
   createdAt: string
   rating?: "like" | "dislike" | null
+  sources?: { title: string; uri: string }[]
+  searchWidgetHtml?: string | null
 }
 
 export interface ChatSession {
@@ -275,7 +278,7 @@ export function AIChat() {
     setIsLoading(true)
 
     try {
-      const response = await fetch("/api/operations/assistant", {
+      const response = await fetch(`${API_BASE_URL}/api/operations/assistant`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -284,17 +287,18 @@ export function AIChat() {
         body: JSON.stringify({ question: promptText }),
       })
 
-      const data = await response.json()
-      const answerContent =
-        data.data?.answer ||
-        data.message ||
-        "Sorry, I could not generate a response. Please try again."
+      const data = await response.json().catch(() => ({}))
+      const answerContent = response.ok
+        ? data.data?.answer || "AHub AI returned an empty response. Please try again."
+        : data.message || "AHub AI is temporarily unavailable. Please try again."
 
       const assistantMsg: ChatMessage = {
         id: `msg_asst_${Date.now()}`,
         role: "assistant",
         content: answerContent,
         createdAt: new Date().toISOString(),
+        sources: Array.isArray(data.data?.sources) ? data.data.sources : [],
+        searchWidgetHtml: data.data?.searchWidgetHtml || null,
       }
 
       setSessions((prevSessions) => {
@@ -870,6 +874,32 @@ export function AIChat() {
                           }`}
                         >
                           {msg.content}
+                          {!isUser && msg.sources && msg.sources.length > 0 && (
+                            <div className="mt-3 pt-2 border-t border-slate-200 space-y-1.5">
+                              <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Web sources</p>
+                              {msg.sources.map((source, sourceIndex) => (
+                                <a
+                                  key={source.uri || sourceIndex}
+                                  href={source.uri}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="block text-xs text-emerald-700 underline break-all"
+                                >
+                                  {source.title}
+                                </a>
+                              ))}
+                            </div>
+                          )}
+                          {!isUser && msg.searchWidgetHtml && (
+                            <iframe
+                              title="Google Search suggestions"
+                              srcDoc={msg.searchWidgetHtml}
+                              sandbox="allow-scripts allow-popups"
+                              referrerPolicy="no-referrer"
+                              className="mt-2 w-full rounded-lg border border-slate-200 bg-white"
+                              style={{ height: 112 }}
+                            />
+                          )}
                         </div>
                       )}
 

@@ -6,7 +6,7 @@ export const BACKGROUND_IMAGES = [
   "/Background/optimized/pexels-christina99999-32113416.webp",
   "/Background/optimized/pexels-dendoktoor-12048200.webp",
   "/Background/optimized/pexels-minan1398-1093837.webp",
-  "/Background/optimized/pexels-chi-n-ba-3626645-18462676.webp",
+  "/Background/pexels-chi-n-ba-3626645-18462676.webp",
 ]
 
 // 2 minutes in milliseconds as specified in redesign requirements

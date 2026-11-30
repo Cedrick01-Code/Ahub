@@ -20,6 +20,20 @@ permissions:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ ping: 1 })'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      JWT_SECRET: test-only-ci-secret-that-is-long-enough-32-chars
+      MFA_ENCRYPTION_KEY: test-only-mfa-encryption-key-that-is-long-enough
+      MONGODB_URI: mongodb://127.0.0.1:27017/ahub_test
     defaults:
       run:
         working-directory: backend

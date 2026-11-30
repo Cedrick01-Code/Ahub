@@ -44,6 +44,9 @@ export const authenticatedAuthApi = async <T,>(
 export interface AuthResult {
   token?: string
   mfaRequired?: boolean
+  maskedPhone?: string
+  maskedEmail?: string
+  delivery?: string
   mfaSetupRequired?: boolean
   challengeToken?: string
   setupToken?: string
