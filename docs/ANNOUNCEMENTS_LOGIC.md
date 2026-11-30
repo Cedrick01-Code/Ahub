@@ -211,3 +211,6 @@ Automated tests were added at `backend/test/announcementNotifications.test.js` f
 - `Frontend/src/pages/FarmerFullPages.tsx` contains the Updates reader and an older shared announcement manager. Farmers/customers are read-only in that panel; staff roles sector/district/province/RAB receive management controls.
 - `Frontend/src/PortalWorkspace.tsx` contains another legacy announcement panel with a `level` audience field and publish/archive action routes.
 - The two management UIs use different endpoint/state patterns. Backend route/model behavior must be inspected and unified before claiming scheduled delivery, audience fan-out, acknowledgements, revision history, or full audit behavior is complete.
+
+
+CI validation mirror: this branch carries the same frontend and backend implementation as PR #18 so the repository push workflow can run against the full change set.
