@@ -147,42 +147,27 @@ function GlobalSearch({ portal }: { portal: string }) {
   const navigate = useNavigate()
 
   const topics = useMemo(
-    () => [
-      {
-        path: `/${portal}/announcements`,
-        title: "Regional Announcements & Bulletins",
-        keywords: "announcement news update bulletin alert notice",
-      },
-      {
-        path: `/${portal}/learning`,
-        title: "Agricultural Courses & Learning Desk",
-        keywords: "course learning quiz exam lesson education rab",
-      },
-      {
-        path: `/${portal}/tasks`,
-        title: "Daily Field Tasks & Submissions",
-        keywords: "task work daily field assignment grade",
-      },
-      {
-        path: `/${portal}/vet-requests`,
-        title: "Veterinary Visit Requests",
-        keywords: "vet animal livestock disease doctor visit",
-      },
-      {
-        path: `/${portal}/weather`,
-        title: "Weather & Sector Forecast",
-        keywords: "weather rain temperature forecast climate",
-      },
-      {
-        path: `/${portal}/problems`,
-        title: "Reported Farm Issues & Outbreaks",
-        keywords: "problem issue pest disease report infestation",
-      },
-      {
-        path: `/${portal}/farmers`,
-        title: "Farmers Directory & Jurisdiction",
-        keywords: "farmer list user sector district account",
-      },
+    () => portal === "nsg" ? [
+      { path: "/nsg/overview", title: "Security overview", keywords: "dashboard posture security operations" },
+      { path: "/nsg/authorization", title: "Account authorization", keywords: "RAB admin approvals privileged accounts" },
+      { path: "/nsg/events", title: "Security events", keywords: "threat monitoring login suspicious events" },
+      { path: "/nsg/incidents", title: "Incident management", keywords: "investigate response evidence case" },
+      { path: "/nsg/audit-logs", title: "Audit logs", keywords: "audit trail history accountability" },
+      { path: "/nsg/access-control", title: "Access control", keywords: "roles permissions user accounts" },
+      { path: "/nsg/sessions", title: "Session management", keywords: "devices revoke logout sessions" },
+      { path: "/nsg/authentication", title: "Authentication security", keywords: "MFA password failed login lockout" },
+      { path: "/nsg/system-health", title: "System health", keywords: "API database backups background jobs" },
+      { path: "/nsg/alerts", title: "Security alerts", keywords: "notifications critical warning" },
+      { path: "/nsg/reports", title: "Reports and compliance", keywords: "export compliance report" },
+      { path: "/nsg/settings", title: "Security policies", keywords: "policy configuration settings" },
+    ] : [
+      { path: `/${portal}/announcements`, title: "Regional Announcements & Bulletins", keywords: "announcement news update bulletin alert notice" },
+      { path: `/${portal}/learning`, title: "Agricultural Courses & Learning Desk", keywords: "course learning quiz exam lesson education rab" },
+      { path: `/${portal}/tasks`, title: "Daily Field Tasks & Submissions", keywords: "task work daily field assignment grade" },
+      { path: `/${portal}/vet-requests`, title: "Veterinary Visit Requests", keywords: "vet animal livestock disease doctor visit" },
+      { path: `/${portal}/weather`, title: "Weather & Sector Forecast", keywords: "weather rain temperature forecast climate" },
+      { path: `/${portal}/problems`, title: "Reported Farm Issues & Outbreaks", keywords: "problem issue pest disease report infestation" },
+      { path: `/${portal}/farmers`, title: "Farmers Directory & Jurisdiction", keywords: "farmer list user sector district account" },
     ],
     [portal],
   )
