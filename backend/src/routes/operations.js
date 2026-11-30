@@ -648,7 +648,7 @@ router.post('/announcements', auth, roles('sector', 'district', 'province', 'rab
 
   const announcement = await Announcement.create(announcementData);
   if (announcement.status === 'published') {
-    await notifyAnnouncementRecipients(announcement);
+    await notifyAnnouncementRecipients(announcement, { UserModel: User, NotificationModel: Notification });
   }
   data(res, announcement, 201);
 }));
@@ -712,7 +712,7 @@ const { title, body, priority, status, publishAt, expiresAt } = req.body;
   const updated = await Announcement.findByIdAndUpdate(req.params.id, updates, { new: true }).populate('authorId', 'fullName portal');
   if (updated.status === 'published') {
     // Re-running this update safely retries delivery if an earlier fan-out failed.
-    await notifyAnnouncementRecipients(updated);
+    await notifyAnnouncementRecipients(updated, { UserModel: User, NotificationModel: Notification });
   }
   data(res, updated);
 }));
