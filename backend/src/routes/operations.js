@@ -120,6 +120,18 @@ const notify = (userId, title, body, entityType, entityId) => Notification.creat
 const notifySector = async (sectorName, title, body, entityType, entityId) => { const vets = await User.find({ portal: 'sector', status: 'active', $or: [{ sector: sectorName }, { regionScope: sectorName }] }).distinct('_id'); if (vets.length) await Notification.insertMany(vets.map(userId => ({ userId, title, body, entityType, entityId }))); };
 const isTimeoutError = error => [408, 504].includes(Number(error?.status)) || error?.name === 'TimeoutError' || error?.name === 'AbortError' || /timed? ?out|timeout|deadline exceeded|operation was aborted/i.test(error?.message || '') || ['ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'ECONNABORTED'].includes(error?.cause?.code);
 const logGeminiError = (model, error) => console.error('Gemini request failed', { model, status: error?.status, message: error?.message, causeCode: error?.cause?.code, causeMessage: error?.cause?.message });
+const isDateTimeQuestion = question => /\\b(what|which|tell me|give me|current|today'?s?|today|date|day|time|calendar)\\b/i.test(question)
+  && /\\b(date|day|time|today|now|calendar)\\b/i.test(question);
+const getKigaliDateAnswer = () => {
+  const now = new Date();
+  const date = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Kigali', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+  }).format(now);
+  const time = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Kigali', hour: '2-digit', minute: '2-digit', hour12: false,
+  }).format(now);
+  return `Today is ${date}. The current time in Rwanda (Africa/Kigali, UTC+2) is ${time}.`;
+};
 const getAssistantGrounding = response => {
   const metadata = response?.candidates?.[0]?.groundingMetadata;
   const sources = (metadata?.groundingChunks || [])
@@ -800,6 +812,9 @@ router.post('/assistant/public', publicAssistantLimiter, asyncRoute(async (req, 
   if (!question || question.length > 4000) {
     return res.status(400).json({ message: 'Enter a question of 1 to 4,000 characters.' });
   }
+  if (isDateTimeQuestion(question)) {
+    return data(res, { answer: getKigaliDateAnswer(), sources: [], searchWidgetHtml: null }, 200);
+  }
 
   const primaryModel = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
   const fallbackModel = process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash-lite';
@@ -849,6 +864,11 @@ router.post('/assistant/public', publicAssistantLimiter, asyncRoute(async (req, 
 router.post('/assistant', auth, roles('farmer', 'customer'), asyncRoute(async (req, res) => {
   const question = String(req.body.question || '').trim();
   if (!question || question.length > 4000) return res.status(400).json({ message: 'Enter a question of 1 to 4,000 characters.' });
+  if (isDateTimeQuestion(question)) {
+    const answer = getKigaliDateAnswer();
+    const turn = await AssistantTurn.create({ userId: req.user._id, question, answer, topic: 'general' });
+    return data(res, { ...turn.toObject(), sources: [], searchWidgetHtml: null }, 201);
+  }
   const priorTurns = await AssistantTurn.find({ userId: req.user._id }).sort({ createdAt: -1 }).limit(8).lean();
   const history = priorTurns.reverse().flatMap(turn => [
     { role: 'user', parts: [{ text: turn.question }] },
