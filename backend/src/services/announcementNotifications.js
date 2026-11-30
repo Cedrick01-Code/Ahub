@@ -11,7 +11,7 @@ export const isAnnouncementVisibleToUser = (user, announcement) => {
     return false;
   }
 
-  if (announcement.level === 'national') return true;
+  if (announcement.level === 'national' || user.portal === 'rab') return true;
   if (staffPortals.includes(user.portal)) {
     if (announcement.level === 'province') {
       return Boolean(user.province) && same(user.province, announcement.province);
