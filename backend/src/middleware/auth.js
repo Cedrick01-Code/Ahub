@@ -31,6 +31,7 @@ const authenticateRequest = async (req, res, next) => {
   if (payload.sid) {
     const session = await SecuritySession.findOne({ sessionId: payload.sid, userId: user._id, status: 'active', expiresAt: { $gt: new Date() } }).select('_id');
     if (!session) return unauthorized(res);
+    await SecuritySession.updateOne({ sessionId: payload.sid, status: 'active', lastSeenAt: { $lt: new Date(Date.now() - 5 * 60 * 1000) } }, { $set: { lastSeenAt: new Date() } });
   }
   req.user = user;
   req.authUser = user;
