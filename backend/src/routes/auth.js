@@ -636,70 +636,8 @@ router.post('/login', async (req, res) => {
 
     const user = await User.findOne({
       portal,
-      $or: isEmailContact
-        ? [{ email: normalizedContact }]
-        : [{ phone: normalizedContact }, { fullName: new RegExp(`^${normalizedContact.replace(/[.*+?^${}()|[\]\\]/g, '\\    const user = await User.findOne({ portal, $or: [{ email: contact }, { phone: contact }] });')}import express from 'express';
-import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
-import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
-
-import User from '../models/User.js';
-import AccountRequest from '../models/AccountRequest.js';
-import { PORTAL_RULES } from '../utils/portalRules.js';
-import MfaChallenge from '../models/MfaChallenge.js';
-import { sendEmailOtp, emailStatus } from '../services/email.js';
-import { SecuritySession, SecurityEvent, SecurityAlert } from '../models/Security.js';
-import { AuditEvent } from '../models/Governance.js';
-
-const router = express.Router();
-
-const getTokenSecret = () => {
-  const secret = process.env.JWT_SECRET;
-  if (typeof secret !== 'string' || secret.length < 32) throw new Error('JWT_SECRET must be configured with at least 32 characters before authentication is used.');
-  return secret;
-};
-const tokenExpiry = process.env.JWT_EXPIRES_IN || '7d';
-
-const isOfficialRole = (portal) => !!PORTAL_RULES[portal] && PORTAL_RULES[portal].isOfficial;
-
-const makeAccessCode = () => `AHUB-${randomBytes(4).toString('hex').toUpperCase()}`;
-
-const recordApprovalAction = async (req, request, approved, reason = '') => {
-  const actor = req.authUser;
-  const action = approved ? 'account_request.approved' : 'account_request.rejected';
-  const metadata = { requestedPortal: request.portal, reason: String(reason || '').slice(0, 500) };
-  await Promise.all([
-    AuditEvent.create({ actorId: actor._id, actorPortal: actor.portal, action, resourceType: 'AccountRequest', resourceId: String(request._id), ipAddress: req.ip, userAgent: String(req.headers['user-agent'] || '').slice(0, 500), metadata }),
-    SecurityEvent.create({ eventType: `security.${action}`, severity: approved ? 'info' : 'medium', actorId: actor._id, actorName: actor.fullName, actorEmail: actor.email, actorPortal: actor.portal, description: `NSG / parent authority ${approved ? 'approved' : 'rejected'} a ${request.portal} account request.`, ipAddress: req.ip, userAgent: String(req.headers['user-agent'] || '').slice(0, 500), metadata }),
-  ]);
-};
-
-const getAuthenticatedUser = async (req) => {
-  const [scheme, token] = String(req.headers.authorization || '').split(' ');
-  if (scheme !== 'Bearer' || !token) return null;
-
-  try {
-    const payload = jwt.verify(token, getTokenSecret());
-    if (!payload.sid) return null;
-    const tokenVersion = Number.isInteger(payload.tokenVersion) ? payload.tokenVersion : 0;
-    const user = await User.findById(payload.sub);
-
-    if (!user || user.status !== 'active') return null;
-    if (Number(user.tokenVersion || 0) !== tokenVersion) return null;
-    if (payload.sid) {
-      const session = await SecuritySession.findOne({ sessionId: payload.sid, userId: user._id, status: 'active', expiresAt: { $gt: new Date() } }).select('_id');
-      if (!session) return null;
-    }
-
-    return user;
-  } catch {
-    return null;
-  }
-};
-
-const requireAuth = async (req, res, next) => {
-  try {
-    const user = await getAuthenticatedUser(req);
+      $or: [{ email: normalizedContact }, { phone: normalizedContact }],
+    });
     if (!user) return res.status(401).json({ message: 'A valid active session is required.' });
     req.authUser = user;
     return next();
