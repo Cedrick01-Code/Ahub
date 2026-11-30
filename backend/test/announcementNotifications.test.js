@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildAnnouncementNotificationOperations,
+  isAnnouncementVisibleToUser,
+  resolveAnnouncementRecipients
+} from '../src/services/announcementNotifications.js';
+
+const announcement = {
+  _id: 'ann-100',
+  authorId: 'staff-1',
+  title: 'Vaccination campaign',
+  body: 'Vaccination starts Monday.',
+  level: 'local',
+  province: 'Eastern',
+  district: 'Kayonza',
+  sector: 'Ruhuha',
+  status: 'published',
+  priority: 'urgent'
+};
+
+const users = [
+  { _id: 'staff-1', portal: 'sector', status: 'active', province: 'Eastern', district: 'Kayonza', sector: 'Ruhuha' },
+  { _id: 'farmer-1', portal: 'farmer', status: 'active', province: 'Eastern', district: 'Kayonza', sector: 'Ruhuha' },
+  { _id: 'customer-1', portal: 'customer', status: 'active', province: 'Eastern', district: 'Kayonza', sector: 'Ruhuha' },
+  { _id: 'vet-1', portal: 'sector', status: 'active', province: 'Eastern', district: 'Kayonza', sector: 'Mukarange' },
+  { _id: 'farmer-2', portal: 'farmer', status: 'suspended', province: 'Eastern', district: 'Kayonza', sector: 'Ruhuha' },
+  { _id: 'nsg-1', portal: 'nsg', status: 'active', province: 'Eastern', district: 'Kayonza', sector: 'Ruhuha' }
+];
+
+test('sector announcement reaches matching active farmers, customers and sector staff only', () => {
+  const recipients = resolveAnnouncementRecipients(announcement, users);
+  assert.deepEqual(recipients.map(user => user._id), ['farmer-1', 'customer-1']);
+});
+
+test('announcement audience checks reject unpublished and out-of-region notices', () => {
+  assert.equal(isAnnouncementVisibleToUser(users[1], { ...announcement, status: 'draft' }), false);
+  assert.equal(isAnnouncementVisibleToUser(users[3], announcement), false);
+});
+
+test('national announcements reach all active supported portals except the author and NSG', () => {
+  const national = { ...announcement, level: 'national' };
+  const recipients = resolveAnnouncementRecipients(national, users);
+  assert.deepEqual(recipients.map(user => user._id), ['farmer-1', 'customer-1', 'vet-1']);
+});
+
+test('notification upserts use a stable per-announcement, per-recipient idempotency key', () => {
+  const recipients = resolveAnnouncementRecipients(announcement, users);
+  const operations = buildAnnouncementNotificationOperations(announcement, recipients);
+  assert.equal(operations.length, 2);
+  assert.equal(operations[0].updateOne.filter.dedupeKey, 'announcement:ann-100:farmer-1');
+  assert.equal(operations[0].updateOne.upsert, true);
+  assert.equal(operations[0].updateOne.update.$setOnInsert.entityType, 'announcement');
+  assert.match(operations[0].updateOne.update.$setOnInsert.title, /^Urgent announcement:/);
+});
