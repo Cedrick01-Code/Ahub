@@ -14,7 +14,19 @@ export const isAnnouncementVisibleToUser = (user, announcement) => {
   }
 
   if (announcement.level === 'national') return true;
-  if (staffPortals.includes(user.portal)) return canAccessRegion(user, announcement);
+  if (staffPortals.includes(user.portal)) {
+    if (announcement.level === 'province') {
+      return Boolean(user.province) && same(user.province, announcement.province);
+    }
+    if (announcement.level === 'district') {
+      if (user.portal === 'province') {
+        return Boolean(user.province) && same(user.province, announcement.province);
+      }
+      return Boolean(user.district) && same(user.district, announcement.district) &&
+        (!user.province || same(user.province, announcement.province));
+    }
+    return canAccessRegion(user, announcement);
+  }
 
   if (!['farmer', 'customer'].includes(user.portal)) return false;
   if (announcement.level === 'province') return Boolean(user.province) && same(user.province, announcement.province);
