@@ -7,7 +7,7 @@ import User from '../models/User.js';
 import AccountRequest from '../models/AccountRequest.js';
 import { PORTAL_RULES } from '../utils/portalRules.js';
 import MfaChallenge from '../models/MfaChallenge.js';
-import { sendWhatsAppOtp, whatsappStatus } from '../services/whatsapp.js';
+import { sendEmailOtp, emailStatus } from '../services/email.js';
 
 const router = express.Router();
 
@@ -512,16 +512,16 @@ const createMfaChallenge = async (user) => {
   const otpHash = createHmac('sha256', getTokenSecret()).update(`${jti}:${code}`).digest('hex');
   await MfaChallenge.create({ jti, userId: user._id, expiresAt, otpHash });
   try {
-    await sendWhatsAppOtp(user.phone, code, 5);
+    await sendEmailOtp(user.email, code, 5);
   } catch (error) {
     await MfaChallenge.deleteOne({ jti });
     throw error;
   }
   const challengeToken = jwt.sign({ sub: user._id, purpose: 'mfa_login', jti }, getTokenSecret(), { expiresIn: '5m' });
-  return { mfaRequired: true, delivery: 'whatsapp', maskedPhone: `${user.phone.slice(0, 3)}••••${user.phone.slice(-3)}`, challengeToken, expiresInSeconds: 300 };
+  return { mfaRequired: true, delivery: 'email', maskedEmail: user.email.replace(/^(.{1,2}).*(@.*)$/, '$1••••$2'), challengeToken, expiresInSeconds: 300 };
 };
 
-router.get('/whatsapp/status', (_req, res) => res.json(whatsappStatus()));
+router.get('/email/status', (_req, res) => res.json(emailStatus()));
 
 const completeLogin = async (user, res) => {
   user.tokenVersion = Number(user.tokenVersion || 0) + 1;
@@ -581,15 +581,15 @@ router.post('/login/verify-mfa', async (req, res) => {
     const expectedHash = Buffer.from(challenge.otpHash || '', 'hex');
     if (expectedHash.length !== submittedHash.length || !timingSafeEqual(expectedHash, submittedHash)) {
       await MfaChallenge.updateOne({ _id: challenge._id, consumedAt: null }, { $inc: { attempts: 1 } });
-      return res.status(401).json({ message: 'Invalid or expired WhatsApp code.' });
+      return res.status(401).json({ message: 'Invalid or expired email verification code.' });
     }
     const consumed = await MfaChallenge.findOneAndUpdate({ _id: challenge._id, consumedAt: null, expiresAt: { $gt: new Date() } }, { $set: { consumedAt: new Date() } }, { new: true });
     if (!consumed) return res.status(401).json({ message: 'The sign-in challenge has already been used or expired.' });
     return completeLogin(user, res);
   } catch (error) {
     if (error.name === 'JsonWebTokenError' || error.name === 'TokenExpiredError') return res.status(401).json({ message: 'The sign-in challenge expired. Enter your password again.' });
-    console.error('WhatsApp OTP verification error:', error);
-    return res.status(500).json({ message: 'Unable to verify the WhatsApp code.' });
+    console.error('Email OTP verification error:', error);
+    return res.status(500).json({ message: 'Unable to verify the email code.' });
   }
 });
 
