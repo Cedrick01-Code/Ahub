@@ -40,7 +40,7 @@ test('sector announcement reaches active recipients in the target sector and its
 
 test('announcement audience checks reject unpublished and out-of-region notices', () => {
   assert.equal(isAnnouncementVisibleToUser(users[1], { ...announcement, status: 'draft' }), false);
-  assert.equal(isAnnouncementVisibleToUser(users[6], announcement), false);
+  assert.equal(isAnnouncementVisibleToUser(users.find(user => user._id === 'vet-1'), announcement), false);
 });
 
 test('national announcements reach all active supported portals except the author and NSG', () => {
