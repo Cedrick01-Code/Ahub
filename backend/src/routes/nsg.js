@@ -243,7 +243,7 @@ router.get('/authentication', asyncRoute(async (_req, res) => {
     SecurityEvent.countDocuments({ eventType: 'auth.login.failed', occurredAt: { $gte: since } }),
     SecurityEvent.countDocuments({ eventType: 'auth.mfa.failed', occurredAt: { $gte: since } }),
     User.countDocuments({ mfaEnabled: true, portal: { $in: ['nsg', 'rab', 'province', 'district', 'sector'] } }),
-    SecurityEvent.find({ eventType: { $in: ['auth.login.success', 'auth.login.failed', 'auth.mfa.failed'] } }).sort({ occurredAt: -1 }).limit(30).lean(),
+    SecurityEvent.find({ eventType: { $in: ['auth.login.success', 'auth.login.failed', 'auth.login.locked', 'auth.login.new_device', 'auth.login.multiple_sessions', 'auth.mfa.failed', 'auth.mfa.unavailable'] } }).sort({ occurredAt: -1 }).limit(30).lean(),
   ]);
   res.json({ data: { successful, failed, mfaFailed, mfaUsers, latest, officialMfaRequired: true, whatsappOtpEnabled: process.env.WHATSAPP_ENABLED === 'true' } });
 }));
