@@ -38,7 +38,6 @@ import {
   CheckCircle2,
   CircleCheck,
   LogOut,
-  ShieldCheck,
   ArrowLeft,
 } from "lucide-react"
 import { FullPageLayout } from "../components/FullPageLayout"
