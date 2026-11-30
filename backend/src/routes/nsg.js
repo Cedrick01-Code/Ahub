@@ -4,7 +4,7 @@ import User from '../models/User.js';
 import AccountRequest from '../models/AccountRequest.js';
 import { AuditEvent } from '../models/Governance.js';
 import { authenticate, allowPortals } from '../middleware/auth.js';
-import { SecurityEvent, SecurityIncident, SecurityAlert, SecuritySession, SecurityPolicy, SecurityBackupRecord } from '../models/Security.js';
+import { SecurityEvent, SecurityIncident, SecurityAlert, SecuritySession, SecurityPolicy, SecurityBackupRecord, ApiRequestMetric } from '../models/Security.js';
 
 const router = express.Router();
 const asyncRoute = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -249,14 +249,17 @@ router.get('/authentication', asyncRoute(async (_req, res) => {
 router.get('/system-health', asyncRoute(async (_req, res) => {
   const dbState = mongoose.connection.readyState;
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
-  const [users, activeSessions, openIncidents, latestBackup, failedOperations24h, accessDenials24h] = await Promise.all([
+  const [users, activeSessions, openIncidents, latestBackup, failedOperations24h, accessDenials24h, requestTotals] = await Promise.all([
     User.countDocuments({}), SecuritySession.countDocuments({ status: 'active', expiresAt: { $gt: new Date() } }),
     SecurityIncident.countDocuments({ status: { $in: ['open', 'investigating', 'contained'] } }),
     SecurityBackupRecord.findOne().sort({ createdAt: -1 }).lean(),
     SecurityEvent.countDocuments({ eventType: 'api.request.failed', occurredAt: { $gte: since } }),
     SecurityEvent.countDocuments({ eventType: 'api.access.denied', occurredAt: { $gte: since } }),
+    ApiRequestMetric.aggregate([{ $match: { minuteBucket: { $gte: since } } }, { $group: { _id: null, total: { $sum: '$totalRequests' }, failed: { $sum: '$failedRequests' }, denied: { $sum: '$deniedRequests' } } }]),
   ]);
-  res.json({ data: { api: 'operational', database: dbState === 1 ? 'connected' : 'disconnected', databaseState: dbState, uptimeSeconds: Math.floor(process.uptime()), nodeVersion: process.version, environment: process.env.NODE_ENV || 'production', users, activeSessions, openIncidents, latestBackup, backupStatus: latestBackup?.status || 'not_recorded', failedOperations24h, accessDenials24h, checkedAt: new Date().toISOString() } });
+  const requestStats = requestTotals[0] || { total: 0, failed: 0, denied: 0 };
+  const errorRate24h = requestStats.total ? Number((requestStats.failed / requestStats.total * 100).toFixed(2)) : 0;
+  res.json({ data: { api: 'operational', database: dbState === 1 ? 'connected' : 'disconnected', databaseState: dbState, uptimeSeconds: Math.floor(process.uptime()), nodeVersion: process.version, environment: process.env.NODE_ENV || 'production', users, activeSessions, openIncidents, latestBackup, backupStatus: latestBackup?.status || 'not_recorded', failedOperations24h, accessDenials24h, requests24h: requestStats.total, errorRate24h, checkedAt: new Date().toISOString() } });
 }));
 
 router.get('/backups', asyncRoute(async (req, res) => {
