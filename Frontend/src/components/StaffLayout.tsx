@@ -19,6 +19,17 @@ import {
   LogOut,
   Home,
   User,
+  FileClock,
+  ShieldAlert,
+  Siren,
+  LockKeyhole,
+  Monitor,
+  Fingerprint,
+  Server,
+  Bell,
+  FileBarChart,
+  Settings,
+  UserRoundCheck,
 } from "lucide-react"
 import { NotificationBell } from "./NotificationBell"
 import { ToastProvider, useAnnounce } from "../lib/announce"
@@ -115,7 +126,18 @@ const portalNavItems: Record<string, NavItem[]> = {
     { label: "Account Requests", path: "/rab/account-requests", icon: Users },
   ],
   nsg: [
-    { label: "Account Requests", path: "/nsg/account-requests", icon: Users },
+    { label: "Overview", path: "/nsg/overview", icon: Activity },
+    { label: "Authorization", path: "/nsg/authorization", icon: UserRoundCheck },
+    { label: "Security Events", path: "/nsg/events", icon: ShieldAlert },
+    { label: "Incidents", path: "/nsg/incidents", icon: Siren },
+    { label: "Audit Logs", path: "/nsg/audit-logs", icon: FileClock },
+    { label: "Access Control", path: "/nsg/access-control", icon: LockKeyhole },
+    { label: "Sessions", path: "/nsg/sessions", icon: Monitor },
+    { label: "Authentication", path: "/nsg/authentication", icon: Fingerprint },
+    { label: "System Health", path: "/nsg/system-health", icon: Server },
+    { label: "Alerts", path: "/nsg/alerts", icon: Bell },
+    { label: "Reports", path: "/nsg/reports", icon: FileBarChart },
+    { label: "Settings", path: "/nsg/settings", icon: Settings },
   ],
 }
 
