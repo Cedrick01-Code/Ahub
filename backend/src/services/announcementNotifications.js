@@ -1,5 +1,3 @@
-import User from '../models/User.js';
-import { Notification } from '../models/Operations.js';
 import { canAccessRegion } from '../utils/regionAccess.js';
 
 const staffPortals = ['sector', 'district', 'province', 'rab'];
@@ -75,8 +73,11 @@ export const buildAnnouncementNotificationOperations = (announcement, recipients
 
 export const notifyAnnouncementRecipients = async (
   announcement,
-  { UserModel = User, NotificationModel = Notification } = {}
+  { UserModel, NotificationModel } = {}
 ) => {
+  if (!UserModel || !NotificationModel) {
+    throw new Error('UserModel and NotificationModel are required for notification delivery.');
+  }
   const users = await UserModel.find({
     status: 'active',
     portal: { $in: recipientPortals }
