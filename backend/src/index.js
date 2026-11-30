@@ -8,6 +8,7 @@ import { ExamAttempt } from './models/Learning.js';
 import { finalizeAttempt } from './routes/learning.js';
 import { startWhatsApp } from './services/whatsapp.js';
 import { Product } from './models/Operations.js';
+import { markJobStarted, markJobSucceeded, markJobFailed } from './services/jobHealth.js';
 
 const startServer = async () => {
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
@@ -21,7 +22,9 @@ const startServer = async () => {
 
     // Run cleanup of soldout products after DB connects
     async function cleanupSoldoutProducts() {
+      const key = 'soldout-product-cleanup';
       try {
+        await markJobStarted(key, 'Sold-out product cleanup');
         const fiveDaysAgo = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000);
         const result = await Product.deleteMany({
           status: 'soldout',
@@ -30,7 +33,9 @@ const startServer = async () => {
         if (result.deletedCount > 0) {
           console.log(`Auto-deleted ${result.deletedCount} soldout products older than 5 days`);
         }
+        await markJobSucceeded(key, 'Sold-out product cleanup');
       } catch (error) {
+        await markJobFailed(key, 'Sold-out product cleanup', error).catch(() => {});
         console.error('Cleanup soldout products failed:', error);
       }
     }
@@ -43,8 +48,16 @@ const startServer = async () => {
     startWhatsApp();
 
     const autoSubmitExpiredAttempts = async () => {
-      const expired = await ExamAttempt.find({ status: 'in_progress', deadlineAt: { $lte: new Date() } }).limit(100);
-      for (const attempt of expired) await finalizeAttempt(attempt);
+      const key = 'exam-auto-submit';
+      try {
+        await markJobStarted(key, 'Expired exam auto-submit');
+        const expired = await ExamAttempt.find({ status: 'in_progress', deadlineAt: { $lte: new Date() } }).limit(100);
+        for (const attempt of expired) await finalizeAttempt(attempt);
+        await markJobSucceeded(key, 'Expired exam auto-submit');
+      } catch (error) {
+        await markJobFailed(key, 'Expired exam auto-submit', error).catch(() => {});
+        throw error;
+      }
     };
     const autoSubmitTimer = setInterval(() => { void autoSubmitExpiredAttempts().catch(error => console.error('Exam auto-submit job failed:', error.message)); }, 5000);
     autoSubmitTimer.unref();

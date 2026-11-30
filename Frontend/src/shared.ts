@@ -87,7 +87,7 @@ export const PORTAL_CONFIGS: Record<PortalType, PortalConfig> = {
     loginPath: "/NSGtopsec",
     registerPath: "/register/NSGtopsec",
     activatePath: "/activate/NSGtopsec",
-    appPath: "/NSGtopsec/workspace",
+    appPath: "/nsg/overview",
     badgeKey: "nsgBadge",
     titleKey: "nsgTitle",
     descriptionKey: "nsgDescription",
