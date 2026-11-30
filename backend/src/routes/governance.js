@@ -18,6 +18,7 @@ const authenticate = asyncRoute(async (req, res, next) => {
   if (scheme !== 'Bearer' || !token) return res.status(401).json({ message: 'A valid active session is required.' });
   try {
     const payload = jwt.verify(token, secret);
+    if (!payload.sid) return res.status(401).json({ message: 'A valid active session is required.' });
     const user = await User.findById(payload.sub);
     if (!user || user.status !== 'active' || Number(user.tokenVersion || 0) !== Number(payload.tokenVersion || 0)) {
       return res.status(401).json({ message: 'A valid active session is required.' });
