@@ -46,6 +46,8 @@ export interface AuthResult {
   mfaRequired?: boolean
   mfaSetupRequired?: boolean
   challengeToken?: string
+  maskedEmail?: string
+  delivery?: string
   setupToken?: string
   secret?: string
   otpauthUrl?: string
