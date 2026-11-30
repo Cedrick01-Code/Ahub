@@ -551,11 +551,12 @@ const recordAuthEvent = async (req, eventType, severity, description, user = nul
       actorPortal: user?.portal || String(req.body?.role || '').slice(0, 40), description,
       ipAddress: req.ip, userAgent: String(req.headers['user-agent'] || '').slice(0, 500), metadata,
     });
-    if (eventType === 'auth.login.failed' && record.actorEmail) {
+    if (['auth.login.failed', 'auth.mfa.failed'].includes(eventType) && record.actorEmail) {
       const since = new Date(Date.now() - 15 * 60 * 1000);
       const failures = await SecurityEvent.countDocuments({ eventType, actorEmail: record.actorEmail, occurredAt: { $gte: since } });
       if (failures === 5) await SecurityAlert.create({
-        title: 'Repeated failed sign-ins', message: `Five failed sign-in attempts were recorded for ${record.actorEmail} within 15 minutes.`,
+        title: eventType === 'auth.mfa.failed' ? 'Repeated MFA verification failures' : 'Repeated failed sign-ins',
+        message: `Five ${eventType === 'auth.mfa.failed' ? 'MFA failures' : 'failed sign-in attempts'} were recorded for ${record.actorEmail} within 15 minutes.`,
         severity: 'high', source: 'authentication',
       });
     }
@@ -621,11 +622,15 @@ router.post('/login', async (req, res) => {
     user.lockedUntil = null;
     await user.save();
 
-    if (process.env.WHATSAPP_ENABLED !== 'true') {
-      return completeLogin(user, res, req);
+    if (PORTAL_RULES[portal]?.requiresMfa) {
+      if (process.env.WHATSAPP_ENABLED !== 'true') {
+        await recordAuthEvent(req, 'auth.mfa.unavailable', 'high', 'Official account sign-in blocked because the MFA delivery service is not enabled.', user);
+        return res.status(503).json({ message: 'Multi-factor authentication is required for official accounts. The platform operator must enable and connect the WhatsApp OTP service before this account can sign in.' });
+      }
+      return res.json(await createMfaChallenge(user));
     }
 
-    return res.json(await createMfaChallenge(user));
+    return completeLogin(user, res, req);
   } catch (error) {
     console.error('Login error:', error);
     res.status(503).json({ message: error.message || 'Unable to process the login request.' });
