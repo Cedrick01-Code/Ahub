@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
+import { SecuritySession } from '../models/Security.js';
 
 const unauthorized = (res) => res.status(401).json({ message: 'A valid active session is required.' });
 
@@ -27,6 +28,10 @@ const authenticateRequest = async (req, res, next) => {
     return unauthorized(res);
   }
 
+  if (payload.sid) {
+    const session = await SecuritySession.findOne({ sessionId: payload.sid, userId: user._id, status: 'active', expiresAt: { $gt: new Date() } }).select('_id');
+    if (!session) return unauthorized(res);
+  }
   req.user = user;
   req.authUser = user;
   return next();
