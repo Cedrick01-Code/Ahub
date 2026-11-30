@@ -44,10 +44,11 @@ export const authenticatedAuthApi = async <T,>(
 export interface AuthResult {
   token?: string
   mfaRequired?: boolean
-  mfaSetupRequired?: boolean
-  challengeToken?: string
+  maskedPhone?: string
   maskedEmail?: string
   delivery?: string
+  mfaSetupRequired?: boolean
+  challengeToken?: string
   setupToken?: string
   secret?: string
   otpauthUrl?: string

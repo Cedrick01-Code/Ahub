@@ -23,6 +23,7 @@ import { SectorVeterinaryDashboard } from "./portals/SectorVeterinaryDashboard"
 import { GuideMe } from "./portals/GuideMe"
 import { StaffLayout } from "./components/StaffLayout"
 import { CustomerLayout } from "./components/CustomerLayout"
+import { NsgSecurityPortal } from "./portals/NsgSecurityPortal"
 
 import { ArrowRight, ShieldCheck, Sprout, Users, MapPin } from "lucide-react"
 
@@ -620,25 +621,23 @@ function ProtectedRoutes() {
           />
         </Route>
 
-        {/* NSG Security Routes */}
-        <Route
-          path="/nsg"
-          element={<Navigate to="/nsg/account-requests" replace />}
-        />
-        <Route
-          path="/NSGtopsec/workspace"
-          element={<Navigate to="/nsg/account-requests" replace />}
-        />
+        {/* NSG Security Operations Center */}
+        <Route path="/nsg" element={<Navigate to="/nsg/overview" replace />} />
+        <Route path="/NSGtopsec/workspace" element={<Navigate to="/nsg/overview" replace />} />
         <Route element={<StaffLayout portal="nsg" />}>
-          <Route
-            path="/nsg/account-requests"
-            element={
-              <PortalWorkspace
-                portal="nsg"
-                onExit={() => navigate("/get-started")}
-              />
-            }
-          />
+          <Route path="/nsg/overview" element={<NsgSecurityPortal />} />
+          <Route path="/nsg/authorization" element={<NsgSecurityPortal />} />
+          <Route path="/nsg/account-requests" element={<Navigate to="/nsg/authorization" replace />} />
+          <Route path="/nsg/events" element={<NsgSecurityPortal />} />
+          <Route path="/nsg/incidents" element={<NsgSecurityPortal />} />
+          <Route path="/nsg/audit-logs" element={<NsgSecurityPortal />} />
+          <Route path="/nsg/access-control" element={<NsgSecurityPortal />} />
+          <Route path="/nsg/sessions" element={<NsgSecurityPortal />} />
+          <Route path="/nsg/authentication" element={<NsgSecurityPortal />} />
+          <Route path="/nsg/system-health" element={<NsgSecurityPortal />} />
+          <Route path="/nsg/alerts" element={<NsgSecurityPortal />} />
+          <Route path="/nsg/reports" element={<NsgSecurityPortal />} />
+          <Route path="/nsg/settings" element={<NsgSecurityPortal />} />
         </Route>
 
         {/* Customer Marketplace Routes */}

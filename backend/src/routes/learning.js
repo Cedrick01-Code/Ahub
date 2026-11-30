@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { randomInt, randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
 import User from '../models/User.js';
+import { SecuritySession } from '../models/Security.js';
 import { Assignment, AssignmentReceipt, Course, Exam, ExamAttempt, LearningAudit, LearningNotification, Submission, UploadAsset } from '../models/Learning.js';
 import { inspectStoredObject, signObjectUrl } from '../services/objectStorage.js';
 
@@ -16,8 +17,16 @@ const requireAuth = asyncRoute(async (req, res, next) => {
   if (scheme !== 'Bearer' || !token) return res.status(401).json({ message: 'A valid active session is required.' });
   try {
     const payload = jwt.verify(token, tokenSecret);
+    if (!payload.sid) return res.status(401).json({ message: 'A valid active session is required.' });
     const user = await User.findById(payload.sub);
     if (!user || user.status !== 'active' || Number(user.tokenVersion || 0) !== Number(payload.tokenVersion || 0)) return res.status(401).json({ message: 'A valid active session is required.' });
+    if (payload.sid) {
+      const session = await SecuritySession.findOne({ sessionId: payload.sid, userId: user._id, status: 'active', expiresAt: { $gt: new Date() } }).select('lastSeenAt');
+      if (!session) return res.status(401).json({ message: 'A valid active session is required.' });
+      if (!session.lastSeenAt || session.lastSeenAt < new Date(Date.now() - 5 * 60 * 1000)) {
+        await SecuritySession.updateOne({ _id: session._id, status: 'active' }, { $set: { lastSeenAt: new Date() } });
+      }
+    }
     req.authUser = user;
     return next();
   } catch { return res.status(401).json({ message: 'A valid active session is required.' }); }

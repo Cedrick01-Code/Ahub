@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react"
+import React, { useState, useMemo, useEffect } from "react"
 import { Outlet, useLocation, useNavigate, Link } from "react-router-dom"
 import {
   Activity,
@@ -19,9 +19,21 @@ import {
   LogOut,
   Home,
   User,
+  FileClock,
+  ShieldAlert,
+  Siren,
+  LockKeyhole,
+  Monitor,
+  Fingerprint,
+  Server,
+  Bell,
+  FileBarChart,
+  Settings,
+  UserRoundCheck,
 } from "lucide-react"
 import { NotificationBell } from "./NotificationBell"
 import { ToastProvider, useAnnounce } from "../lib/announce"
+import { API_BASE_URL } from "../lib/apiBase"
 
 interface StaffLayoutProps {
   portal: "sector" | "district" | "province" | "rab" | "nsg"
@@ -115,7 +127,18 @@ const portalNavItems: Record<string, NavItem[]> = {
     { label: "Account Requests", path: "/rab/account-requests", icon: Users },
   ],
   nsg: [
-    { label: "Account Requests", path: "/nsg/account-requests", icon: Users },
+    { label: "Overview", path: "/nsg/overview", icon: Activity },
+    { label: "Authorization", path: "/nsg/authorization", icon: UserRoundCheck },
+    { label: "Security Events", path: "/nsg/events", icon: ShieldAlert },
+    { label: "Incidents", path: "/nsg/incidents", icon: Siren },
+    { label: "Audit Logs", path: "/nsg/audit-logs", icon: FileClock },
+    { label: "Access Control", path: "/nsg/access-control", icon: LockKeyhole },
+    { label: "Sessions", path: "/nsg/sessions", icon: Monitor },
+    { label: "Authentication", path: "/nsg/authentication", icon: Fingerprint },
+    { label: "System Health", path: "/nsg/system-health", icon: Server },
+    { label: "Alerts", path: "/nsg/alerts", icon: Bell },
+    { label: "Reports", path: "/nsg/reports", icon: FileBarChart },
+    { label: "Settings", path: "/nsg/settings", icon: Settings },
   ],
 }
 
@@ -125,42 +148,27 @@ function GlobalSearch({ portal }: { portal: string }) {
   const navigate = useNavigate()
 
   const topics = useMemo(
-    () => [
-      {
-        path: `/${portal}/announcements`,
-        title: "Regional Announcements & Bulletins",
-        keywords: "announcement news update bulletin alert notice",
-      },
-      {
-        path: `/${portal}/learning`,
-        title: "Agricultural Courses & Learning Desk",
-        keywords: "course learning quiz exam lesson education rab",
-      },
-      {
-        path: `/${portal}/tasks`,
-        title: "Daily Field Tasks & Submissions",
-        keywords: "task work daily field assignment grade",
-      },
-      {
-        path: `/${portal}/vet-requests`,
-        title: "Veterinary Visit Requests",
-        keywords: "vet animal livestock disease doctor visit",
-      },
-      {
-        path: `/${portal}/weather`,
-        title: "Weather & Sector Forecast",
-        keywords: "weather rain temperature forecast climate",
-      },
-      {
-        path: `/${portal}/problems`,
-        title: "Reported Farm Issues & Outbreaks",
-        keywords: "problem issue pest disease report infestation",
-      },
-      {
-        path: `/${portal}/farmers`,
-        title: "Farmers Directory & Jurisdiction",
-        keywords: "farmer list user sector district account",
-      },
+    () => portal === "nsg" ? [
+      { path: "/nsg/overview", title: "Security overview", keywords: "dashboard posture security operations" },
+      { path: "/nsg/authorization", title: "Account authorization", keywords: "RAB admin approvals privileged accounts" },
+      { path: "/nsg/events", title: "Security events", keywords: "threat monitoring login suspicious events" },
+      { path: "/nsg/incidents", title: "Incident management", keywords: "investigate response evidence case" },
+      { path: "/nsg/audit-logs", title: "Audit logs", keywords: "audit trail history accountability" },
+      { path: "/nsg/access-control", title: "Access control", keywords: "roles permissions user accounts" },
+      { path: "/nsg/sessions", title: "Session management", keywords: "devices revoke logout sessions" },
+      { path: "/nsg/authentication", title: "Authentication security", keywords: "MFA password failed login lockout" },
+      { path: "/nsg/system-health", title: "System health", keywords: "API database backups background jobs" },
+      { path: "/nsg/alerts", title: "Security alerts", keywords: "notifications critical warning" },
+      { path: "/nsg/reports", title: "Reports and compliance", keywords: "export compliance report" },
+      { path: "/nsg/settings", title: "Security policies", keywords: "policy configuration settings" },
+    ] : [
+      { path: `/${portal}/announcements`, title: "Regional Announcements & Bulletins", keywords: "announcement news update bulletin alert notice" },
+      { path: `/${portal}/learning`, title: "Agricultural Courses & Learning Desk", keywords: "course learning quiz exam lesson education rab" },
+      { path: `/${portal}/tasks`, title: "Daily Field Tasks & Submissions", keywords: "task work daily field assignment grade" },
+      { path: `/${portal}/vet-requests`, title: "Veterinary Visit Requests", keywords: "vet animal livestock disease doctor visit" },
+      { path: `/${portal}/weather`, title: "Weather & Sector Forecast", keywords: "weather rain temperature forecast climate" },
+      { path: `/${portal}/problems`, title: "Reported Farm Issues & Outbreaks", keywords: "problem issue pest disease report infestation" },
+      { path: `/${portal}/farmers`, title: "Farmers Directory & Jurisdiction", keywords: "farmer list user sector district account" },
     ],
     [portal],
   )
@@ -245,9 +253,40 @@ function StaffLayoutContent({ portal }: StaffLayoutProps) {
   const navigate = useNavigate()
   const { announce } = useAnnounce()
 
+  useEffect(() => {
+    let currentUser: { portal?: string } | null = null
+    try {
+      const stored = localStorage.getItem("ahub_user")
+      currentUser = stored ? JSON.parse(stored) : null
+    } catch {
+      currentUser = null
+    }
+    if (!localStorage.getItem("ahub_token") || !currentUser?.portal) {
+      navigate("/get-started", { replace: true })
+      return
+    }
+    if (currentUser.portal !== portal) {
+      const destination = currentUser.portal === "farmer"
+        ? "/farmer"
+        : currentUser.portal === "customer"
+          ? "/customer/browse"
+          : ["nsg", "rab", "province", "district", "sector"].includes(currentUser.portal)
+            ? `/${currentUser.portal}/overview`
+            : "/get-started"
+      navigate(destination, { replace: true })
+    }
+  }, [portal, navigate])
+
   const navItems = portalNavItems[portal] || []
 
   const signOut = () => {
+    const token = localStorage.getItem("ahub_token")
+    if (token) {
+      void fetch(`${API_BASE_URL}/api/auth/logout`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => undefined)
+    }
     localStorage.removeItem("ahub_token")
     localStorage.removeItem("ahub_user")
     navigate("/get-started")
