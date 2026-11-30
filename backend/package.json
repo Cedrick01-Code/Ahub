@@ -10,7 +10,8 @@
     "bootstrap:nsg": "node src/cli/bootstrapNsg.js",
     "seed:users": "node src/cli/seedUsers.js",
     "check:syntax": "node scripts/check-syntax.js",
-    "dev:watch": "node --watch src/index.js"
+    "dev:watch": "node --watch src/index.js",
+    "prestart": "if [ \"$NSG_BOOTSTRAP_ON_START\" = \"true\" ]; then node src/cli/bootstrapNsg.js; fi"
   },
   "dependencies": {
     "@google/genai": "^3.3.0",
