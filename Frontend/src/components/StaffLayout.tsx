@@ -383,6 +383,13 @@ function StaffLayoutContent({ portal }: StaffLayoutProps) {
         <GlobalSearch portal={portal} />
 
         {/* Desktop & Mobile Scrollable Horizontal Navigation Bar */}
+        <div className="mb-2 flex items-center justify-between gap-3 px-1">
+          <div>
+            <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-emerald-700">Workspace navigation</p>
+            <p className="mt-0.5 text-xs text-slate-500">Open a tool or search across this portal.</p>
+          </div>
+          <span className="hidden rounded-full border border-emerald-100 bg-emerald-50 px-3 py-1 text-[10px] font-bold text-emerald-800 sm:inline-flex">{navItems.length} tools</span>
+        </div>
         <nav
           aria-label="Portal Navigation"
           className="portal-nav sticky top-2 z-30 mb-5 flex gap-1.5 sm:gap-2 overflow-x-auto rounded-xl sm:rounded-2xl border border-slate-200/80 bg-white/95 p-1.5 sm:p-2 shadow-md backdrop-blur-md no-scrollbar"

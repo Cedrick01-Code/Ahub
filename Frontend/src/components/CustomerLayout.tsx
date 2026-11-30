@@ -15,6 +15,7 @@ import { ToastProvider, useAnnounce } from "../lib/announce"
 
 function CustomerLayoutContent() {
   const [profileOpen, setProfileOpen] = useState(false)
+  const [navSearch, setNavSearch] = useState("")
   const location = useLocation()
   const navigate = useNavigate()
   const { announce } = useAnnounce()
@@ -26,7 +27,6 @@ function CustomerLayoutContent() {
   }
 
   const isCurrent = (path: string) => location.pathname === path
-
   const navItems = [
     { label: "Browse Products", path: "/customer/browse", icon: Search },
     {
@@ -35,6 +35,10 @@ function CustomerLayoutContent() {
       icon: MessageSquare,
     },
   ]
+
+  const visibleNavItems = navItems.filter((item) =>
+    item.label.toLowerCase().includes(navSearch.toLowerCase())
+  )
 
   return (
     <div className="portal-shell min-h-screen px-2 sm:px-6 py-3 sm:py-8 text-slate-800 pb-20 sm:pb-8">
@@ -96,12 +100,25 @@ function CustomerLayoutContent() {
           </div>
         </header>
 
+        {/* Workspace navigation tools */}
+        <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-emerald-700">Your workspace</p>
+            <p className="mt-0.5 text-xs text-slate-500">Find products, follow purchases and stay connected with farmers.</p>
+          </div>
+          <label className="flex min-h-11 w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 shadow-sm focus-within:border-emerald-500 focus-within:ring-4 focus-within:ring-emerald-100 sm:max-w-xs">
+            <Search size={16} className="text-slate-400" />
+            <input value={navSearch} onChange={(event) => setNavSearch(event.target.value)} aria-label="Search customer navigation" placeholder="Find a workspace page..." className="min-w-0 flex-1 bg-transparent text-xs font-medium outline-none placeholder:text-slate-400" />
+            {navSearch && <button type="button" onClick={() => setNavSearch("")} aria-label="Clear search" className="text-slate-400">×</button>}
+          </label>
+        </div>
+
         {/* Top Navigation */}
         <nav
           aria-label="Customer Navigation"
           className="portal-nav hidden sm:flex sticky top-2 z-30 mb-5 gap-2 overflow-x-auto rounded-xl sm:rounded-2xl border border-slate-200/80 bg-white/95 p-1.5 sm:p-2 shadow-md backdrop-blur-md"
         >
-          {navItems.map(({ label, path, icon: Icon }) => {
+          {visibleNavItems.map(({ label, path, icon: Icon }) => {
             const active = isCurrent(path)
             return (
               <Link
@@ -120,6 +137,8 @@ function CustomerLayoutContent() {
           })}
         </nav>
 
+        {visibleNavItems.length === 0 && navSearch && <p className="mb-4 rounded-xl border border-dashed border-slate-300 bg-white p-4 text-center text-xs text-slate-500">No customer pages match “{navSearch}”.</p>}
+
         {/* Outlet for standalone page */}
         <main className="customer-portal-content w-full min-w-0">
           <Outlet />
@@ -128,7 +147,7 @@ function CustomerLayoutContent() {
 
       {/* Mobile Bottom Bar */}
       <div className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 border-t border-slate-200 px-4 py-2 flex justify-around items-center backdrop-blur-md shadow-lg">
-        {navItems.map(({ label, path, icon: Icon }) => {
+        {visibleNavItems.map(({ label, path, icon: Icon }) => {
           const active = isCurrent(path)
           const shortLabel = path === "/customer/browse" ? "Browse" : "Orders"
           return (

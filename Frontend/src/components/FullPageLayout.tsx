@@ -19,6 +19,7 @@ import {
   ChevronRight,
   X,
   LayoutDashboard,
+  Search,
 } from "lucide-react"
 
 interface FullPageLayoutProps {
@@ -75,6 +76,8 @@ export function FullPageLayout({
   onBack,
 }: FullPageLayoutProps) {
   const [moreOpen, setMoreOpen] = useState(false)
+  const [navSearch, setNavSearch] = useState("")
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({})
   const navigate = useNavigate()
 
   const closeMore = () => setMoreOpen(false)
@@ -104,13 +107,36 @@ export function FullPageLayout({
             </div>
 
             <nav aria-label="Farmer workspace navigation" className="min-h-0 flex-1 space-y-5 overflow-y-auto pr-1">
-              {navGroups.map((group) => (
+              <label className="mb-4 flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 focus-within:border-emerald-400 focus-within:ring-2 focus-within:ring-emerald-100">
+                <Search size={16} className="shrink-0 text-slate-400" />
+                <input
+                  value={navSearch}
+                  onChange={(event) => setNavSearch(event.target.value)}
+                  placeholder="Find a farm tool..."
+                  aria-label="Search farmer navigation"
+                  className="min-w-0 w-full bg-transparent text-xs font-medium text-slate-700 outline-none placeholder:text-slate-400"
+                />
+                {navSearch && <button type="button" onClick={() => setNavSearch("")} aria-label="Clear navigation search" className="text-slate-400 hover:text-slate-700">×</button>}
+              </label>
+              {navGroups.map((group) => {
+                const visibleItems = group.items.filter((item) =>
+                  item.label.toLowerCase().includes(navSearch.toLowerCase())
+                )
+                if (!visibleItems.length) return null
+                const collapsed = collapsedGroups[group.label] && !navSearch
+                return (
                 <section key={group.label}>
-                  <h2 className="mb-2 px-2 text-[10px] font-extrabold uppercase tracking-[0.13em] text-slate-400">
+                  <button
+                    type="button"
+                    onClick={() => setCollapsedGroups((current) => ({ ...current, [group.label]: !current[group.label] }))}
+                    aria-expanded={!collapsed}
+                    className="mb-2 flex w-full items-center justify-between rounded-lg px-2 py-1 text-left text-[10px] font-extrabold uppercase tracking-[0.13em] text-slate-400 hover:bg-slate-50 hover:text-slate-600"
+                  >
                     {group.label}
-                  </h2>
-                  <div className="space-y-1">
-                    {group.items.map(({ href, label, icon: Icon }) => {
+                    <ChevronRight size={13} className={collapsed ? "" : "rotate-90 transition-transform"} />
+                  </button>
+                  {!collapsed && <div className="space-y-1">
+                    {visibleItems.map(({ href, label, icon: Icon }) => {
                       const active = href === activeHref
                       return (
                         <Link
@@ -127,9 +153,12 @@ export function FullPageLayout({
                         </Link>
                       )
                     })}
-                  </div>
+                  </div>}
                 </section>
-              ))}
+              )})}
+              {!navGroups.some((group) => group.items.some((item) => item.label.toLowerCase().includes(navSearch.toLowerCase()))) && (
+                <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">No tools match “{navSearch}”.</p>
+              )}
             </nav>
 
             <button
@@ -230,14 +259,22 @@ export function FullPageLayout({
                   <X size={19} />
                 </button>
               </div>
+              <label className="mb-4 flex min-h-11 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3">
+                <Search size={16} className="text-slate-400" />
+                <input value={navSearch} onChange={(event) => setNavSearch(event.target.value)} placeholder="Search farmer tools..." aria-label="Search farmer tools" className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-slate-400" />
+                {navSearch && <button type="button" onClick={() => setNavSearch("")} aria-label="Clear search" className="text-slate-400">×</button>}
+              </label>
               <div className="space-y-5">
-                {navGroups.map((group) => (
+                {navGroups.map((group) => {
+                  const visibleItems = group.items.filter((item) => item.label.toLowerCase().includes(navSearch.toLowerCase()))
+                  if (!visibleItems.length) return null
+                  return (
                   <section key={group.label}>
                     <h3 className="mb-2 px-1 text-[10px] font-extrabold uppercase tracking-[0.13em] text-slate-400">
                       {group.label}
                     </h3>
                     <div className="grid grid-cols-2 gap-2">
-                      {group.items.map(({ href, label, icon: Icon }) => (
+                      {visibleItems.map(({ href, label, icon: Icon }) => (
                         <Link
                           key={href}
                           to={href}
@@ -252,7 +289,8 @@ export function FullPageLayout({
                       ))}
                     </div>
                   </section>
-                ))}
+                )})}
+                {!navGroups.some((group) => group.items.some((item) => item.label.toLowerCase().includes(navSearch.toLowerCase()))) && <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">No farmer tools match “{navSearch}”.</p>}
               </div>
             </section>
           </div>
