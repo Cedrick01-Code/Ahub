@@ -559,7 +559,7 @@ router.post('/login', async (req, res) => {
       return respondWithGenericAuthError(res);
     }
 
-    if (process.env.WHATSAPP_ENABLED !== 'true') {
+    if (!PORTAL_RULES[portal]?.requiresMfa && process.env.EMAIL_MFA_ENABLED !== 'true') {
       return completeLogin(user, res);
     }
 
