@@ -147,7 +147,7 @@ function CustomerLayoutContent() {
 
       {/* Mobile Bottom Bar */}
       <div className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 border-t border-slate-200 px-4 py-2 flex justify-around items-center backdrop-blur-md shadow-lg">
-        {navItems.map(({ label, path, icon: Icon }) => {
+        {visibleNavItems.map(({ label, path, icon: Icon }) => {
           const active = isCurrent(path)
           const shortLabel = path === "/customer/browse" ? "Browse" : "Orders"
           return (
