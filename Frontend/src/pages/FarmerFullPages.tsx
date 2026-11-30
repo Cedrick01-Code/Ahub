@@ -5,6 +5,7 @@ import { FarmerLearning } from "../portals/FarmerLearning"
 import { AIChat } from "../components/AIChat"
 import { operationsApi } from "../lib/operationsApi"
 import { useState, useEffect, useMemo } from "react"
+import { useNavigate } from "react-router-dom"
 import { FarmerMarketPage } from "./FarmerMarketPage"
 import { FarmerOrdersPage } from "./FarmerOrdersPage"
 import { FarmerMessagesPage } from "./FarmerMessagesPage"
@@ -36,8 +37,12 @@ import {
   X,
   CheckCircle2,
   CircleCheck,
+  LogOut,
+  ShieldCheck,
+  ArrowLeft,
 } from "lucide-react"
 import { FullPageLayout } from "../components/FullPageLayout"
+import { API_BASE_URL } from "../lib/apiBase"
 
 const input =
   "w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm shadow-sm transition focus:border-emerald-500 focus:outline-none focus:ring-4 focus:ring-emerald-100"
@@ -264,6 +269,96 @@ export function FarmerAIAssistantPage() {
       activeHref="/farmer/ai-assistant"
     >
       <Assistant announce={() => {}} />
+    </FullPageLayout>
+  )
+}
+
+export function FarmerSignOutPage() {
+  const navigate = useNavigate()
+  const [signingOut, setSigningOut] = useState(false)
+  const [accountName, setAccountName] = useState("Farmer")
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem("ahub_user")
+      const user = stored ? JSON.parse(stored) : null
+      if (user?.fullName) setAccountName(user.fullName)
+    } catch {
+      setAccountName("Farmer")
+    }
+  }, [])
+
+  const confirmSignOut = async () => {
+    if (signingOut) return
+    setSigningOut(true)
+    const token = localStorage.getItem("ahub_token")
+    try {
+      if (token) {
+        await fetch(`${API_BASE_URL}/api/auth/logout`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+        })
+      }
+    } catch {
+      // Local credentials are still cleared if the network is unavailable.
+    } finally {
+      localStorage.removeItem("ahub_token")
+      localStorage.removeItem("ahub_user")
+      // Replace the current history entry so Back does not return to this workspace.
+      window.location.replace("/get-started")
+    }
+  }
+
+  return (
+    <FullPageLayout
+      title="Sign Out"
+      subtitle="Securely end your AHub farmer workspace session"
+      activeHref="/farmer/sign-out"
+    >
+      <section className="mx-auto max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+        <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-rose-50 text-rose-600">
+          <LogOut size={25} />
+        </div>
+        <h2 className="mt-5 text-center text-xl font-extrabold text-slate-900">
+          Sign out of AHub?
+        </h2>
+        <p className="mt-2 text-center text-sm leading-relaxed text-slate-600">
+          You are signed in as <strong>{accountName}</strong>. Signing out will
+          end this session on this device and return you to the sign-in page.
+        </p>
+        <div className="mt-6 rounded-xl border border-emerald-100 bg-emerald-50/70 p-4">
+          <div className="flex items-start gap-3">
+            <ShieldCheck className="mt-0.5 shrink-0 text-emerald-700" size={19} />
+            <div>
+              <p className="text-sm font-bold text-emerald-950">Your account stays safe</p>
+              <p className="mt-1 text-xs leading-relaxed text-emerald-900/80">
+                Your farm records and account are not deleted. You can sign in
+                again whenever you need access.
+              </p>
+            </div>
+          </div>
+        </div>
+        <div className="mt-7 flex flex-col-reverse gap-3 sm:flex-row sm:justify-center">
+          <button
+            type="button"
+            onClick={() => navigate("/farmer/ai-assistant")}
+            disabled={signingOut}
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-300 px-5 py-2.5 text-sm font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60"
+          >
+            <ArrowLeft size={16} />
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={confirmSignOut}
+            disabled={signingOut}
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-rose-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <LogOut size={16} />
+            {signingOut ? "Signing out…" : "Confirm Sign Out"}
+          </button>
+        </div>
+      </section>
     </FullPageLayout>
   )
 }
