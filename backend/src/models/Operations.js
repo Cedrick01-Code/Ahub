@@ -264,6 +264,8 @@ export const Notification = mongoose.models.Notification || mongoose.model('Noti
   body: String,
   entityType: String,
   entityId: mongoose.Schema.Types.ObjectId,
+  // Stable per-recipient key makes announcement fan-out safe to retry.
+  dedupeKey: { type: String, unique: true, sparse: true },
   readAt: Date
 }));
 
