@@ -533,7 +533,7 @@ export function FarmerProductionDashboard() {
                 style={{
                   backgroundColor:
                     viewMode === "list" ? COLORS.accent : COLORS.bgInput,
-                  color: viewMode === "list" ? "#0A1A12" : COLORS.textSecondary,
+                  color: viewMode === "list" ? "#FFFFFF" : COLORS.textSecondary,
                 }}
               >
                 <List className="w-5 h-5" />
@@ -659,7 +659,7 @@ export function FarmerProductionDashboard() {
       {/* Detail Modal */}
       {showDetail && selectedUnit && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
           onClick={() => setShowDetail(false)}
         >
           <div
@@ -1180,7 +1180,7 @@ function SelectFilter({ value, onChange, options, placeholder }) {
     <select
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="px-4 py-3 rounded-xl bg-[#F7FAF7] border text-white focus:outline-none focus:ring-2 transition-colors min-w-[180px]"
+      className="px-4 py-3 rounded-xl bg-[#F7FAF7] border text-[#173B2C] focus:outline-none focus:ring-2 transition-colors min-w-[180px]"
       style={{
         borderColor: COLORS.borderSubtle,
         backgroundColor: COLORS.bgInput,
