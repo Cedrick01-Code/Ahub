@@ -68,7 +68,7 @@ export const notifyAnnouncementRecipients = async (
   const users = await UserModel.find({
     status: 'active',
     portal: { $in: recipientPortals }
-  }).select('_id portal province district sector regionScope').lean();
+  }).select('_id portal status province district sector regionScope').lean();
 
   const recipients = resolveAnnouncementRecipients(announcement, users);
   if (!recipients.length) return { recipientCount: 0, insertedCount: 0 };
