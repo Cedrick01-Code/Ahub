@@ -734,6 +734,16 @@ export default function App() {
         <Route path="/sign-in" element={<PublicRoutes />} />
         <Route path="/login/*" element={<PublicRoutes />} />
         <Route path="/activate/*" element={<PublicRoutes />} />
+        {/* Direct authority portal login links must be public routes. */}
+        <Route path="/province-vet" element={<PublicRoutes />} />
+        <Route path="/province-veterinary" element={<PublicRoutes />} />
+        <Route path="/district-vet" element={<PublicRoutes />} />
+        <Route path="/district-veterinary" element={<PublicRoutes />} />
+        <Route path="/sector-vet" element={<PublicRoutes />} />
+        <Route path="/sector-veterinary" element={<PublicRoutes />} />
+        <Route path="/NSGtopsec" element={<PublicRoutes />} />
+        <Route path="/nsg" element={<PublicRoutes />} />
+        <Route path="/rab" element={<PublicRoutes />} />
 
         {/* Protected routes */}
         <Route
