@@ -1,0 +1,45 @@
+name: AHub CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, feat/nsg-security-operations]
+
+jobs:
+  frontend:
+    name: Frontend build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: Frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: Frontend
+        run: npm ci
+      - name: Build frontend
+        working-directory: Frontend
+        run: npm run build
+
+  backend:
+    name: Backend syntax and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+      - name: Check backend JavaScript syntax
+        working-directory: backend
+        run: npm run check:syntax
+      - name: Run backend tests
+        working-directory: backend
+        run: npm test
