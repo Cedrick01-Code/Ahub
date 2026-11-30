@@ -16,11 +16,18 @@ import {
   type LucideIcon,
 } from "lucide-react"
 
+interface GroundingSource {
+  title: string
+  uri: string
+}
+
 interface ChatMessage {
   id: string
   role: "user" | "assistant"
   content: string
   createdAt: string
+  sources?: GroundingSource[]
+  searchWidgetHtml?: string | null
 }
 
 interface QuickAction {
@@ -109,12 +116,18 @@ export function ChatbotWidget({
     }
   }, [isOpen])
 
-  const addMessage = (role: "user" | "assistant", content: string) => {
+  const addMessage = (
+    role: "user" | "assistant",
+    content: string,
+    grounding?: { sources?: GroundingSource[]; searchWidgetHtml?: string | null },
+  ) => {
     const newMessage: ChatMessage = {
       id: `${role}_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
       role,
       content,
       createdAt: new Date().toISOString(),
+      sources: grounding?.sources || [],
+      searchWidgetHtml: grounding?.searchWidgetHtml || null,
     }
     setMessages((prev) => [...prev, newMessage])
     setShowQuickActions(false)
@@ -145,7 +158,10 @@ export function ChatbotWidget({
         ? data.data?.answer || "AHub AI returned an empty response. Please try again."
         : data.message || "AHub AI is temporarily unavailable. Please try again."
 
-      addMessage("assistant", answerContent)
+      addMessage("assistant", answerContent, {
+        sources: Array.isArray(data.data?.sources) ? data.data.sources : [],
+        searchWidgetHtml: data.data?.searchWidgetHtml || null,
+      })
     } catch {
       addMessage(
         "assistant",
@@ -315,6 +331,32 @@ export function ChatbotWidget({
                   }}
                 >
                   {msg.content}
+                  {msg.role === "assistant" && msg.sources && msg.sources.length > 0 && (
+                    <div className="mt-3 pt-2 border-t border-emerald-200 space-y-1.5">
+                      <p className="text-[10px] font-semibold uppercase tracking-wide opacity-70">Web sources</p>
+                      {msg.sources.map((source, index) => (
+                        <a
+                          key={source.uri || index}
+                          href={source.uri}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="block text-xs underline break-all"
+                        >
+                          {source.title}
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                  {msg.role === "assistant" && msg.searchWidgetHtml && (
+                    <iframe
+                      title="Google Search suggestions"
+                      srcDoc={msg.searchWidgetHtml}
+                      sandbox="allow-scripts allow-popups"
+                      referrerPolicy="no-referrer"
+                      className="mt-2 w-full rounded-lg border border-emerald-200 bg-white"
+                      style={{ height: 112 }}
+                    />
+                  )}
                 </div>
                 {msg.role === "user" && (
                   <div
