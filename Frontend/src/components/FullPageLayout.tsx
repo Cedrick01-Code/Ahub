@@ -1,7 +1,7 @@
 import React, { ReactNode, useState } from "react"
 import { Navbar } from "../components/Navbar"
 import { ToastProvider } from "../lib/announce"
-import { Link } from "react-router-dom"
+import { Link, useNavigate } from "react-router-dom"
 import {
   MapPinned,
   Sparkles,
@@ -14,8 +14,11 @@ import {
   Megaphone,
   BookOpen,
   CloudSun,
-  ArrowLeft,
   ShoppingCart,
+  Sprout,
+  ChevronRight,
+  X,
+  LayoutDashboard,
 } from "lucide-react"
 
 interface FullPageLayoutProps {
@@ -26,19 +29,43 @@ interface FullPageLayoutProps {
   onBack?: () => void
 }
 
-const navItems = [
-  { href: "/farmer/weather", label: "Weather", icon: CloudSun },
-  { href: "/farmer/plots", label: "Plots", icon: MapPinned },
-  { href: "/farmer/guide-me", label: "Guide Me", icon: Sparkles },
-  { href: "/farmer/tasks", label: "Tasks", icon: ClipboardCheck },
-  { href: "/farmer/market", label: "Market", icon: Package },
-  { href: "/farmer/orders", label: "Orders", icon: ShoppingCart },
-  { href: "/farmer/messages", label: "Messages", icon: MessageSquare },
-  { href: "/farmer/issues", label: "Issues", icon: CircleAlert },
-  { href: "/farmer/vet-visits", label: "Vet Visits", icon: Stethoscope },
-  { href: "/farmer/updates", label: "Updates", icon: Megaphone },
-  { href: "/farmer/ai-assistant", label: "AI Assistant", icon: BookOpen },
-  { href: "/farmer/courses", label: "Courses", icon: GraduationCap },
+const navGroups = [
+  {
+    label: "Farm management",
+    items: [
+      { href: "/farmer/plots", label: "My Farm", icon: MapPinned },
+      { href: "/farmer/production-units", label: "Production Units", icon: Sprout },
+      { href: "/farmer/tasks", label: "Farm Tasks", icon: ClipboardCheck },
+      { href: "/farmer/weather", label: "Weather", icon: CloudSun },
+    ],
+  },
+  {
+    label: "Business",
+    items: [
+      { href: "/farmer/market", label: "Marketplace", icon: Package },
+      { href: "/farmer/orders", label: "Orders", icon: ShoppingCart },
+      { href: "/farmer/messages", label: "Messages", icon: MessageSquare },
+    ],
+  },
+  {
+    label: "Support & learning",
+    items: [
+      { href: "/farmer/vet-visits", label: "Veterinary Visits", icon: Stethoscope },
+      { href: "/farmer/issues", label: "Report an Issue", icon: CircleAlert },
+      { href: "/farmer/updates", label: "Updates", icon: Megaphone },
+      { href: "/farmer/guide-me", label: "Guide Me", icon: Sparkles },
+      { href: "/farmer/courses", label: "Courses", icon: GraduationCap },
+      { href: "/farmer/ai-assistant", label: "AI Assistant", icon: BookOpen },
+    ],
+  },
+]
+
+const allNavItems = navGroups.flatMap((group) => group.items)
+const mobileNavItems = [
+  allNavItems.find((item) => item.href === "/farmer/plots")!,
+  allNavItems.find((item) => item.href === "/farmer/tasks")!,
+  allNavItems.find((item) => item.href === "/farmer/market")!,
+  allNavItems.find((item) => item.href === "/farmer/orders")!,
 ]
 
 export function FullPageLayout({
@@ -49,101 +76,183 @@ export function FullPageLayout({
   onBack,
 }: FullPageLayoutProps) {
   const [moreOpen, setMoreOpen] = useState(false)
-  const mobileNavItems = navItems.filter(({ href }) =>
-    ["/farmer/plots", "/farmer/tasks", "/farmer/market", "/farmer/orders"].includes(href),
-  )
+  const navigate = useNavigate()
+
+  const closeMore = () => setMoreOpen(false)
+  const goToOverview = () => {
+    onBack?.()
+    navigate("/farmer/plots")
+  }
 
   return (
     <ToastProvider>
-      <div className="min-h-screen bg-slate-50 pb-16 sm:pb-6">
-        <Navbar onNavigate={() => {}} hidePublicLinks />
+      <div className="min-h-screen bg-[#F5F8F5] pb-20 text-slate-900 sm:pb-8">
+        <Navbar onNavigate={navigate} hidePublicLinks showNotifications />
 
-        {/* Sticky Top Horizontal Navigation Bar */}
-        <nav className="bg-white border-b border-slate-200 px-2 sm:px-6 py-2 sm:py-3 sticky top-0 z-40 shadow-xs">
-          <div className="max-w-7xl mx-auto">
-            <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1 sm:pb-2 no-scrollbar">
-              {navItems.map(({ href, label, icon: Icon }) => (
-                <Link
-                  key={href}
-                  to={href}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition min-h-[44px] ${
-                    href === activeHref
-                      ? "bg-[#C6F52D] text-[#07170F] shadow-xs"
-                      : "bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
-                  }`}
-                >
-                  <Icon size={16} />
-                  <span>{label}</span>
-                </Link>
-              ))}
-              <Link
-                to="/farmer/plots"
-                onClick={onBack}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 whitespace-nowrap transition min-h-[44px]"
-              >
-                <ArrowLeft size={16} />
-                <span>Overview</span>
-              </Link>
+        <div className="mx-auto grid w-full max-w-[1600px] grid-cols-1 gap-5 px-3 sm:px-5 lg:grid-cols-[250px_minmax(0,1fr)] lg:gap-7 lg:px-7">
+          {/* Persistent desktop navigation */}
+          <aside className="sticky top-5 hidden h-[calc(100vh-2.5rem)] flex-col self-start rounded-2xl border border-[#E1EAE2] bg-white p-4 shadow-sm lg:flex">
+            <div className="mb-5 rounded-xl bg-[#F0F7F0] p-3">
+              <div className="flex items-center gap-2 text-sm font-extrabold text-[#174B35]">
+                <span className="grid size-9 place-items-center rounded-xl bg-[#176B45] text-white">
+                  <Sprout size={19} />
+                </span>
+                Farmer workspace
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-slate-500">
+                Manage your farm, business and agricultural support in one place.
+              </p>
             </div>
-          </div>
-        </nav>
 
-        {/* Page Header */}
-        <header className="bg-white border-b border-slate-200 px-3 sm:px-6 py-4">
-          <div className="max-w-7xl mx-auto">
-            <div className="flex items-center justify-between">
-              <div>
-                <h1 className="text-xl sm:text-3xl font-extrabold text-slate-900 leading-tight">
+            <nav aria-label="Farmer workspace navigation" className="min-h-0 flex-1 space-y-5 overflow-y-auto pr-1">
+              {navGroups.map((group) => (
+                <section key={group.label}>
+                  <h2 className="mb-2 px-2 text-[10px] font-extrabold uppercase tracking-[0.13em] text-slate-400">
+                    {group.label}
+                  </h2>
+                  <div className="space-y-1">
+                    {group.items.map(({ href, label, icon: Icon }) => {
+                      const active = href === activeHref
+                      return (
+                        <Link
+                          key={href}
+                          to={href}
+                          aria-current={active ? "page" : undefined}
+                          className={active
+                            ? "group flex min-h-10 items-center gap-3 rounded-xl bg-[#EAF4EC] px-3 py-2 text-sm font-bold text-[#176B45] ring-1 ring-inset ring-[#D7E9DA]"
+                            : "group flex min-h-10 items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-[#176B45]"}
+                        >
+                          <Icon size={17} className={active ? "shrink-0 text-[#176B45]" : "shrink-0 text-slate-400 group-hover:text-[#176B45]"} />
+                          <span className="min-w-0 flex-1 truncate">{label}</span>
+                          {active && <ChevronRight size={15} />}
+                        </Link>
+                      )
+                    })}
+                  </div>
+                </section>
+              ))}
+            </nav>
+
+            <button
+              type="button"
+              onClick={goToOverview}
+              className="mt-4 flex min-h-11 items-center gap-2 rounded-xl border border-[#E1EAE2] px-3 text-sm font-semibold text-slate-600 transition hover:border-[#B9D7C0] hover:bg-[#F5FAF5] hover:text-[#176B45]"
+            >
+              <LayoutDashboard size={17} />
+              Farmer overview
+            </button>
+          </aside>
+
+          {/* Page content */}
+          <div className="min-w-0 py-3 sm:py-5 lg:py-6">
+            <header className="mb-5 flex flex-col gap-3 border-b border-[#E3EAE4] pb-5 sm:mb-6 sm:flex-row sm:items-end sm:justify-between">
+              <div className="min-w-0">
+                <div className="mb-2 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.12em] text-[#39805A]">
+                  <Sprout size={14} />
+                  AHub / Farmer workspace
+                </div>
+                <h1 className="text-2xl font-extrabold leading-tight tracking-tight text-[#173B2C] sm:text-3xl">
                   {title}
                 </h1>
-                <p className="text-xs sm:text-sm text-slate-600 mt-1">
+                <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-slate-500">
                   {subtitle}
                 </p>
               </div>
-            </div>
+              <div className="hidden shrink-0 items-center gap-2 rounded-full border border-[#DDE9DF] bg-white px-3 py-1.5 text-xs font-semibold text-[#34724D] sm:inline-flex">
+                <span className="size-2 rounded-full bg-emerald-500" />
+                Farmer workspace
+              </div>
+            </header>
+
+            <main className="farmer-portal-content min-w-0">
+              {children}
+            </main>
           </div>
-        </header>
+        </div>
 
-        {/* Page Content */}
-        <main className="farmer-portal-content max-w-7xl mx-auto min-w-0 px-3 sm:px-6 py-4 sm:py-6">
-          {children}
-        </main>
-
-        {/* Mobile Bottom Navigation */}
-        <nav aria-label="Farmer quick navigation" className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 border-t border-slate-200 px-2 pt-2 pb-[max(.5rem,env(safe-area-inset-bottom))] flex justify-around items-center backdrop-blur-md shadow-lg">
+        {/* Compact mobile navigation */}
+        <nav
+          aria-label="Farmer quick navigation"
+          className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-around border-t border-slate-200 bg-white/95 px-2 pt-2 pb-[max(.5rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(15,45,30,0.08)] backdrop-blur-xl lg:hidden"
+        >
           {mobileNavItems.map(({ href, label, icon: Icon }) => {
             const active = href === activeHref
             const shortLabel = href === "/farmer/plots" ? "My Farm" : label
             return (
-              <Link key={href} to={href} className={active ? "flex flex-col items-center justify-center gap-1 px-2 py-1 rounded-xl text-[10px] font-extrabold min-h-[48px] min-w-0 flex-1 text-emerald-700" : "flex flex-col items-center justify-center gap-1 px-2 py-1 rounded-xl text-[10px] font-bold min-h-[48px] min-w-0 flex-1 text-slate-500"}>
+              <Link
+                key={href}
+                to={href}
+                aria-current={active ? "page" : undefined}
+                className={active
+                  ? "flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 text-[10px] font-extrabold text-[#176B45]"
+                  : "flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 text-[10px] font-semibold text-slate-500"}
+              >
                 <Icon size={19} />
-                <span className="truncate max-w-full">{shortLabel}</span>
+                <span className="max-w-full truncate">{shortLabel}</span>
               </Link>
             )
           })}
-          <button type="button" onClick={() => setMoreOpen((open) => !open)} aria-expanded={moreOpen} aria-label="More farmer pages" className="flex flex-col items-center justify-center gap-1 px-2 py-1 rounded-xl text-[10px] font-bold min-h-[48px] min-w-0 flex-1 text-slate-600">
+          <button
+            type="button"
+            onClick={() => setMoreOpen(true)}
+            aria-expanded={moreOpen}
+            aria-label="More farmer pages"
+            className="flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-xl px-1 text-[10px] font-semibold text-slate-500"
+          >
             <span className="text-lg leading-none">•••</span>
             <span>More</span>
           </button>
         </nav>
 
         {moreOpen && (
-          <div className="sm:hidden fixed inset-0 z-[60] flex items-end bg-slate-950/45 backdrop-blur-sm" onClick={() => setMoreOpen(false)}>
-            <section role="dialog" aria-modal="true" aria-label="All farmer pages" className="w-full max-h-[78vh] overflow-y-auto rounded-t-3xl bg-white p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl" onClick={(event) => event.stopPropagation()}>
+          <div
+            className="fixed inset-0 z-[60] flex items-end bg-slate-950/45 backdrop-blur-sm lg:hidden"
+            onClick={closeMore}
+          >
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-label="All farmer pages"
+              className="max-h-[82dvh] w-full overflow-y-auto rounded-t-3xl border-t border-white/70 bg-white p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl"
+              onClick={(event) => event.stopPropagation()}
+            >
               <div className="mx-auto mb-4 h-1.5 w-12 rounded-full bg-slate-200" />
-              <div className="mb-4 flex items-center justify-between">
+              <div className="mb-4 flex items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-extrabold text-slate-900">All farmer tools</h2>
-                  <p className="text-xs text-slate-500">Open any section of your farm workspace</p>
+                  <h2 className="text-base font-extrabold text-[#173B2C]">All farmer tools</h2>
+                  <p className="mt-0.5 text-xs text-slate-500">Everything you need to manage your farm</p>
                 </div>
-                <button type="button" onClick={() => setMoreOpen(false)} className="rounded-xl px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100">Close</button>
+                <button
+                  type="button"
+                  onClick={closeMore}
+                  aria-label="Close farmer navigation"
+                  className="grid size-10 shrink-0 place-items-center rounded-xl text-slate-500 hover:bg-slate-100"
+                >
+                  <X size={19} />
+                </button>
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                {navItems.map(({ href, label, icon: Icon }) => (
-                  <Link key={href} to={href} onClick={() => setMoreOpen(false)} className={href === activeHref ? "flex min-h-14 items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-sm font-semibold text-emerald-800" : "flex min-h-14 items-center gap-2 rounded-xl border border-slate-200 p-3 text-sm font-semibold text-slate-700"}>
-                    <Icon size={18} className="shrink-0" />
-                    <span className="min-w-0">{label}</span>
-                  </Link>
+              <div className="space-y-5">
+                {navGroups.map((group) => (
+                  <section key={group.label}>
+                    <h3 className="mb-2 px-1 text-[10px] font-extrabold uppercase tracking-[0.13em] text-slate-400">
+                      {group.label}
+                    </h3>
+                    <div className="grid grid-cols-2 gap-2">
+                      {group.items.map(({ href, label, icon: Icon }) => (
+                        <Link
+                          key={href}
+                          to={href}
+                          onClick={closeMore}
+                          className={href === activeHref
+                            ? "flex min-h-14 items-center gap-2 rounded-xl border border-[#CDE2D1] bg-[#EFF7F0] p-3 text-sm font-bold text-[#176B45]"
+                            : "flex min-h-14 items-center gap-2 rounded-xl border border-slate-200 p-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"}
+                        >
+                          <Icon size={18} className="shrink-0" />
+                          <span className="min-w-0 leading-tight">{label}</span>
+                        </Link>
+                      ))}
+                    </div>
+                  </section>
                 ))}
               </div>
             </section>
