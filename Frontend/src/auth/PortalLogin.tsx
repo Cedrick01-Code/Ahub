@@ -189,7 +189,7 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
                   required
                   placeholder="000000"
                   value={mfaCode}
-                  onChange={(e) => setMfaCode(e.target.value.replace(/\\D/g, "").slice(0, 6))}
+                  onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                 />
               </label>
               <button className="primary-button dark" type="submit" disabled={loading || mfaCode.length !== 6}>
