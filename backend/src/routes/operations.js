@@ -556,9 +556,27 @@ router.get('/announcements', auth, asyncRoute(async (req, res) => {
     filter.authorId = u._id;
   } else if (isStaffPortal(u)) {
     clauses.push({ level: 'national' });
-    if (u.portal === 'province' && u.province) clauses.push({ province: u.province, level: { $in: ['province', 'district', 'local'] } });
-    if (u.portal === 'district' && u.district) clauses.push({ district: u.district, level: { $in: ['district', 'local'] } });
-    if (u.portal === 'sector' && u.sector) clauses.push({ sector: u.sector, level: 'local' });
+    if (u.portal === 'province' && u.province) {
+      clauses.push({ province: u.province, level: { $in: ['province', 'district', 'local'] } });
+    }
+    if (u.portal === 'district' && u.district) {
+      if (u.province) clauses.push({ province: u.province, level: 'province' });
+      clauses.push({
+        district: u.district,
+        ...(u.province ? { province: u.province } : {}),
+        level: { $in: ['district', 'local'] }
+      });
+    }
+    if (u.portal === 'sector' && u.sector) {
+      if (u.province) clauses.push({ province: u.province, level: 'province' });
+      if (u.district) clauses.push({ district: u.district, ...(u.province ? { province: u.province } : {}), level: 'district' });
+      clauses.push({
+        sector: u.sector,
+        ...(u.district ? { district: u.district } : {}),
+        ...(u.province ? { province: u.province } : {}),
+        level: 'local'
+      });
+    }
     clauses.push({ authorId: u._id });
     filter.$or = clauses;
   } else {
