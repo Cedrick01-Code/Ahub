@@ -116,6 +116,50 @@ const canManageAnnouncement = (user, announcement) =>
   String(announcement.authorId) === String(user._id) ||
   (isStaffPortal(user) && (announcement.level === 'national' ? user.portal === 'rab' : canAccessRegion(user, announcement)));
 
+const getAnnouncementRecipients = (announcement, users) => users.filter(user => {
+  if (String(announcement.authorId?._id || announcement.authorId) === String(user._id)) return false;
+  if (user.status !== 'active' || user.portal === 'nsg') return false;
+  return canViewAnnouncement(user, announcement);
+});
+
+const notifyAnnouncementRecipients = async announcement => {
+  const users = await User.find({
+    status: 'active',
+    portal: { $in: ['farmer', 'customer', 'sector', 'district', 'province', 'rab'] }
+  }).select('_id portal province district sector regionScope').lean();
+
+  const recipients = getAnnouncementRecipients(announcement, users);
+  if (!recipients.length) return { recipientCount: 0, insertedCount: 0 };
+
+  const operations = recipients.map(user => {
+    const dedupeKey = `announcement:${announcement._id}:${user._id}`;
+    return {
+      updateOne: {
+        filter: { dedupeKey },
+        update: {
+          $setOnInsert: {
+            userId: user._id,
+            title: announcement.priority === 'urgent'
+              ? `Urgent announcement: ${announcement.title}`
+              : `New announcement: ${announcement.title}`,
+            body: String(announcement.body || '').slice(0, 2000),
+            entityType: 'announcement',
+            entityId: announcement._id,
+            dedupeKey
+          }
+        },
+        upsert: true
+      }
+    };
+  });
+
+  const result = await Notification.bulkWrite(operations, { ordered: false });
+  return {
+    recipientCount: recipients.length,
+    insertedCount: Number(result.upsertedCount || 0)
+  };
+};
+
 const notify = (userId, title, body, entityType, entityId) => Notification.create({ userId, title, body, entityType, entityId });
 const notifySector = async (sectorName, title, body, entityType, entityId) => { const vets = await User.find({ portal: 'sector', status: 'active', $or: [{ sector: sectorName }, { regionScope: sectorName }] }).distinct('_id'); if (vets.length) await Notification.insertMany(vets.map(userId => ({ userId, title, body, entityType, entityId }))); };
 const isTimeoutError = error => [408, 504].includes(Number(error?.status)) || error?.name === 'TimeoutError' || error?.name === 'AbortError' || /timed? ?out|timeout|deadline exceeded|operation was aborted/i.test(error?.message || '') || ['ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT', 'ECONNABORTED'].includes(error?.cause?.code);
@@ -579,6 +623,7 @@ router.get('/announcements', auth, asyncRoute(async (req, res) => {
     if (u.sector) clauses.push({ level: 'local', sector: u.sector });
     filter.$or = clauses;
     filter.status = 'published';
+    filter.$and = [{ $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }] }];
   }
 
   if (status && isStaffPortal(u)) filter.status = status;
@@ -617,22 +662,41 @@ router.post('/announcements', auth, roles('sector', 'district', 'province', 'rab
   if (publishAt) announcementData.publishAt = new Date(publishAt);
   if (expiresAt) announcementData.expiresAt = new Date(expiresAt);
   
+  if (!['draft', 'published'].includes(status)) {
+    return res.status(400).json({ message: 'Invalid announcement status.' });
+  }
+  if (!['normal', 'high', 'urgent'].includes(priority)) {
+    return res.status(400).json({ message: 'Invalid announcement priority.' });
+  }
+  if (publishAt && Number.isNaN(new Date(publishAt).getTime())) {
+    return res.status(400).json({ message: 'Invalid publish date.' });
+  }
+  if (expiresAt && Number.isNaN(new Date(expiresAt).getTime())) {
+    return res.status(400).json({ message: 'Invalid expiry date.' });
+  }
+  if (publishAt && expiresAt && new Date(expiresAt) <= new Date(publishAt)) {
+    return res.status(400).json({ message: 'Expiry must be after the publish date.' });
+  }
+
   if (status === 'published') {
     announcementData.publishedAt = new Date();
   }
-  
-  data(res, await Announcement.create(announcementData), 201);
+
+  const announcement = await Announcement.create(announcementData);
+  if (announcement.status === 'published') {
+    await notifyAnnouncementRecipients(announcement);
+  }
+  data(res, announcement, 201);
 }));
 
 router.get('/announcements/:id', auth, asyncRoute(async (req, res) => {
   const announcement = await Announcement.findById(req.params.id).populate('authorId', 'fullName portal').lean();
   if (!announcement) return hide(res);
   
-  // Check visibility
+  // Reuse the same scope checks as the announcement feed. Owners can inspect drafts.
   const u = req.user;
-  const canView = announcement.status === 'published' || 
-    announcement.authorId._id.toString() === u._id.toString() ||
-    ['sector', 'district', 'province', 'rab'].includes(u.portal);
+  const canView = canViewAnnouncement(u, announcement) ||
+    String(announcement.authorId?._id || announcement.authorId) === String(u._id);
   
   if (!canView) return hide(res);
   data(res, announcement);
@@ -682,6 +746,9 @@ const { title, body, priority, status, publishAt, expiresAt } = req.body;
   }
   
   const updated = await Announcement.findByIdAndUpdate(req.params.id, updates, { new: true }).populate('authorId', 'fullName portal');
+  if (updated.status === 'published' && updates.status === 'published') {
+    await notifyAnnouncementRecipients(updated);
+  }
   data(res, updated);
 }));
 
@@ -705,13 +772,14 @@ router.post('/announcements/:id/publish', auth, roles('sector', 'district', 'pro
     return res.status(403).json({ message: 'You can only manage announcements authored by you or within your assigned region.' });
   }
   
+  const wasPublished = announcement.status === 'published';
   announcement.status = 'published';
-  announcement.publishedAt = new Date();
+  announcement.publishedAt = announcement.publishedAt || new Date();
   await announcement.save();
-  
-  // Create notifications for recipients
-  // (This would ideally be a background job)
-  data(res, await announcement.populate('authorId', 'fullName portal'));
+
+  const delivery = await notifyAnnouncementRecipients(announcement);
+  const populated = await announcement.populate('authorId', 'fullName portal');
+  data(res, { ...populated.toObject(), notificationDelivery: delivery, alreadyPublished: wasPublished });
 }));
 
 router.post('/announcements/:id/archive', auth, roles('sector', 'district', 'province', 'rab'), asyncRoute(async (req, res) => {
