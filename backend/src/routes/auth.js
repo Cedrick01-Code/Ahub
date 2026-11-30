@@ -8,7 +8,7 @@ import AccountRequest from '../models/AccountRequest.js';
 import { PORTAL_RULES } from '../utils/portalRules.js';
 import MfaChallenge from '../models/MfaChallenge.js';
 import { sendWhatsAppOtp, whatsappStatus } from '../services/whatsapp.js';
-import { SecuritySession, SecurityEvent } from '../models/Security.js';
+import { SecuritySession, SecurityEvent, SecurityAlert } from '../models/Security.js';
 
 const router = express.Router();
 
@@ -529,12 +529,28 @@ const createMfaChallenge = async (user) => {
 
 router.get('/whatsapp/status', (_req, res) => res.json(whatsappStatus()));
 
-const recordAuthEvent = (req, eventType, severity, description, user = null, metadata = {}) => SecurityEvent.create({
-  eventType, severity, actorId: user?._id || null, actorName: user?.fullName || '',
-  actorEmail: user?.email || String(req.body?.email || req.body?.phone || '').slice(0, 254),
-  actorPortal: user?.portal || String(req.body?.role || '').slice(0, 40), description,
-  ipAddress: req.ip, userAgent: String(req.headers['user-agent'] || '').slice(0, 500), metadata,
-}).catch(error => console.error('Security event write failed:', error.message));
+const recordAuthEvent = async (req, eventType, severity, description, user = null, metadata = {}) => {
+  try {
+    const record = await SecurityEvent.create({
+      eventType, severity, actorId: user?._id || null, actorName: user?.fullName || '',
+      actorEmail: user?.email || String(req.body?.email || req.body?.phone || '').slice(0, 254),
+      actorPortal: user?.portal || String(req.body?.role || '').slice(0, 40), description,
+      ipAddress: req.ip, userAgent: String(req.headers['user-agent'] || '').slice(0, 500), metadata,
+    });
+    if (eventType === 'auth.login.failed' && record.actorEmail) {
+      const since = new Date(Date.now() - 15 * 60 * 1000);
+      const failures = await SecurityEvent.countDocuments({ eventType, actorEmail: record.actorEmail, occurredAt: { $gte: since } });
+      if (failures === 5) await SecurityAlert.create({
+        title: 'Repeated failed sign-ins', message: `Five failed sign-in attempts were recorded for ${record.actorEmail} within 15 minutes.`,
+        severity: 'high', source: 'authentication',
+      });
+    }
+    return record;
+  } catch (error) {
+    console.error('Security event write failed:', error.message);
+    return null;
+  }
+};
 
 const completeLogin = async (user, res, req) => {
   user.tokenVersion = Number(user.tokenVersion || 0) + 1;
@@ -569,6 +585,10 @@ router.post('/login', async (req, res) => {
       return respondWithGenericAuthError(res);
     }
 
+    if (user.lockedUntil && user.lockedUntil > new Date()) {
+      await recordAuthEvent(req, 'auth.login.locked', 'high', 'Sign-in blocked because the account is temporarily locked.', user, { lockedUntil: user.lockedUntil });
+      return res.status(423).json({ message: 'This account is temporarily locked after repeated failed sign-in attempts. Try again later.' });
+    }
     if (user.status !== 'active') {
       await recordAuthEvent(req, 'auth.login.failed', 'high', 'Sign-in attempted for an inactive or suspended account.', user);
       return res.status(403).json({ message: 'This account is not active yet. Please activate it first.' });
@@ -576,9 +596,18 @@ router.post('/login', async (req, res) => {
 
     const validPassword = await bcrypt.compare(password, user.passwordHash);
     if (!validPassword) {
-      await recordAuthEvent(req, 'auth.login.failed', 'medium', 'Incorrect password submitted.', user);
-      return respondWithGenericAuthError(res);
+      user.failedLoginAttempts = Number(user.failedLoginAttempts || 0) + 1;
+      if (user.failedLoginAttempts >= 5) user.lockedUntil = new Date(Date.now() + 15 * 60 * 1000);
+      await user.save();
+      await recordAuthEvent(req, 'auth.login.failed', user.lockedUntil ? 'high' : 'medium', 'Incorrect password submitted.', user, { failedAttempts: user.failedLoginAttempts, lockedUntil: user.lockedUntil });
+      return user.lockedUntil
+        ? res.status(423).json({ message: 'This account is temporarily locked after five failed sign-in attempts. Try again in 15 minutes.' })
+        : respondWithGenericAuthError(res);
     }
+
+    user.failedLoginAttempts = 0;
+    user.lockedUntil = null;
+    await user.save();
 
     if (process.env.WHATSAPP_ENABLED !== 'true') {
       return completeLogin(user, res, req);
@@ -602,6 +631,7 @@ router.post('/login/verify-mfa', async (req, res) => {
     const expectedHash = Buffer.from(challenge.otpHash || '', 'hex');
     if (expectedHash.length !== submittedHash.length || !timingSafeEqual(expectedHash, submittedHash)) {
       await MfaChallenge.updateOne({ _id: challenge._id, consumedAt: null }, { $inc: { attempts: 1 } });
+      await recordAuthEvent(req, 'auth.mfa.failed', 'high', 'Invalid WhatsApp MFA code submitted.', user, { challengeId: String(challenge._id) });
       return res.status(401).json({ message: 'Invalid or expired WhatsApp code.' });
     }
     const consumed = await MfaChallenge.findOneAndUpdate({ _id: challenge._id, consumedAt: null, expiresAt: { $gt: new Date() } }, { $set: { consumedAt: new Date() } }, { new: true });
