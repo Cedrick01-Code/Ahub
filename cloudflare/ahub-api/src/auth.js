@@ -35,7 +35,7 @@ async function issueSession(user, request, env) {
   return { token, user: { id: user.id, fullName: user.full_name, email: user.email, portal: user.portal, role: user.role } };
 }
 
-async function authenticated(request, env) {
+export async function authenticated(request, env) {
   const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   if (!token) return null;
   try {
