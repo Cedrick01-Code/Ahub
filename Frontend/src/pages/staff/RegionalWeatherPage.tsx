@@ -139,8 +139,7 @@ export function RegionalWeatherPage({
               4-Day Field Forecast
             </h2>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {(
-                weather?.forecast || [].map((f: any, idx: number) => (
+              {(weather?.forecast || []).slice(0, 4).map((f: any, idx: number) => (
                 <div
                   key={idx}
                   className="rounded-xl border border-slate-100 bg-slate-50 p-4 text-center"
