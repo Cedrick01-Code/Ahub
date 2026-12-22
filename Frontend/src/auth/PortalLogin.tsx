@@ -232,6 +232,8 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
               <button className="primary-button dark" type="submit" disabled={loading}>
                 {loading ? "Authenticating..." : isSecurityAdmin ? "Open Security Workspace" : "Sign In"} →
               </button>
+              <button className="back-link mt-3" type="button" onClick={() => onNavigate("/forgot-password")}>Forgot password?</button>
+              <button className="back-link mt-2" type="button" onClick={() => onNavigate("/resend-verification")}>Resend email verification</button>
             </form>
           )}
         </div>
