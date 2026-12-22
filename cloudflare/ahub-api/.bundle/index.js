@@ -3185,13 +3185,13 @@ var SignJWT = class extends ProduceJWT {
 
 // src/auth.js
 var PORTALS = {
-  rab: { label: "RAB Admin", parent: "nsg", approval: true, mfa: true, official: true },
-  province: { label: "Province Veterinary", parent: "rab", approval: true, mfa: true, official: true },
-  district: { label: "District Veterinary", parent: "province", approval: true, mfa: true, official: true },
-  sector: { label: "Sector Veterinary", parent: "district", approval: true, mfa: true, official: true },
+  rab: { label: "RAB Admin", parent: "nsg", approval: false, mfa: false, official: true },
+  province: { label: "Province Veterinary", parent: "rab", approval: false, mfa: false, official: true },
+  district: { label: "District Veterinary", parent: "province", approval: false, mfa: false, official: true },
+  sector: { label: "Sector Veterinary", parent: "district", approval: false, mfa: false, official: true },
   farmer: { label: "Farmer", parent: null, approval: false, mfa: false, official: false },
   customer: { label: "Customer", parent: null, approval: false, mfa: false, official: false },
-  nsg: { label: "NSG Security Admin", parent: "nsg", approval: true, mfa: false, official: true }
+  nsg: { label: "NSG Security Admin", parent: "nsg", approval: false, mfa: false, official: true }
 };
 var encoder2 = new TextEncoder();
 var now = /* @__PURE__ */ __name(() => (/* @__PURE__ */ new Date()).toISOString(), "now");
@@ -3265,22 +3265,6 @@ async function issueEmailToken(env, { type, subjectId, email, subject, intro, pa
   });
 }
 __name(issueEmailToken, "issueEmailToken");
-async function sendMfaCode(user, env) {
-  if (env.EMAIL_MFA_ENABLED !== "true" || !env.RESEND_API_KEY || !env.EMAIL_FROM) throw new Error("Email MFA is not configured. Enable Resend and set EMAIL_FROM before official accounts can sign in.");
-  const challengeId = id();
-  const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1e6).padStart(6, "0");
-  const expires = new Date(Date.now() + 5 * 6e4).toISOString();
-  await env.DB.prepare("INSERT INTO mfa_challenges (id,user_id,code_hash,expires_at,attempts) VALUES (?,?,?,?,0)").bind(challengeId, user.id, await sha256(challengeId + ":" + code), expires).run();
-  try {
-    await sendEmail(env, { to: user.email, subject: "AHub sign-in verification code", text: "Your AHub verification code is " + code + ". It expires in 5 minutes. If you did not request this code, ignore this email." });
-  } catch (error) {
-    await env.DB.prepare("DELETE FROM mfa_challenges WHERE id=?").bind(challengeId).run();
-    throw error;
-  }
-  const challengeToken = await new SignJWT({ purpose: "mfa_login", challengeId }).setProtectedHeader({ alg: "HS256" }).setSubject(user.id).setIssuedAt().setExpirationTime("5m").sign(secret(env));
-  return { mfaRequired: true, delivery: "email", maskedEmail: user.email.replace(/^(.{1,2}).*(@.*)$/, "$1\u2022\u2022\u2022\u2022$2"), challengeToken, expiresInSeconds: 300 };
-}
-__name(sendMfaCode, "sendMfaCode");
 async function handleAuth(request, env, pathname) {
   if (!env.DB) return bad("D1 database binding is unavailable.", 503);
   const method = request.method;
@@ -3307,41 +3291,27 @@ async function handleAuth(request, env, pathname) {
     const province = clean(body.province), district = clean(body.district), sector = clean(body.sector);
     const region = clean(body.regionScope), parentRegion = clean(body.parentRegionScope);
     if (["rab", "province", "district", "sector", "nsg"].includes(portal) && !clean(body.position)) return bad("Position / Role Title is required for official accounts.");
-    if (portal === "province" && (!province || region !== province)) return bad("Select a province and submit it as the account region.");
-    if (portal === "district" && (!province || !district || region !== district || parentRegion !== province)) return bad("Select a province and district with a matching parent region.");
-    if (portal === "sector" && (!province || !district || !sector || region !== sector || parentRegion !== district)) return bad("Select a province, district and sector with a matching parent region.");
-    if (portal === "rab" && region !== "national") return bad("RAB accounts must use the national region scope.");
-    if (portal === "farmer" && (!district || !sector || region !== sector || parentRegion !== district)) return bad("Select a district and sector with a matching parent region.");
+    if (portal === "province" && !province) return bad("Select a province.");
+    if (portal === "district" && (!province || !district)) return bad("Select a province and district.");
+    if (portal === "sector" && (!province || !district || !sector)) return bad("Select a province, district and sector.");
+    if (portal === "farmer" && (!district || !sector)) return bad("Select a district and sector.");
     const existing = await env.DB.prepare("SELECT id FROM users WHERE email=? OR phone=? LIMIT 1").bind(email, phone).first();
     if (existing) return bad("A user with this email or phone already exists.", 409);
     const pending = await env.DB.prepare("SELECT id FROM account_requests WHERE email=? AND portal=? AND status='pending_approval' LIMIT 1").bind(email, portal).first();
     if (pending) return bad("A pending account request already exists for this user.", 409);
     const userId = id(), timestamp = now(), passwordHash = await import_bcryptjs.default.hash(password, 10);
-    if (portal === "farmer" || portal === "customer") {
-      await env.DB.prepare(`INSERT INTO users
-        (id,full_name,email,phone,password_hash,portal,role,status,region_scope,organization,position,province,district,sector,customer_type,token_version,created_at,updated_at)
-        VALUES (?,?,?,?,?,?,?,'active',?,?,?,?,?,?,?,0,?,?)`).bind(userId, fullName, email, phone, passwordHash, portal, portal, region, clean(body.organization), clean(body.position), province, district, sector, clean(body.customerType), timestamp, timestamp).run();
-      await env.DB.prepare("UPDATE users SET email_verified=0 WHERE id=?").bind(userId).run();
-      try {
-        await issueEmailToken(env, { type: "user", subjectId: userId, email, subject: "Verify your AHub email", intro: "Welcome to AHub. Verify your email address to activate sign-in.", path: "/verify-email" });
-      } catch (error) {
-        await env.DB.prepare("DELETE FROM users WHERE id=?").bind(userId).run();
-        return bad(error.message, 503);
-      }
-      return response({ message: "Account created. Check your email and verify the address before signing in.", userId, status: "pending_email_verification", verificationRequired: true }, 201);
-    }
-    const requestId = id();
-    await env.DB.prepare(`INSERT INTO account_requests
-      (id,full_name,email,phone,organization,position,province,district,sector,portal,role,region_scope,parent_region_scope,parent_portal,status,password_hash,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending_approval',?,?,?)`).bind(requestId, fullName, email, phone, clean(body.organization), clean(body.position), province, district, sector, portal, portal, region, parentRegion, PORTALS[portal].parent, passwordHash, timestamp, timestamp).run();
-    await env.DB.prepare("UPDATE account_requests SET email_verified=0 WHERE id=?").bind(requestId).run();
-    try {
-      await issueEmailToken(env, { type: "account_request", subjectId: requestId, email, subject: "Verify your AHub account request", intro: "Verify this email address so your AHub official-portal account request can proceed.", path: "/verify-email" });
-    } catch (error) {
-      await env.DB.prepare("DELETE FROM account_requests WHERE id=?").bind(requestId).run();
-      return bad(error.message, 503);
-    }
-    return response({ message: "Account request submitted. Verify your email; the parent authority will then process the request.", requestId, parentPortal: PORTALS[portal].parent, status: "pending_email_verification", verificationRequired: true }, 201);
+    await env.DB.prepare(`INSERT INTO users
+      (id,full_name,email,phone,password_hash,portal,role,status,region_scope,organization,position,province,district,sector,customer_type,mfa_enabled,email_verified,token_version,created_at,updated_at)
+      VALUES (?,?,?,?,?,?,?,'active',?,?,?,?,?,?,?,0,1,0,?,?)`).bind(userId, fullName, email, phone, passwordHash, portal, portal, region, clean(body.organization), clean(body.position), province, district, sector, clean(body.customerType), timestamp, timestamp).run();
+    return response({
+      message: "Account created successfully. You can now sign in.",
+      userId,
+      portal,
+      status: "active",
+      verificationRequired: false,
+      approvalRequired: false,
+      mfaRequired: false
+    }, 201);
   }
   if (method === "POST" && pathname === "/api/auth/login") {
     const body = await jsonBody(request);
@@ -3356,19 +3326,11 @@ async function handleAuth(request, env, pathname) {
     if (!user) return bad("Invalid credentials or your account is not active.", 401);
     if (user.locked_until && new Date(user.locked_until).getTime() > Date.now()) return bad("This account is temporarily locked. Try again later.", 423);
     if (user.status !== "active") return bad("This account is not active yet. Please complete its approval process.", 403);
-    if (Number(user.email_verified || 0) !== 1) return bad("Verify your email address before signing in. Check your inbox for the AHub verification link.", 403);
     if (!await import_bcryptjs.default.compare(password, user.password_hash)) {
       const attempts = Number(user.failed_login_attempts || 0) + 1;
       const lockedUntil = attempts >= 5 ? new Date(Date.now() + 15 * 6e4).toISOString() : null;
       await env.DB.prepare("UPDATE users SET failed_login_attempts=?,locked_until=?,updated_at=? WHERE id=?").bind(attempts, lockedUntil, now(), user.id).run();
       return bad(lockedUntil ? "This account is temporarily locked after five failed sign-in attempts. Try again in 15 minutes." : "Invalid credentials or your account is not active.", lockedUntil ? 423 : 401);
-    }
-    if (portal !== "nsg" && PORTALS[portal].mfa) {
-      try {
-        return response(await sendMfaCode(user, env));
-      } catch (error) {
-        return bad(error.message, 503);
-      }
     }
     return response(await issueSession(user, request, env));
   }
@@ -3410,7 +3372,7 @@ async function handleAuth(request, env, pathname) {
     const body = await jsonBody(request);
     const email = clean(body?.email).toLowerCase();
     if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return bad("Enter a valid email address.");
-    const user = await env.DB.prepare("SELECT id,email FROM users WHERE email=? AND status='active' AND email_verified=1 LIMIT 1").bind(email).first();
+    const user = await env.DB.prepare("SELECT id,email FROM users WHERE email=? AND status='active' LIMIT 1").bind(email).first();
     if (user) {
       await env.DB.prepare("UPDATE email_auth_tokens SET consumed_at=? WHERE subject_type='password_reset' AND subject_id=? AND consumed_at IS NULL").bind(now(), user.id).run();
       await issueEmailToken(env, { type: "password_reset", subjectId: user.id, email, subject: "Reset your AHub password", intro: "We received a request to reset your AHub password.", path: "/reset-password", ttlMs: 30 * 6e4 });
@@ -3453,7 +3415,7 @@ async function handleAuth(request, env, pathname) {
     return response({ message: "Signed out successfully." });
   }
   if (method === "GET" && pathname === "/api/auth/email/status") {
-    return response({ configured: env.EMAIL_MFA_ENABLED === "true" && !!env.RESEND_API_KEY && !!env.EMAIL_FROM, provider: "resend", delivery: "email" });
+    return response({ configured: false, enabled: false, paused: true, provider: null, delivery: null });
   }
   const suspendRoute = pathname.match(new RegExp("^/api/auth/users/([^/]+)/suspend$"));
   if (method === "POST" && suspendRoute) {
