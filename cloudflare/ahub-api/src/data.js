@@ -11,7 +11,7 @@ function scope(user){if(user.portal==="rab"||user.portal==="nsg")return {};if(us
 function inScope(user,row){if(user.portal==="nsg"||user.portal==="rab")return true;if(user.portal==="farmer"||user.portal==="customer")return row.owner_id===user.id||row.farmer_id===user.id||row.customer_id===user.id;return ["province","district","sector"].every(k=>!user[k]||String(user[k])===String(row[k]||""));}
 const routes=[
  [/^\/api\/(production-units)(?:\/([^/]+))?(?:\/(activities|crop-monitoring|livestock-health|livestock-population|harvest|animal-production|expenses))?$/,"production_units",["farmer"]],
- [/^\/api\/operations\/(plots|products|orders|favorites|issues|vet-visits|problems|visits|tasks|announcements|notifications|assistant|weather|dashboard|guides)(?:\/([^/]+))?(?:\/(activities|messages|status|arrangement|soldout|read|unread|publish|archive|acknowledge|seen|acks|complete|snooze|review|history|generate))?$/,"operations",["farmer","customer","sector","district","province","rab"]],
+ [/^\/api\/operations\/(plots|products|orders|favorites|issues|vet-visits|problems|visits|tasks|announcements|notifications|assistant|weather|dashboard|guides)(?:\/([^/]+))?(?:\/(activities|messages|status|arrangement|soldout|read|unread|publish|archive|acknowledge|seen|acks|complete|snooze|review|history|generate|agriculture))?$/,"operations",["farmer","customer","sector","district","province","rab"]],
  [/^\/api\/(veterinary\/cases|audit-events)(?:\/([^/]+))?$/,"governance",["farmer","sector","district","province","rab","nsg"]],
  [/^\/api\/sector\/(overview|farmers|crop-plots|livestock-units|inspections|reports)(?:\/([^/]+))?(?:\/(.*))?$/,"sector",["sector","district","province","rab","farmer"]],
  [/^\/api\/learning\/(courses|assignments|notifications|submissions|exams|attempts|practice-reports|review-queue)(?:\/([^/]+))?(?:\/(.*))?$/,"learning",["farmer","sector","rab"]],
@@ -93,6 +93,26 @@ export async function handleData(request,env,user,path){
   return fail("Unsupported production unit operation.",405);
  }
 
+ if(match.group==="operations"&&resource==="weather"&&action==="agriculture"&&method==="GET"){
+  if(user.portal!=="farmer")return fail("Agriculture weather is available in the Farmer Portal only.",403);
+  if(!env.WEATHERAPI_KEY)return fail("WeatherAPI is not configured on the AHub Worker. Add the WEATHERAPI_KEY secret.",503);
+  const lat=Number(url.searchParams.get("lat")),lon=Number(url.searchParams.get("lon"));
+  if(!Number.isFinite(lat)||lat < -90||lat > 90||!Number.isFinite(lon)||lon < -180||lon > 180)return fail("Enter valid field latitude and longitude coordinates.");
+  const crop=String(url.searchParams.get("crop")||"maize").toLowerCase();
+  const crops=new Set(["wheat","barley","maize","corn","soybean","potato","rice","cotton","tomato","sunflower","grape","none"]);
+  if(!crops.has(crop))return fail("Choose a supported crop type.");
+  const days=Number(url.searchParams.get("days")||7);
+  if(!Number.isInteger(days)||days<1||days>14)return fail("Forecast days must be between 1 and 14.");
+  const seasonStart=String(url.searchParams.get("season_start")||"");
+  if(seasonStart&&!/^\\d{4}-\\d{2}-\\d{2}$/.test(seasonStart))return fail("Season start must use YYYY-MM-DD.");
+  if(seasonStart){const parsed=new Date(seasonStart+"T00:00:00Z"),today=new Date();today.setUTCHours(0,0,0,0);const age=(today.getTime()-parsed.getTime())/86400000;if(!Number.isFinite(parsed.getTime())||age<1||age>366)return fail("Season start must be within the previous 366 days and before today.");}
+  const params=new URLSearchParams({key:env.WEATHERAPI_KEY,q:lat+","+lon,days:String(days),crop});
+  if(seasonStart)params.set("season_start",seasonStart);
+  const upstream=await fetch("https://api.weatherapi.com/v1/agriculture.json?"+params.toString());
+  const result=await upstream.json().catch(()=>({}));
+  if(!upstream.ok||result.error){const code=result.error?.code;if(code===2009)return fail("WeatherAPI Agriculture requires a Business plan or above. Upgrade the WeatherAPI subscription to enable these indicators.",402);if(code===1002)return fail("The WeatherAPI key is invalid. Replace the WEATHERAPI_KEY Worker secret.",503);return fail(result.error?.message||"Agriculture weather is temporarily unavailable.",502);}
+  return json({data:result,source:"WeatherAPI"});
+ }
  if(match.group==="operations"&&resource==="weather"&&method==="GET"){
   const location=[user.sector,user.district,user.province,"Rwanda"].filter(Boolean).join(", ")||"Kigali, Rwanda";
   const geoResponse=await fetch("https://geocoding-api.open-meteo.com/v1/search?name="+encodeURIComponent(location)+"&count=1&language=en&format=json");
