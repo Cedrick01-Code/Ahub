@@ -3,8 +3,12 @@
   "name": "ahub-api",
   "main": "src/index.js",
   "compatibility_date": "2026-12-17",
-  "compatibility_flags": ["nodejs_compat"],
-  "observability": { "enabled": true },
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "observability": {
+    "enabled": true
+  },
   "d1_databases": [
     {
       "binding": "DB",
@@ -13,11 +17,14 @@
       "migrations_dir": "migrations"
     }
   ],
-  "ai": { "binding": "AI" },
+  "ai": {
+    "binding": "AI"
+  },
   "kv_namespaces": [
     {
       "binding": "CACHE",
       "id": "be8440e4420540d98ee868180df9537f"
     }
-  ]
+  ],
+  "account_id": "f72dfa231e243c287876edead790aa11"
 }
