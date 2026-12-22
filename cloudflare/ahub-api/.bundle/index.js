@@ -3680,15 +3680,67 @@ async function handleData(request, env, user, path) {
     return fail("Unsupported production unit operation.", 405);
   }
   if (match.group === "operations" && resource === "weather" && method === "GET") {
-    const location = [user.sector, user.district, user.province, "Rwanda"].filter(Boolean).join(", ") || "Kigali, Rwanda";
-    const geoResponse = await fetch("https://geocoding-api.open-meteo.com/v1/search?name=" + encodeURIComponent(location) + "&count=1&language=en&format=json");
-    if (!geoResponse.ok) return fail("Weather location lookup is temporarily unavailable.", 502);
-    const geo = await geoResponse.json(), place = geo.results?.[0];
-    if (!place) return fail("Could not find a weather location for your region.", 404);
-    const forecastResponse = await fetch("https://api.open-meteo.com/v1/forecast?latitude=" + place.latitude + "&longitude=" + place.longitude + "&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=5");
+    const requestedSector = ["district", "province", "rab"].includes(user.portal) ? String(url.searchParams.get("sector") || "").trim() : "";
+    const candidates = [requestedSector, user.sector, user.district, user.province, "Kigali"].filter((value, index, array) => value && array.indexOf(value) === index);
+    const normalize = /* @__PURE__ */ __name((value) => String(value || "").toLowerCase().replace(/\\b(district|province|sector|city of)\\b/g, "").replace(/[^a-z0-9]+/g, " ").trim(), "normalize");
+    const contextNames = [user.province, user.district].filter(Boolean).map(normalize);
+    let place = null;
+    for (const candidate of candidates) {
+      const geoUrl = new URL("https://geocoding-api.open-meteo.com/v1/search");
+      geoUrl.searchParams.set("name", candidate);
+      geoUrl.searchParams.set("count", "10");
+      geoUrl.searchParams.set("language", "en");
+      geoUrl.searchParams.set("format", "json");
+      geoUrl.searchParams.set("countryCode", "RW");
+      const geoResponse = await fetch(geoUrl.toString(), { cf: { cacheTtl: 86400 } });
+      if (!geoResponse.ok) continue;
+      const geo = await geoResponse.json();
+      const matches = (geo.results || []).filter((item) => {
+        if (item.country_code !== "RW") return false;
+        const admin = [item.admin1, item.admin2, item.admin3, item.admin4, item.name].map(normalize);
+        return contextNames.every((name) => admin.some((value) => value === name || value.includes(name) || name.includes(value)));
+      });
+      if (matches.length) {
+        place = matches[0];
+        break;
+      }
+    }
+    if (!place) return fail("Could not resolve a weather location in your Rwanda region. Check the sector, district and province on your account.", 404);
+    const forecastUrl = new URL("https://api.open-meteo.com/v1/forecast");
+    forecastUrl.searchParams.set("latitude", String(place.latitude));
+    forecastUrl.searchParams.set("longitude", String(place.longitude));
+    forecastUrl.searchParams.set("timezone", "Africa/Kigali");
+    forecastUrl.searchParams.set("forecast_days", "7");
+    forecastUrl.searchParams.set("current", "temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m");
+    forecastUrl.searchParams.set("daily", "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,et0_fao_evapotranspiration,wind_speed_10m_max,relative_humidity_2m_mean");
+    const forecastResponse = await fetch(forecastUrl.toString(), { cf: { cacheTtl: 900 } });
     if (!forecastResponse.ok) return fail("Weather forecast is temporarily unavailable.", 502);
-    const forecast = await forecastResponse.json();
-    return json({ data: { location: { name: place.name, admin1: place.admin1, country: place.country, latitude: place.latitude, longitude: place.longitude }, current: forecast.current, daily: forecast.daily, timezone: forecast.timezone, source: "Open-Meteo" } });
+    const raw = await forecastResponse.json();
+    const current = raw.current || {};
+    const daily = raw.daily || {};
+    const describe = /* @__PURE__ */ __name((code) => ({ 0: "Clear sky", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast", 45: "Fog", 48: "Depositing rime fog", 51: "Light drizzle", 53: "Drizzle", 55: "Dense drizzle", 61: "Slight rain", 63: "Moderate rain", 65: "Heavy rain", 71: "Slight snow", 73: "Moderate snow", 75: "Heavy snow", 80: "Rain showers", 81: "Moderate rain showers", 82: "Violent rain showers", 95: "Thunderstorm", 96: "Thunderstorm with hail", 99: "Severe thunderstorm" })[Number(code)] || "Variable conditions", "describe");
+    const dates = daily.time || [];
+    const forecast = dates.map((date, index) => {
+      const max = Number(daily.temperature_2m_max?.[index] ?? 0), min = Number(daily.temperature_2m_min?.[index] ?? 0);
+      const rain = Number(daily.precipitation_probability_max?.[index] ?? 0), precip = Number(daily.precipitation_sum?.[index] ?? 0);
+      const et0 = Number(daily.et0_fao_evapotranspiration?.[index] ?? 0), wind = Number(daily.wind_speed_10m_max?.[index] ?? 0);
+      const humidity = Number(daily.relative_humidity_2m_mean?.[index] ?? 0);
+      const gdd = Math.max(0, (max + min) / 2 - 10);
+      const diseaseRisk = humidity >= 85 && precip >= 1 && max >= 18 && min <= 30 ? "elevated" : humidity >= 75 && precip > 0 ? "moderate" : "low";
+      return { date, day: (/* @__PURE__ */ new Date(date + "T12:00:00+02:00")).toLocaleDateString("en", { weekday: "short", timeZone: "Africa/Kigali" }), temperatureMax: max, temperatureMin: min, precipitationProbability: rain, precipitation: precip, et0, windSpeedMax: wind, humidityMean: humidity, weatherCode: daily.weather_code?.[index], condition: describe(daily.weather_code?.[index]), gddBase10C: Number(gdd.toFixed(1)), climateWaterBalanceMm: Number((precip - et0).toFixed(1)), sprayWindow: rain < 20 && wind < 15 ? "potential" : "avoid", diseaseRisk };
+    });
+    return json({ data: {
+      location: { name: place.name, admin1: place.admin1, admin2: place.admin2, country: place.country, latitude: place.latitude, longitude: place.longitude, resolvedName: [place.name, place.admin2, place.admin1].filter(Boolean).join(", ") },
+      current: { ...current, condition: describe(current.weather_code) },
+      currentTemp: current.temperature_2m,
+      humidity: current.relative_humidity_2m,
+      condition: describe(current.weather_code),
+      forecast,
+      daily,
+      timezone: raw.timezone,
+      source: "Open-Meteo",
+      agriculture: { gddBaseTemperatureC: 10, referenceEvapotranspiration: "ET0", daily: forecast.map((day2) => ({ date: day2.date, gdd: day2.gddBase10C, et0Mm: day2.et0, rainfallMm: day2.precipitation, climateWaterBalanceMm: day2.climateWaterBalanceMm, sprayWindow: day2.sprayWindow, diseaseRisk: day2.diseaseRisk })), note: "GDD uses a 10\xB0C reference base. Crop-specific water use requires the crop coefficient (Kc); climate water balance is rainfall minus reference ET0, not measured soil moisture." }
+    } });
   }
   if (match.group === "operations" && resource === "assistant") {
     if (method === "GET" && action === "history") {
