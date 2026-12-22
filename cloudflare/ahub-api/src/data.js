@@ -273,6 +273,95 @@ export async function handleData(request,env,user,path){
   if(id&&method==="DELETE"){await env.DB.prepare("DELETE FROM notifications WHERE id=? AND user_id=?").bind(id,user.id).run();return json({data:{deleted:true}});}
  }
 
+
+ if(match.group==="operations"&&resource==="announcements"){
+  if(method==="GET"&&!id){
+   const rows=await env.DB.prepare("SELECT * FROM announcements WHERE status='published' OR author_id=? ORDER BY created_at DESC LIMIT 200").bind(user.id).all();
+   return json({data:rows.results||[]});
+  }
+  if(method==="POST"&&!id){
+   if(!["sector","district","province","rab"].includes(user.portal))return fail("Your portal cannot publish announcements.",403);
+   if(!String(payload.title||"").trim()||!String(payload.body||"").trim())return fail("Announcement title and message are required.");
+   const announcementId=uid(),time=stamp(),audience=payload.audience||{portals:["farmer","customer"]};
+   await env.DB.prepare("INSERT INTO announcements(id,author_id,title,body,audience_json,status,published_at,created_at) VALUES(?,?,?,?,?,'draft',NULL,?)").bind(announcementId,user.id,String(payload.title).trim(),String(payload.body).trim(),JSON.stringify(audience),time).run();
+   return json({data:{id:announcementId,title:payload.title,body:payload.body,audience,status:"draft",createdAt:time}},201);
+  }
+  if(id&&method==="GET"){
+   const row=await env.DB.prepare("SELECT * FROM announcements WHERE id=?").bind(id).first();if(!row)return fail("Announcement not found.",404);
+   return json({data:row});
+  }
+  if(id&&method==="PATCH"&&["sector","district","province","rab"].includes(user.portal)){
+   const row=await env.DB.prepare("SELECT * FROM announcements WHERE id=? AND author_id=?").bind(id,user.id).first();if(!row)return fail("Announcement not found.",404);
+   await env.DB.prepare("UPDATE announcements SET title=?,body=?,audience_json=? WHERE id=? AND author_id=?").bind(payload.title??row.title,payload.body??row.body,JSON.stringify(payload.audience??parse(row.audience_json)),id,user.id).run();
+   return json({data:{id,title:payload.title??row.title,body:payload.body??row.body,status:row.status}});
+  }
+  if(id&&action==="publish"&&method==="POST"&&["sector","district","province","rab"].includes(user.portal)){
+   const row=await env.DB.prepare("SELECT * FROM announcements WHERE id=? AND author_id=?").bind(id,user.id).first();if(!row)return fail("Announcement not found.",404);
+   const audience=parse(row.audience_json),portals=Array.isArray(audience.portals)?audience.portals:["farmer"],time=stamp();
+   const users=await env.DB.prepare("SELECT id FROM users WHERE status='active' AND portal IN ("+portals.map(()=>"?").join(",")+")").bind(...portals).all();
+   await env.DB.prepare("UPDATE announcements SET status='published',published_at=? WHERE id=?").bind(time,id).run();
+   for(const target of users.results||[]){
+    await env.DB.prepare("INSERT OR IGNORE INTO announcement_receipts(announcement_id,user_id) VALUES(?,?)").bind(id,target.id).run();
+    await env.DB.prepare("INSERT INTO notifications(id,user_id,announcement_id,type,payload_json) VALUES(?,?,?,'announcement',?)").bind(uid(),target.id,id,JSON.stringify({title:row.title,message:row.body,announcementId:id})).run();
+   }
+   return json({data:{id,status:"published",recipientCount:(users.results||[]).length}});
+  }
+  if(id&&action==="archive"&&method==="POST"&&["sector","district","province","rab"].includes(user.portal)){
+   await env.DB.prepare("UPDATE announcements SET status='archived' WHERE id=? AND author_id=?").bind(id,user.id).run();return json({data:{id,status:"archived"}});
+  }
+  if(id&&["seen","acknowledge"].includes(action)&&method==="POST"){
+   const field=action==="seen"?"seen_at":"acknowledged_at";
+   const row=await env.DB.prepare("SELECT id FROM announcements WHERE id=? AND status='published'").bind(id).first();if(!row)return fail("Announcement not found.",404);
+   await env.DB.prepare("INSERT OR IGNORE INTO announcement_receipts(announcement_id,user_id) VALUES(?,?)").bind(id,user.id).run();
+   await env.DB.prepare("UPDATE announcement_receipts SET "+field+"=? WHERE announcement_id=? AND user_id=?").bind(stamp(),id,user.id).run();
+   return json({data:{announcementId:id,[action]:true}});
+  }
+  if(id&&action==="acks"&&method==="GET"&&["sector","district","province","rab"].includes(user.portal)){
+   const rows=await env.DB.prepare("SELECT r.*,u.full_name,u.email FROM announcement_receipts r JOIN users u ON u.id=r.user_id WHERE r.announcement_id=?").bind(id).all();return json({data:rows.results||[]});
+  }
+ }
+ if(match.group==="nsg"&&resource==="incidents"){
+  if(method==="GET"){const rows=await env.DB.prepare("SELECT * FROM incidents ORDER BY created_at DESC LIMIT 300").all();return json({data:(rows.results||[]).map(x=>({...x,...parse(x.data_json)}))});}
+  if(method==="POST"){const incidentId=uid(),time=stamp();await env.DB.prepare("INSERT INTO incidents(id,reporter_id,status,severity,data_json,created_at,updated_at) VALUES(?,?,'open',?,?,?,?)").bind(incidentId,user.id,payload.severity||"medium",JSON.stringify(payload),time,time).run();return json({data:{id:incidentId,...payload,status:"open",createdAt:time}},201);}
+  if(id&&method==="PATCH"){const row=await env.DB.prepare("SELECT * FROM incidents WHERE id=?").bind(id).first();if(!row)return fail("Incident not found.",404);const next={...parse(row.data_json),...payload};await env.DB.prepare("UPDATE incidents SET status=?,severity=?,data_json=?,updated_at=? WHERE id=?").bind(payload.status||row.status,payload.severity||row.severity,JSON.stringify(next),stamp(),id).run();return json({data:{id,...next,status:payload.status||row.status}});}
+ }
+ if(match.group==="nsg"&&resource==="events"&&method==="GET"){
+  const rows=await env.DB.prepare("SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 500").all();return json({data:rows.results||[]});
+ }
+ if(match.group==="nsg"&&resource==="policies"){
+  if(method==="GET"){const rows=await env.DB.prepare("SELECT * FROM security_policies ORDER BY key").all();return json({data:(rows.results||[]).map(x=>({key:x.key,...parse(x.value_json),updatedAt:x.updated_at}))});}
+  if(id&&method==="PATCH"){await env.DB.prepare("INSERT INTO security_policies(key,value_json,updated_by,updated_at) VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_by=excluded.updated_by,updated_at=excluded.updated_at").bind(id,JSON.stringify(payload),user.id,stamp()).run();return json({data:{key:id,...payload,updatedAt:stamp()}});}
+ }
+ if(match.group==="workflows"&&resource==="contacts"&&method==="GET"){
+  const rows=await env.DB.prepare("SELECT id,full_name AS fullName,email,portal,province,district,sector FROM users WHERE status='active' AND id!=? ORDER BY full_name LIMIT 300").bind(user.id).all();return json({data:rows.results||[]});
+ }
+ if(match.group==="workflows"&&resource==="conversations"){
+  if(method==="GET"){
+   const rows=await env.DB.prepare("SELECT c.* FROM conversations c JOIN conversation_members m ON m.conversation_id=c.id WHERE m.user_id=? ORDER BY c.updated_at DESC LIMIT 200").bind(user.id).all();return json({data:rows.results||[]});
+  }
+  if(method==="POST"){
+   const recipient=String(payload.recipientId||payload.userId||"");if(!recipient||recipient===user.id)return fail("Choose another active user.");
+   const other=await env.DB.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(recipient).first();if(!other)return fail("Recipient not found.",404);
+   const convId=uid(),time=stamp();await env.DB.batch([
+    env.DB.prepare("INSERT INTO conversations(id,kind,metadata_json,created_at,updated_at) VALUES(?,'direct',?, ?,?)").bind(convId,JSON.stringify({createdBy:user.id}),time,time),
+    env.DB.prepare("INSERT INTO conversation_members(conversation_id,user_id) VALUES(?,?)").bind(convId,user.id),
+    env.DB.prepare("INSERT INTO conversation_members(conversation_id,user_id) VALUES(?,?)").bind(convId,recipient)
+   ]);return json({data:{id:convId,kind:"direct",members:[user.id,recipient],createdAt:time}},201);
+  }
+  if(id&&action==="messages"&&method==="GET"){
+   const member=await env.DB.prepare("SELECT 1 AS ok FROM conversation_members WHERE conversation_id=? AND user_id=?").bind(id,user.id).first();if(!member)return fail("Conversation not found.",404);
+   const rows=await env.DB.prepare("SELECT m.*,u.full_name AS sender_name FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? ORDER BY m.created_at ASC LIMIT 500").bind(id).all();return json({data:rows.results||[]});
+  }
+  if(id&&action==="messages"&&method==="POST"){
+   const member=await env.DB.prepare("SELECT 1 AS ok FROM conversation_members WHERE conversation_id=? AND user_id=?").bind(id,user.id).first();if(!member)return fail("Conversation not found.",404);
+   const textBody=String(payload.text||payload.body||"").trim();if(!textBody)return fail("Message text is required.");
+   const messageId=uid(),time=stamp();await env.DB.batch([
+    env.DB.prepare("INSERT INTO messages(id,conversation_id,sender_id,body,attachments_json,created_at) VALUES(?,?,?,?,?,?)").bind(messageId,id,user.id,textBody,JSON.stringify(payload.attachments||[]),time),
+    env.DB.prepare("UPDATE conversations SET updated_at=? WHERE id=?").bind(time,id)
+   ]);return json({data:{id:messageId,conversationId:id,senderId:user.id,body:textBody,createdAt:time}},201);
+  }
+ }
+
  const table=match.group==="sector"?"sector_"+resource:domain;
  const safeTables=new Set(["plots","products","orders","favorites","issues","vet_visits","problems","visits","field_tasks","announcements","notifications","assistant_turns","learning_courses","learning_assignments","learning_submissions","learning_exams","learning_attempts","practice_reports","incidents","security_alerts","security_policies","security_backups","conversations","official_prices","demand_requests","veterinary_cases","vet_visit_requests","production_units","sector_overview","sector_farmers","sector_crop_plots","sector_livestock_units","sector_inspections","sector_reports"]);
  if(!safeTables.has(table))return fail("This AHub service is not available in the current migration.",503);
