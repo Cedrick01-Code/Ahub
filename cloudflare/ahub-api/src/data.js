@@ -187,6 +187,49 @@ export async function handleData(request,env,user,path){
  }
 
 
+
+ if(match.group==="sector"){
+  if(resource==="overview"&&method==="GET"){
+   const farmers=await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE portal='farmer' AND status='active' AND province=? AND district=? AND sector=?").bind(user.province||"",user.district||"",user.sector||"").first();
+   const units=await env.DB.prepare("SELECT COUNT(*) AS n FROM production_units p JOIN users u ON u.id=p.farmer_id WHERE u.province=? AND u.district=? AND u.sector=?").bind(user.province||"",user.district||"",user.sector||"").first();
+   const cases=await env.DB.prepare("SELECT COUNT(*) AS n FROM veterinary_cases WHERE province=? AND district=? AND sector=? AND status NOT IN ('resolved','closed')").bind(user.province||"",user.district||"",user.sector||"").first();
+   return json({data:{farmers:farmers?.n||0,productionUnits:units?.n||0,openVeterinaryCases:cases?.n||0,province:user.province,district:user.district,sector:user.sector}});
+  }
+  if(resource==="farmers"&&method==="GET"&&!id){const rows=await env.DB.prepare("SELECT id,full_name AS fullName,email,phone,province,district,sector,organization FROM users WHERE portal='farmer' AND status='active' AND province=? AND district=? AND sector=? ORDER BY full_name").bind(user.province||"",user.district||"",user.sector||"").all();return json({data:rows.results||[]});}
+  if(resource==="farmers"&&id&&action==="production-units"&&method==="GET"){
+   const farmer=await env.DB.prepare("SELECT id FROM users WHERE id=? AND portal='farmer' AND province=? AND district=? AND sector=?").bind(id,user.province||"",user.district||"",user.sector||"").first();if(!farmer)return fail("Farmer not found in your sector.",404);
+   const rows=await env.DB.prepare("SELECT * FROM production_units WHERE farmer_id=? ORDER BY created_at DESC").bind(id).all();return json({data:rows.results||[]});
+  }
+  if(resource==="crop-plots"&&method==="GET"){
+   const rows=await env.DB.prepare("SELECT c.*,p.name AS unit_name,p.farmer_id,u.full_name AS farmer_name FROM crops c JOIN production_units p ON p.id=c.production_unit_id JOIN users u ON u.id=p.farmer_id WHERE u.province=? AND u.district=? AND u.sector=? ORDER BY c.planted_at DESC LIMIT 300").bind(user.province||"",user.district||"",user.sector||"").all();return json({data:rows.results||[]});
+  }
+  if(resource==="livestock-units"&&method==="GET"){
+   const rows=await env.DB.prepare("SELECT l.*,p.name AS unit_name,p.farmer_id,u.full_name AS farmer_name FROM livestock l JOIN production_units p ON p.id=l.production_unit_id JOIN users u ON u.id=p.farmer_id WHERE u.province=? AND u.district=? AND u.sector=? ORDER BY l.acquired_at DESC LIMIT 300").bind(user.province||"",user.district||"",user.sector||"").all();return json({data:rows.results||[]});
+  }
+  if(resource==="reports"&&method==="GET"&&action==="crops"){
+   const row=await env.DB.prepare("SELECT COUNT(*) AS total,COUNT(DISTINCT p.farmer_id) AS farmers FROM crops c JOIN production_units p ON p.id=c.production_unit_id JOIN users u ON u.id=p.farmer_id WHERE u.province=? AND u.district=? AND u.sector=?").bind(user.province||"",user.district||"",user.sector||"").first();return json({data:row||{total:0,farmers:0}});
+  }
+  if(resource==="reports"&&method==="GET"&&action==="livestock"){
+   const row=await env.DB.prepare("SELECT COUNT(*) AS groups,COALESCE(SUM(l.quantity),0) AS animals FROM livestock l JOIN production_units p ON p.id=l.production_unit_id JOIN users u ON u.id=p.farmer_id WHERE u.province=? AND u.district=? AND u.sector=?").bind(user.province||"",user.district||"",user.sector||"").first();return json({data:row||{groups:0,animals:0}});
+  }
+  if(resource==="inspections"){
+   if(method==="GET"){const rows=await env.DB.prepare("SELECT * FROM app_records WHERE domain='sector_inspections' AND province=? AND district=? AND sector=? AND deleted_at IS NULL ORDER BY created_at DESC").bind(user.province||"",user.district||"",user.sector||"").all();return json({data:(rows.results||[]).map(x=>({id:x.id,...parse(x.data_json),status:x.status}))});}
+   if(method==="POST"&&["sector","district","province","rab"].includes(user.portal)){const key=uid(),time=stamp();await env.DB.prepare("INSERT INTO app_records(id,domain,owner_id,province,district,sector,status,data_json,created_at,updated_at) VALUES(?,'sector_inspections',?,?,?,?,?,?,?,?)").bind(key,user.id,user.province||"",user.district||"",user.sector||"",payload.status||"scheduled",JSON.stringify(payload),time,time).run();return json({data:{id:key,...payload}},201);}
+   if(id&&method==="PATCH"){const row=await env.DB.prepare("SELECT * FROM app_records WHERE id=? AND domain='sector_inspections'").bind(id).first();if(!row||!inScope(user,row))return fail("Inspection not found.",404);const next={...parse(row.data_json),...payload};await env.DB.prepare("UPDATE app_records SET status=?,data_json=?,updated_at=? WHERE id=?").bind(payload.status||row.status,JSON.stringify(next),stamp(),id).run();return json({data:{id,...next}});}
+  }
+ }
+ if((match.group==="governance"||match.group==="workflows")&&resource==="veterinary/cases"&&id&&action==="visits"&&method==="POST"&&user.portal==="farmer"){
+  const row=await env.DB.prepare("SELECT * FROM veterinary_cases WHERE id=? AND farmer_id=?").bind(id,user.id).first();if(!row)return fail("Veterinary case not found.",404);
+  const visitId=uid(),time=stamp();await env.DB.prepare("INSERT INTO vet_visit_requests(id,case_id,farmer_id,status,data_json,created_at,updated_at) VALUES(?,?,?,'pending',?,?,?)").bind(visitId,id,user.id,JSON.stringify(payload),time,time).run();return json({data:{id:visitId,caseId:id,farmerId:user.id,status:"pending",...payload}},201);
+ }
+ if((match.group==="workflows"&&resource==="veterinary/visits")){
+  if(method==="GET"){const rows=user.portal==="farmer"?await env.DB.prepare("SELECT * FROM vet_visit_requests WHERE farmer_id=? ORDER BY created_at DESC").bind(user.id).all():await env.DB.prepare("SELECT v.* FROM vet_visit_requests v JOIN veterinary_cases c ON c.id=v.case_id WHERE c.province=? AND c.district=? AND c.sector=? ORDER BY v.created_at DESC").bind(user.province||"",user.district||"",user.sector||"").all();return json({data:(rows.results||[]).map(x=>({...x,...parse(x.data_json)}))});}
+  if(id&&method==="PATCH"&&["sector","district","province","rab"].includes(user.portal)){const row=await env.DB.prepare("SELECT v.*,c.province,c.district,c.sector FROM vet_visit_requests v JOIN veterinary_cases c ON c.id=v.case_id WHERE v.id=?").bind(id).first();if(!row||!inScope(user,row))return fail("Visit request not found.",404);const next={...parse(row.data_json),...payload};await env.DB.prepare("UPDATE vet_visit_requests SET status=?,officer_id=?,data_json=?,updated_at=? WHERE id=?").bind(payload.status||row.status,user.id,JSON.stringify(next),stamp(),id).run();return json({data:{id,status:payload.status||row.status,...next}});}
+ }
+ if(match.group==="governance"&&resource==="audit-events"&&method==="GET"){
+  const rows=await env.DB.prepare("SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 500").all();return json({data:rows.results||[]});
+ }
+
  if(match.group==="learning"){
   if(resource==="courses"){
    if(method==="GET"&&!id){const rows=await env.DB.prepare("SELECT * FROM learning_courses WHERE status='published' OR owner_id=? ORDER BY created_at DESC LIMIT 200").bind(user.id).all();return json({data:(rows.results||[]).map(x=>({...x,...parse(x.data_json)}))});}
