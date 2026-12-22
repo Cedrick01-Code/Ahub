@@ -125,9 +125,9 @@ export const PublicRegister: React.FC<PublicRegisterProps> = ({
               <span className="public-register-success-mark" aria-hidden="true">
                 ✓
               </span>
-              <h3>Your account is ready.</h3>
+              <h3>Check your email to verify your account.</h3>
               <p>
-                Sign in with your email or phone number and password to continue
+                We sent a verification link to your email. Open it to verify your address before signing in.
                 to your {role} workspace.
               </p>
               <button
