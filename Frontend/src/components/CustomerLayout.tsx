@@ -23,7 +23,7 @@ function CustomerLayoutContent() {
   const signOut = () => {
     localStorage.removeItem("ahub_token")
     localStorage.removeItem("ahub_user")
-    navigate("/get-started")
+    navigate("/sign-in", { replace: true })
   }
 
   const isCurrent = (path: string) => location.pathname === path
