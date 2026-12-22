@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - migration/cloudflare-native-storage
+      - main
     paths:
       - "cloudflare/ahub-api/src/**"
       - "cloudflare/ahub-api/migrations/**"
