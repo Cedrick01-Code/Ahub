@@ -237,7 +237,7 @@ export async function handleAuth(request, env, pathname) {
     return response({ message: "Request approved. Share the access code securely with the user.", status: "approved", accessCode, expiresAt });
   }
 
-  const codeRoute = pathname.match(/^\\/api\\/auth\\/requests\\/([^/]+)\\/access-code$/);
+  const codeRoute = pathname.match(/^\/api\/auth\/requests\/([^/]+)\/access-code$/);
   if (method === "POST" && codeRoute) {
     const actor = await authenticated(request, env);
     if (!actor) return bad("A valid active session is required.", 401);
