@@ -26,6 +26,7 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npm run typecheck
+      - run: node scripts/integration-test.mjs
       - run: npx wrangler deploy --dry-run
 
   frontend:
