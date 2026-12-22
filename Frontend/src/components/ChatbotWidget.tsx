@@ -150,7 +150,7 @@ export function ChatbotWidget({
           "Content-Type": "application/json",
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
-        body: JSON.stringify({ question: messageText }),
+        body: JSON.stringify({ message: messageText }),
       })
 
       const data = await response.json().catch(() => ({}))
