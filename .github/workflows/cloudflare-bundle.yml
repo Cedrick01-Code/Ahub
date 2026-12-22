@@ -41,7 +41,12 @@ jobs:
           if git diff --cached --quiet; then
             echo "Bundle is unchanged"
           else
+            cp -R cloudflare/ahub-api/.bundle /tmp/ahub-worker-bundle
+            git fetch origin "$GITHUB_REF_NAME"
+            git reset --hard "origin/$GITHUB_REF_NAME"
+            rm -rf cloudflare/ahub-api/.bundle
+            cp -R /tmp/ahub-worker-bundle cloudflare/ahub-api/.bundle
+            git add cloudflare/ahub-api/.bundle
             git commit -m "build(cloudflare): refresh deployable AHub Worker bundle"
-            git pull --rebase origin "$GITHUB_REF_NAME"
-            git push
+            git push origin "HEAD:$GITHUB_REF_NAME"
           fi
