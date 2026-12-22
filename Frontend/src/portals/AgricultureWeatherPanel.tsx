@@ -6,7 +6,7 @@ type Day = { date:string; day:{gdd?:number;rain_mm?:number;et0_mm?:number;etc_mm
 type Result = { location?:{name?:string;country?:string;lat?:number;lon?:number}; crop?:{name?:string;kc?:number}; season?:{start?:string;end?:string;gdd?:number;rain_mm?:number;etc_mm?:number;water_balance_mm?:number}; forecast?:{forecastday?:Day[]} }
 type Historical = { summary:{days:number;rain_mm:number;average_temp_c:number|null}; daily:Array<{date:string;maxtemp_c:number;mintemp_c:number;avgtemp_c:number;totalprecip_mm:number;avghumidity:number}> }
 const field="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-const fmt=(v?:number,s="")=>Number.isFinite(v)?Number(v).toFixed(1)+s:"—"
+const fmt=(v?:number|null,s="")=>Number.isFinite(v)?Number(v).toFixed(1)+s:"—"
 export function AgricultureWeatherPanel(){
  const [lat,setLat]=useState(""),[lon,setLon]=useState(""),[crop,setCrop]=useState("maize"),[days,setDays]=useState("7"),[seasonStart,setSeasonStart]=useState("")
  const [result,setResult]=useState<Result|null>(null),[error,setError]=useState(""),[loading,setLoading]=useState(false)
