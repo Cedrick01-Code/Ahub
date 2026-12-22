@@ -1,3 +1,4 @@
+// D1-backed AHub API domain handlers.
 const json = (data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
 const fail=(message,status=400)=>json({message},status);
 const stamp=()=>new Date().toISOString();
