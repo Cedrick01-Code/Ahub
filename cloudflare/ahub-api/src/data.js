@@ -10,7 +10,8 @@ function inScope(user,row){if(user.portal==="nsg"||user.portal==="rab")return tr
 const routes=[
  [/^\/api\/production-units(?:\/([^/]+))?(?:\/(activities|crop-monitoring|livestock-health|livestock-population|harvest|animal-production|expenses))?$/,"production_units",["farmer"]],
  [/^\/api\/operations\/(plots|products|orders|favorites|issues|vet-visits|problems|visits|tasks|announcements|notifications|assistant|weather|dashboard|guides)(?:\/([^/]+))?(?:\/(activities|messages|status|arrangement|soldout|read|unread|publish|archive|acknowledge|seen|acks|complete|snooze|review|history|generate))?$/,"operations",["farmer","customer","sector","district","province","rab"]],
- [/^\/api\/governance\/(veterinary\/cases|audit-events)(?:\/([^/]+))?$/,"governance",["farmer","sector","district","province","rab","nsg"]],
+ [/^\/api\/(veterinary\/cases|audit-events)(?:\/([^/]+))?$/,"governance",["farmer","sector","district","province","rab","nsg"]],
+ [/^\/api\/sector\/(overview|farmers|crop-plots|livestock-units|inspections|reports)(?:\/([^/]+))?(?:\/(.*))?$/,"sector",["sector","district","province","rab","farmer"]],
  [/^\/api\/learning\/(courses|assignments|notifications|submissions|exams|attempts|practice-reports|review-queue)(?:\/([^/]+))?(?:\/(.*))?$/,"learning",["farmer","sector","rab"]],
  [/^\/api\/nsg\/(overview|users|events|incidents|audit-logs|sessions|alerts|policies|authentication|system-health|backups|reports)(?:\/([^/]+))?(?:\/(.*))?$/,"nsg",["nsg"]],
  [/^\/api\/workflows\/(market\/demand|contacts|conversations|veterinary\/cases|veterinary\/visits|prices|audit\/events)(?:\/([^/]+))?(?:\/(.*))?$/,"workflows",["farmer","customer","sector","district","province","rab","nsg"]]
