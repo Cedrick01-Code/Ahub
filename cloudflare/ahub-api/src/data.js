@@ -169,6 +169,94 @@ export async function handleData(request,env,user,path){
    const rows=await env.DB.prepare("SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(user.id).all();return json({data:rows.results||[]});
   }
  }
+
+ if(match.group==="operations"&&resource==="products"){
+  if(method==="GET"){
+   const mine=user.portal==="farmer";
+   const rows=mine
+    ? await env.DB.prepare("SELECT p.*,u.full_name AS farmer_name,u.sector,u.district,u.province FROM products p JOIN users u ON u.id=p.farmer_id WHERE p.farmer_id=? AND p.status!='deleted' ORDER BY p.created_at DESC LIMIT 200").bind(user.id).all()
+    : await env.DB.prepare("SELECT p.*,u.full_name AS farmer_name,u.sector,u.district,u.province FROM products p JOIN users u ON u.id=p.farmer_id WHERE p.status IN ('active','available') ORDER BY p.created_at DESC LIMIT 200").all();
+   const items=(rows.results||[]).map(x=>({...x,metadata:parse(x.metadata_json),imageUrl:parse(x.metadata_json).imageUrl||""}));
+   return json({data:{items,total:items.length,pages:1,page:1,limit:200}});
+  }
+  if(method==="POST"&&user.portal==="farmer"){
+   const title=String(payload.title||"").trim(),quantity=Number(payload.quantity),price=Number(payload.price);
+   if(!title||!(quantity>0)||!(price>=0)||!payload.category||!payload.priceUnit)return fail("Product name, category, positive quantity, price and price unit are required.");
+   const allowed=["crops","vegetables","fruits","eggs","milk","poultry","livestock","other"];if(!allowed.includes(payload.category))return fail("Choose a valid product category.");
+   const productId=uid(),time=stamp(),metadata={...payload,images:payload.images||[],imageUrl:payload.imageUrl||""};
+   await env.DB.prepare("INSERT INTO products(id,farmer_id,title,description,category,price,currency,quantity,unit,status,image_key,metadata_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,'available',?,?,?,?)")
+    .bind(productId,user.id,title,payload.description||"",payload.category,price,payload.currency||"RWF",quantity,payload.unit||payload.priceUnit||"unit",payload.imageKey||null,JSON.stringify(metadata),time,time).run();
+   return json({data:{id:productId,farmerId:user.id,title,description:payload.description||"",category:payload.category,price,currency:payload.currency||"RWF",quantity,unit:payload.unit||"unit",status:"available",...metadata,createdAt:time}},201);
+  }
+  if(id&&method==="PATCH"&&user.portal==="farmer"){
+   const row=await env.DB.prepare("SELECT * FROM products WHERE id=? AND farmer_id=?").bind(id,user.id).first();if(!row)return fail("Product not found.",404);
+   const next={...parse(row.metadata_json),...payload};
+   await env.DB.prepare("UPDATE products SET title=?,description=?,category=?,price=?,quantity=?,unit=?,status=?,metadata_json=?,updated_at=? WHERE id=? AND farmer_id=?")
+    .bind(payload.title??row.title,payload.description??row.description,payload.category??row.category,payload.price===undefined?row.price:Number(payload.price),payload.quantity===undefined?row.quantity:Number(payload.quantity),payload.unit??row.unit,payload.status??row.status,JSON.stringify(next),stamp(),id,user.id).run();
+   return json({data:{id,...row,...next}});
+  }
+  if(id&&method==="DELETE"&&user.portal==="farmer"){await env.DB.prepare("UPDATE products SET status='deleted',updated_at=? WHERE id=? AND farmer_id=?").bind(stamp(),id,user.id).run();return json({data:{deleted:true}});}
+  if(id&&action==="soldout"&&method==="PATCH"&&user.portal==="farmer"){await env.DB.prepare("UPDATE products SET status='soldout',updated_at=? WHERE id=? AND farmer_id=?").bind(stamp(),id,user.id).run();return json({data:{id,status:"soldout"}});}
+ }
+ if(match.group==="operations"&&resource==="orders"){
+  if(method==="POST"&&user.portal==="customer"){
+   const productId=String(payload.productId||""),quantity=Number(payload.quantity);if(!productId||!(quantity>0))return fail("A product and positive quantity are required.");
+   const product=await env.DB.prepare("SELECT * FROM products WHERE id=? AND status IN ('available','active')").bind(productId).first();if(!product)return fail("Product not found.",404);
+   if(quantity>Number(product.quantity))return fail("The requested quantity is no longer available.",409);
+   const orderId=uid(),itemId=uid(),time=stamp(),deliveryFee=Math.max(0,Number(payload.deliveryFee)||0),total=Number(product.price)*quantity+deliveryFee;
+   const delivery={deliveryAddress:payload.deliveryAddress||"",deliveryMethod:payload.deliveryMethod||"pickup",paymentMethod:payload.paymentMethod||"cash_on_delivery",deliveryFee,events:[{status:"requested",note:"Request sent to farmer",actorId:user.id,at:time}]};
+   await env.DB.batch([
+    env.DB.prepare("INSERT INTO orders(id,customer_id,farmer_id,status,total_amount,currency,delivery_json,created_at,updated_at) VALUES(?,?,?,'requested',?,'RWF',?,?,?)").bind(orderId,user.id,product.farmer_id,total,JSON.stringify(delivery),time,time),
+    env.DB.prepare("INSERT INTO order_items(id,order_id,product_id,title_snapshot,quantity,unit_price,line_total) VALUES(?,?,?,?,?,?,?)").bind(itemId,orderId,productId,product.title,quantity,product.price,total-deliveryFee),
+    env.DB.prepare("UPDATE products SET quantity=quantity-?,status=CASE WHEN quantity-?<=0 THEN 'soldout' ELSE status END,updated_at=? WHERE id=? AND quantity>=?").bind(quantity,quantity,time,productId,quantity),
+    env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,'order',?,?)").bind(uid(),product.farmer_id,JSON.stringify({orderId,title:"New product request",message:user.full_name+" requested "+quantity+" "+(product.unit||"units")+" of "+product.title}),time)
+   ]);
+   return json({data:{id:orderId,customerId:user.id,farmerId:product.farmer_id,productId,productTitle:product.title,quantity,unit:product.unit,unitPrice:product.price,deliveryFee,totalAmount:total,status:"requested",...delivery,createdAt:time}},201);
+  }
+  if(method==="GET"){
+   const sql=user.portal==="farmer"?"SELECT o.*,u.full_name AS customer_name FROM orders o LEFT JOIN users u ON u.id=o.customer_id WHERE o.farmer_id=? ORDER BY o.created_at DESC LIMIT 200":"SELECT o.*,u.full_name AS farmer_name FROM orders o LEFT JOIN users u ON u.id=o.farmer_id WHERE o.customer_id=? ORDER BY o.created_at DESC LIMIT 200";
+   const rows=await env.DB.prepare(sql).bind(user.id).all();
+   const items=[];
+   for(const row of rows.results||[]){const line=await env.DB.prepare("SELECT * FROM order_items WHERE order_id=? LIMIT 1").bind(row.id).first();items.push({...row,...parse(row.delivery_json),item:line||null});}
+   return json({data:{items,total:items.length,pages:1,page:1,limit:200}});
+  }
+  if(id&&method==="GET"){
+   const row=await env.DB.prepare("SELECT * FROM orders WHERE id=? AND (customer_id=? OR farmer_id=?)").bind(id,user.id,user.id).first();if(!row)return fail("Order not found.",404);
+   const item=await env.DB.prepare("SELECT * FROM order_items WHERE order_id=?").bind(id).first();const events=await env.DB.prepare("SELECT * FROM app_events WHERE domain='order_messages' AND record_id=? ORDER BY created_at").bind(id).all();
+   return json({data:{...row,...parse(row.delivery_json),item,messages:(events.results||[]).map(x=>parse(x.data_json))}});
+  }
+  if(id&&method==="PATCH"){
+   const row=await env.DB.prepare("SELECT * FROM orders WHERE id=? AND (customer_id=? OR farmer_id=?)").bind(id,user.id,user.id).first();if(!row)return fail("Order not found.",404);
+   const allowed=user.portal==="farmer"?["confirmed","processing","ready","out_for_delivery","cancelled"]:["cancelled","completed"];
+   const status=String(payload.status||"");if(!allowed.includes(status))return fail("This order status change is not permitted.",403);
+   const meta=parse(row.delivery_json);meta.events=[...(meta.events||[]),{status,note:payload.note||"",actorId:user.id,at:stamp()}];
+   await env.DB.prepare("UPDATE orders SET status=?,delivery_json=?,updated_at=? WHERE id=?").bind(status,JSON.stringify(meta),stamp(),id).run();
+   const recipient=user.portal==="farmer"?row.customer_id:row.farmer_id;
+   if(recipient)await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'order',?)").bind(uid(),recipient,JSON.stringify({orderId:id,title:"Order status updated",message:"Your order is now "+status})).run();
+   return json({data:{id,status,...meta}});
+  }
+  if(id&&action==="messages"&&method==="POST"){
+   if(!String(payload.text||"").trim())return fail("Message text is required.");
+   const row=await env.DB.prepare("SELECT * FROM orders WHERE id=? AND (customer_id=? OR farmer_id=?)").bind(id,user.id,user.id).first();if(!row)return fail("Order not found.",404);
+   const msg={id:uid(),senderId:user.id,text:String(payload.text).trim(),createdAt:stamp()};
+   await env.DB.prepare("INSERT INTO app_events(id,domain,record_id,actor_id,action,data_json) VALUES(?,'order_messages',?,?,'message',?)").bind(uid(),id,user.id,JSON.stringify(msg)).run();
+   return json({data:msg},201);
+  }
+ }
+ if(match.group==="operations"&&resource==="favorites"){
+  if(user.portal!=="customer")return fail("Only customer accounts can manage favorites.",403);
+  const productId=id;
+  if(method==="GET"){const rows=await env.DB.prepare("SELECT p.*,f.created_at AS favorited_at FROM favorites f JOIN products p ON p.id=f.product_id WHERE f.customer_id=? ORDER BY f.created_at DESC").bind(user.id).all();return json({data:rows.results||[]});}
+  if(productId&&method==="PUT"){await env.DB.prepare("INSERT OR IGNORE INTO favorites(customer_id,product_id) SELECT ?,id FROM products WHERE id=? AND status IN ('active','available')").bind(user.id,productId).run();return json({data:{productId,saved:true}});}
+  if(productId&&method==="DELETE"){await env.DB.prepare("DELETE FROM favorites WHERE customer_id=? AND product_id=?").bind(user.id,productId).run();return json({data:{productId,saved:false}});}
+ }
+ if(match.group==="operations"&&resource==="notifications"){
+  if(method==="GET"){const rows=await env.DB.prepare("SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(user.id).all();return json({data:rows.results||[]});}
+  if(id&&action==="read"&&method==="PATCH"){await env.DB.prepare("UPDATE notifications SET read_at=? WHERE id=? AND user_id=?").bind(stamp(),id,user.id).run();return json({data:{id,read:true}});}
+  if(id&&action==="unread"&&method==="PATCH"){await env.DB.prepare("UPDATE notifications SET read_at=NULL WHERE id=? AND user_id=?").bind(id,user.id).run();return json({data:{id,read:false}});}
+  if(id&&method==="DELETE"){await env.DB.prepare("DELETE FROM notifications WHERE id=? AND user_id=?").bind(id,user.id).run();return json({data:{deleted:true}});}
+ }
+
  const table=match.group==="sector"?"sector_"+resource:domain;
  const safeTables=new Set(["plots","products","orders","favorites","issues","vet_visits","problems","visits","field_tasks","announcements","notifications","assistant_turns","learning_courses","learning_assignments","learning_submissions","learning_exams","learning_attempts","practice_reports","incidents","security_alerts","security_policies","security_backups","conversations","official_prices","demand_requests","veterinary_cases","vet_visit_requests","production_units","sector_overview","sector_farmers","sector_crop_plots","sector_livestock_units","sector_inspections","sector_reports"]);
  if(!safeTables.has(table))return fail("This AHub service is not available in the current migration.",503);
