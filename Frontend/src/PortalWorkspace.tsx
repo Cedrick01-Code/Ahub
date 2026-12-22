@@ -2643,6 +2643,7 @@ function ChatbotWidget({ onClose }: { onClose: () => void }) {
   }>>([{ id: "1", role: "assistant", content: "👋 Hi! How can we help?" }])
   const [input, setInput] = useState("")
   const [loading, setLoading] = useState(false)
+  const conversationId = useRef(`widget_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`)
   const chatEndRef = useRef<HTMLDivElement>(null)
 
   const scrollToBottom = () => {
@@ -2667,27 +2668,24 @@ function ChatbotWidget({ onClose }: { onClose: () => void }) {
     setLoading(true)
 
     try {
-      const response = await operationsApi<{ data: { answer: string } }>(
+      const response = await operationsApi<{ message?: string; reply?: string }>(
         "/assistant",
         "POST",
-        { question: text },
+        { question: text, conversationId: conversationId.current },
       )
       const botMsg = {
         id: (Date.now() + 1).toString(),
         role: "assistant" as const,
-        content:
-          response.data?.answer ||
-          "Thank you for reaching out! How else can I assist your farm today?",
+        content: response.message || response.reply || "AHub returned an empty answer. Please try again.",
       }
       setMessages((prev) => [...prev, botMsg])
-    } catch {
+    } catch (error) {
       setMessages((prev) => [
         ...prev,
         {
           id: (Date.now() + 1).toString(),
           role: "assistant" as const,
-          content:
-            "Muraho! I am here to assist you with crops, livestock, market prices, and loans in Rwanda.",
+          content: error instanceof Error ? error.message : "AHub AI is temporarily unavailable. Please try again.",
         },
       ])
     } finally {
