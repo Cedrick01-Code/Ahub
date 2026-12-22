@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { writeFileSync, rmSync, existsSync } from "node:fs";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
@@ -7,7 +7,9 @@ import { randomUUID } from "node:crypto";
 const base = "http://127.0.0.1:8787";
 const secret = "ci-" + "x".repeat(64);
 writeFileSync(".dev.vars", `JWT_SECRET=${secret}\n`);
-const worker = spawn("npx", ["wrangler", "dev", "--local", "--ip", "127.0.0.1", "--port", "8787", "--persist-to", ".wrangler/test-state"], { stdio: "inherit" });
+const migration = spawnSync("npx", ["wrangler", "d1", "migrations", "apply", "ahub-database", "--local"], { stdio: "inherit" });
+if (migration.status !== 0) throw new Error("Local D1 migrations failed.");
+const worker = spawn("npx", ["wrangler", "dev", "--local", "--ip", "127.0.0.1", "--port", "8787"], { stdio: "inherit" });
 const req = async (path, method = "GET", body, token) => {
   const response = await fetch(base + path, {
     method,
@@ -82,5 +84,5 @@ try {
   worker.kill("SIGTERM");
   await delay(500);
   if (existsSync(".dev.vars")) rmSync(".dev.vars");
-  rmSync(".wrangler/test-state", { recursive: true, force: true });
+  rmSync(".wrangler/state", { recursive: true, force: true });
 }
