@@ -306,6 +306,70 @@ export async function handleData(request,env,user,path){
   }
  }
 
+
+ if(match.group==="operations"&&resource==="guides"&&action==="generate"&&method==="POST"&&user.portal==="farmer"){
+  if(!env.AI)return fail("Workers AI is not configured.",503);
+  const prompt=String(payload.prompt||payload.enterprise||payload.cropName||payload.animalType||"").trim();if(!prompt)return fail("Describe the crop or livestock enterprise for the guide.");
+  const result=await env.AI.run("@cf/meta/llama-3.1-8b-instruct",{messages:[
+   {role:"system",content:"Create a practical, structured agriculture guide for a farmer in Rwanda. Include planning, soil or housing, planting or feeding, water, health and biosecurity, monitoring, harvest or production, post-harvest and marketing. Be careful about veterinary medicine and do not invent current official prices."},
+   {role:"user",content:JSON.stringify(payload)}
+  ]});
+  const content=result.response||result.result?.response||"";if(!content)return fail("The guide could not be generated.",502);
+  return json({data:{title:"AHub Farm Guide: "+prompt,enterprise:prompt,category:payload.category||"plants",generatedAt:stamp(),chapters:[{title:"Practical farm guide",content}]}});
+ }
+ if(match.group==="operations"&&resource==="dashboard"&&method==="GET"){
+  if(user.portal==="farmer"){
+   const [units,products,orders,tasks,notifications]=await Promise.all([
+    env.DB.prepare("SELECT COUNT(*) n FROM production_units WHERE farmer_id=?").bind(user.id).first(),
+    env.DB.prepare("SELECT COUNT(*) n FROM products WHERE farmer_id=? AND status IN ('active','available')").bind(user.id).first(),
+    env.DB.prepare("SELECT COUNT(*) n FROM orders WHERE farmer_id=? AND status NOT IN ('completed','cancelled')").bind(user.id).first(),
+    env.DB.prepare("SELECT COUNT(*) n FROM field_tasks WHERE farmer_id=? AND status IN ('assigned','submitted')").bind(user.id).first(),
+    env.DB.prepare("SELECT COUNT(*) n FROM notifications WHERE user_id=? AND read_at IS NULL").bind(user.id).first()
+   ]);
+   return json({data:{productionUnits:units?.n||0,activeProducts:products?.n||0,openOrders:orders?.n||0,pendingTasks:tasks?.n||0,unreadNotifications:notifications?.n||0}});
+  }
+  const [farmers,units,cases,products]=await Promise.all([
+   env.DB.prepare("SELECT COUNT(*) n FROM users WHERE portal='farmer' AND province=? AND district=? AND sector=?").bind(user.province||"",user.district||"",user.sector||"").first(),
+   env.DB.prepare("SELECT COUNT(*) n FROM production_units p JOIN users u ON u.id=p.farmer_id WHERE u.province=? AND u.district=? AND u.sector=?").bind(user.province||"",user.district||"",user.sector||"").first(),
+   env.DB.prepare("SELECT COUNT(*) n FROM veterinary_cases WHERE province=? AND district=? AND sector=? AND status NOT IN ('resolved','closed')").bind(user.province||"",user.district||"",user.sector||"").first(),
+   env.DB.prepare("SELECT COUNT(*) n FROM products p JOIN users u ON u.id=p.farmer_id WHERE u.province=? AND u.district=? AND u.sector=? AND p.status IN ('available','active')").bind(user.province||"",user.district||"",user.sector||"").first()
+  ]);
+  return json({data:{farmers:farmers?.n||0,productionUnits:units?.n||0,openVeterinaryCases:cases?.n||0,activeProducts:products?.n||0}});
+ }
+ if(match.group==="operations"&&resource==="tasks"){
+  if(method==="GET"){
+   const rows=user.portal==="farmer"?await env.DB.prepare("SELECT * FROM field_tasks WHERE farmer_id=? ORDER BY created_at DESC").bind(user.id).all():await env.DB.prepare("SELECT t.*,u.full_name AS farmer_name FROM field_tasks t JOIN users u ON u.id=t.farmer_id WHERE u.province=? AND u.district=? AND u.sector=? ORDER BY t.created_at DESC").bind(user.province||"",user.district||"",user.sector||"").all();
+   return json({data:(rows.results||[]).map(x=>({...x,...parse(x.data_json)}))});
+  }
+  if(method==="POST"&&user.portal==="sector"){
+   const farmer=await env.DB.prepare("SELECT id FROM users WHERE id=? AND portal='farmer' AND status='active' AND province=? AND district=? AND sector=?").bind(payload.farmerId,user.province||"",user.district||"",user.sector||"").first();if(!farmer||!payload.title)return fail("Select an active farmer in your sector and provide a task title.");
+   const key=uid(),time=stamp();await env.DB.prepare("INSERT INTO field_tasks(id,farmer_id,sector_id,status,data_json,created_at,updated_at) VALUES(?,?,?,'assigned',?,?,?)").bind(key,farmer.id,user.sector||"",JSON.stringify(payload),time,time).run();
+   await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,'task',?,?)").bind(uid(),farmer.id,JSON.stringify({title:"New farm task",message:payload.title,taskId:key}),time).run();
+   return json({data:{id:key,farmerId:farmer.id,status:"assigned",...payload}},201);
+  }
+  if(id&&action==="complete"&&method==="PATCH"&&user.portal==="farmer"){
+   const result=await env.DB.prepare("UPDATE field_tasks SET status='submitted',data_json=?,updated_at=? WHERE id=? AND farmer_id=? AND status='assigned'").bind(JSON.stringify({...payload,completionNote:payload.note||""}),stamp(),id,user.id).run();if(!result.meta?.changes)return fail("Assigned task not found.",404);return json({data:{id,status:"submitted"}});
+  }
+  if(id&&action==="snooze"&&method==="PATCH"&&user.portal==="farmer"){
+   if(!payload.until||new Date(payload.until)<=new Date())return fail("Choose a future reminder time.");const row=await env.DB.prepare("SELECT * FROM field_tasks WHERE id=? AND farmer_id=?").bind(id,user.id).first();if(!row)return fail("Assigned task not found.",404);const next={...parse(row.data_json),snoozedUntil:payload.until};await env.DB.prepare("UPDATE field_tasks SET data_json=?,updated_at=? WHERE id=?").bind(JSON.stringify(next),stamp(),id).run();return json({data:{id,...next}});
+  }
+  if(id&&action==="review"&&method==="PATCH"&&user.portal==="sector"){
+   const row=await env.DB.prepare("SELECT t.* FROM field_tasks t JOIN users u ON u.id=t.farmer_id WHERE t.id=? AND u.province=? AND u.district=? AND u.sector=? AND t.status='submitted'").bind(id,user.province||"",user.district||"",user.sector||"").first();if(!row)return fail("Submitted task not found.",404);if(!["approved","returned"].includes(payload.decision))return fail("Decision must be approved or returned.");const next={...parse(row.data_json),reviewNote:payload.note||"",reviewedBy:user.id};await env.DB.prepare("UPDATE field_tasks SET status=?,data_json=?,updated_at=? WHERE id=?").bind(payload.decision,JSON.stringify(next),stamp(),id).run();await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'task',?)").bind(uid(),row.farmer_id,JSON.stringify({title:"Farm task reviewed",message:payload.decision,taskId:id})).run();return json({data:{id,status:payload.decision,...next}});
+  }
+ }
+ if(match.group==="operations"&&resource==="vet-visits"){
+  if(method==="GET"){
+   const rows=user.portal==="farmer"?await env.DB.prepare("SELECT * FROM veterinary_visits WHERE farmer_id=? ORDER BY created_at DESC").bind(user.id).all():await env.DB.prepare("SELECT v.* FROM veterinary_visits v JOIN users u ON u.id=v.farmer_id WHERE u.province=? AND u.district=? AND u.sector=? ORDER BY v.created_at DESC").bind(user.province||"",user.district||"",user.sector||"").all();
+   return json({data:rows.results||[]});
+  }
+  if(method==="POST"&&user.portal==="farmer"){
+   const key=uid(),time=stamp();await env.DB.prepare("INSERT INTO veterinary_visits(id,farmer_id,production_unit_id,status,notes,created_at,updated_at) VALUES(?,?,?,'requested',?,?,?)").bind(key,user.id,payload.productionUnitId||null,payload.concern||payload.notes||"",time,time).run();return json({data:{id:key,farmerId:user.id,status:"requested",...payload}},201);
+  }
+  if(id&&method==="PATCH"&&["sector","district","province","rab"].includes(user.portal)){
+   const row=await env.DB.prepare("SELECT v.*,u.province,u.district,u.sector FROM veterinary_visits v JOIN users u ON u.id=v.farmer_id WHERE v.id=?").bind(id).first();if(!row||!inScope(user,row))return fail("Veterinary visit not found.",404);await env.DB.prepare("UPDATE veterinary_visits SET status=?,vet_id=?,scheduled_at=?,notes=?,updated_at=? WHERE id=?").bind(payload.status||row.status,user.id,payload.scheduledAt||row.scheduled_at,payload.notes||row.notes,stamp(),id).run();return json({data:{id,status:payload.status||row.status}});
+  }
+ }
+
  if(match.group==="operations"&&resource==="products"){
   if(method==="GET"){
    const mine=user.portal==="farmer";
