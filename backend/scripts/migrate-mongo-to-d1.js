@@ -9,7 +9,8 @@ export async function migrateMongoToD1() {
   if (!db) throw new Error("MongoDB is not connected.");
   const collections = await db.listCollections({}, { nameOnly: true }).toArray();
   const names = collections.map(x => x.name).filter(name => !name.startsWith("system.") && /^[a-zA-Z0-9_]+$/.test(name));
-  names.sort((a, b) => a === "users" ? -1 : b === "users" ? 1 : a.localeCompare(b));
+  const priority = ["users", "productionunits", "products", "conversations", "workflowconversations", "orders", "messages", "conversationmessages", "courses", "assignments", "exams", "submissions", "examattempts"];
+  names.sort((a, b) => { const ai = priority.indexOf(a), bi = priority.indexOf(b); return (ai < 0 ? 999 : ai) - (bi < 0 ? 999 : bi) || a.localeCompare(b); });
   let total = 0;
   for (const collection of names) {
     const cursor = db.collection(collection).find({});
