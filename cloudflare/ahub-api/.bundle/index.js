@@ -4535,6 +4535,17 @@ var index_default = {
             if (category === "animals" && animals.animalType) await env.DB.prepare("INSERT OR REPLACE INTO livestock(id,production_unit_id,species,breed,quantity,health_status,acquired_at,metadata_json) VALUES(?,?,?,?,?,?,?,?)").bind(id2 + "-livestock", id2, String(animals.animalType), String(animals.breed || ""), Number(animals.population?.total || 1), String(animals.health?.generalStatus || "unknown"), animals.production?.acquisitionDate ? new Date(animals.production.acquisitionDate).toISOString() : null, JSON.stringify(animals)).run().catch(() => {
             });
             mapped++;
+          } else {
+            const aliases = { issues: "issues", plots: "plots", problems: "problems", visits: "visits", vetvisits: "vet_visits", securityalerts: "security_alerts", securitybackuprecords: "security_backups", officialprices: "official_prices", practicereports: "practice_reports" };
+            const domain = aliases[collection] || collection;
+            const supported = /* @__PURE__ */ new Set(["issues", "plots", "problems", "visits", "vet_visits", "security_alerts", "security_backups", "official_prices", "practice_reports"]);
+            if (supported.has(domain)) {
+              const ownerRow = owner ? await env.DB.prepare("SELECT id FROM users WHERE id=?").bind(owner).first() : null;
+              const location = doc.location || doc.region || {};
+              await env.DB.prepare("INSERT INTO app_records(id,domain,owner_id,province,district,sector,status,data_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET domain=excluded.domain,owner_id=excluded.owner_id,province=excluded.province,district=excluded.district,sector=excluded.sector,status=excluded.status,data_json=excluded.data_json,updated_at=excluded.updated_at").bind(id2, domain, ownerRow?.id || null, String(location.province || doc.province || ""), String(location.district || doc.district || ""), String(location.sector || doc.sector || ""), String(doc.status || "active"), JSON.stringify(doc), created, updated).run().catch(() => {
+              });
+              mapped++;
+            }
           }
         }
         return json2({ collection, received: documents.length, archived, mapped });
