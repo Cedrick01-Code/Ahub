@@ -6,7 +6,7 @@ const parse=s=>{try{return JSON.parse(s||"{}")}catch{return {}}};
 const roles={farmer:["farmer"],customer:["customer"],sector:["sector"],district:["district"],province:["province"],rab:["rab"],nsg:["nsg"]};
 const officer=["sector","district","province","rab"];
 function scope(user){if(user.portal==="rab"||user.portal==="nsg")return {};if(user.portal==="province")return {province:user.province};if(user.portal==="district")return {province:user.province,district:user.district};if(user.portal==="sector")return {province:user.province,district:user.district,sector:user.sector};return {owner_id:user.id};}
-function inScope(user,row){if(user.portal==="nsg"||user.portal==="rab")return true;if(user.portal==="farmer"||user.portal==="customer")return row.owner_id===user.id||row.farmer_id===user.id||row.customer_id===user.id;return ["province","district","sector"].every(k=>!user[k]||!row[k]||String(user[k])===String(row[k]));}
+function inScope(user,row){if(user.portal==="nsg"||user.portal==="rab")return true;if(user.portal==="farmer"||user.portal==="customer")return row.owner_id===user.id||row.farmer_id===user.id||row.customer_id===user.id;return ["province","district","sector"].every(k=>!user[k]||String(user[k])===String(row[k]||""));}
 const routes=[
  [/^\/api\/(production-units)(?:\/([^/]+))?(?:\/(activities|crop-monitoring|livestock-health|livestock-population|harvest|animal-production|expenses))?$/,"production_units",["farmer"]],
  [/^\/api\/operations\/(plots|products|orders|favorites|issues|vet-visits|problems|visits|tasks|announcements|notifications|assistant|weather|dashboard|guides)(?:\/([^/]+))?(?:\/(activities|messages|status|arrangement|soldout|read|unread|publish|archive|acknowledge|seen|acks|complete|snooze|review|history|generate))?$/,"operations",["farmer","customer","sector","district","province","rab"]],
@@ -34,7 +34,7 @@ export async function handleData(request,env,user,path){
   const unitId=id||null;
   const unit=unitId?await env.DB.prepare("SELECT * FROM production_units WHERE id=? AND farmer_id=?").bind(unitId,user.id).first():null;
   if(unitId&&!unit)return fail("Production unit not found.",404);
-  if(!resource){
+  if(!unitId){
    if(method==="GET"){
     const rows=await env.DB.prepare("SELECT * FROM production_units WHERE farmer_id=? ORDER BY created_at DESC").bind(user.id).all();
     return json({data:(rows.results||[]).map(x=>({...x,location:parse(x.location_json),metadata:parse(x.metadata_json)}))});
@@ -160,7 +160,7 @@ export async function handleData(request,env,user,path){
  }
  if(method==="GET"){
   if(domain==="products"){
-   const rows=await env.DB.prepare("SELECT p.*,u.full_name AS farmer_name,u.sector,u.district FROM products p JOIN users u ON u.id=p.farmer_id WHERE p.status='active' ORDER BY p.created_at DESC LIMIT 200").all();return json({data:rows.results||[]});
+   const rows=await env.DB.prepare("SELECT p.*,u.full_name AS farmer_name,u.sector,u.district FROM products p JOIN users u ON u.id=p.farmer_id WHERE p.status IN ('active','available') ORDER BY p.created_at DESC LIMIT 200").all();return json({data:rows.results||[]});
   }
   if(domain==="orders"){
    const rows=user.portal==="farmer"?await env.DB.prepare("SELECT * FROM orders WHERE farmer_id=? ORDER BY created_at DESC").bind(user.id).all():await env.DB.prepare("SELECT * FROM orders WHERE customer_id=? ORDER BY created_at DESC").bind(user.id).all();return json({data:rows.results||[]});
