@@ -41,7 +41,7 @@ export async function authenticated(request, env) {
   try {
     const { payload } = await jwtVerify(token, secret(env));
     if (!payload.sub || !payload.sid) return null;
-    const row = await env.DB.prepare(`SELECT u.id,u.full_name,u.email,u.portal,u.role,u.status,u.region_scope,u.token_version,s.id AS session_id
+    const row = await env.DB.prepare(`SELECT u.id,u.full_name,u.email,u.phone,u.portal,u.role,u.status,u.region_scope,u.organization,u.position,u.province,u.district,u.sector,u.customer_type,u.token_version,s.id AS session_id
       FROM users u JOIN sessions s ON s.user_id=u.id
       WHERE u.id=? AND s.id=? AND s.status='active' AND s.expires_at>? LIMIT 1`)
       .bind(payload.sub, payload.sid, now()).first();
