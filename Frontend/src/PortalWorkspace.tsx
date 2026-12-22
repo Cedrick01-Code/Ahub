@@ -4746,9 +4746,8 @@ export const PortalWorkspace: React.FC<Props> = ({ portal, onExit }) => {
     setToast(message)
     window.setTimeout(() => setToast(""), 5000)
   }
-  const signOut = () => {
-    localStorage.removeItem("ahub_token")
-    localStorage.removeItem("ahub_user")
+  const signOut = async () => {
+    const token = localStorage.getItem("ahub_token")
     const loginPath: Record<string, string> = {
       farmer: "/sign-in",
       customer: "/sign-in",
@@ -4758,7 +4757,27 @@ export const PortalWorkspace: React.FC<Props> = ({ portal, onExit }) => {
       rab: "/login/RAB@aDmin",
       nsg: "/NSGtopsec",
     }
-    window.location.assign(loginPath[portal] || "/sign-in")
+
+    // Ask the API to invalidate the session, but never let a network failure
+    // prevent the user from being signed out on this device.
+    try {
+      if (token) {
+        await Promise.race([
+          fetch(`${import.meta.env.VITE_API_URL || ""}/api/auth/logout`, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${token}` },
+          }),
+          new Promise((resolve) => window.setTimeout(resolve, 2500)),
+        ])
+      }
+    } catch {
+      // Local sign-out must still complete when the API is unavailable.
+    } finally {
+      localStorage.removeItem("ahub_token")
+      localStorage.removeItem("ahub_user")
+      sessionStorage.clear()
+      window.location.replace(loginPath[portal] || "/sign-in")
+    }
   }
   const handleNavigate = (id: string) => {
     setActivePage(id)
