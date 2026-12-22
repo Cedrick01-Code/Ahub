@@ -1,4 +1,4 @@
-name: Cloudflare Worker checks
+name: AHub Cloudflare and frontend checks
 
 on:
   push:
@@ -6,13 +6,15 @@ on:
       - migration/cloudflare-native-storage
     paths:
       - "cloudflare/ahub-api/**"
+      - "Frontend/**"
       - ".github/workflows/cloudflare-worker-checks.yml"
   pull_request:
     paths:
       - "cloudflare/ahub-api/**"
+      - "Frontend/**"
 
 jobs:
-  validate:
+  worker:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -25,3 +27,16 @@ jobs:
       - run: npm install
       - run: npm run typecheck
       - run: npx wrangler deploy --dry-run
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build
