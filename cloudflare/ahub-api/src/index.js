@@ -1,5 +1,5 @@
 import { handleAuth, authenticated } from "./auth.js";
-import { handleData } from "./data.js";
+import { handleData, generateAHubAssistantResponse } from "./data.js";
 
 const corsHeaders = {
   "access-control-allow-origin": "*",
@@ -202,15 +202,8 @@ export default {
         const prompt = String(body.message || body.prompt || "").trim();
         if (!prompt) return json({ message: "Message is required." }, 400);
         if (prompt.length > 4000) return json({ message: "Message is too long." }, 413);
-        if (!env.AI) return json({ message: "AI service is not configured." }, 503);
-        const result = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
-          messages: [
-            { role: "system", content: "You are AHub, an agricultural education assistant for Rwanda. Give practical and safe farming guidance. Do not invent live weather, official prices or veterinary diagnoses." },
-            { role: "user", content: prompt }
-          ]
-        });
-        const answer = result.response || result.result?.response || "I could not generate a response.";
-        return json({ message: answer, reply: answer });
+        const generated = await generateAHubAssistantResponse(env, [{ role: "user", content: prompt }]);
+        return json({ message: generated.text, reply: generated.text, provider: generated.provider });
       }
       if (url.pathname.startsWith("/api/auth/")) {
         const authResponse = await handleAuth(request, env, url.pathname);
