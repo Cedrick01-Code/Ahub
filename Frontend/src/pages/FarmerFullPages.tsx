@@ -1091,7 +1091,7 @@ export function FarmerSignOutPage() {
       localStorage.removeItem("ahub_token")
       localStorage.removeItem("ahub_user")
       // Replace the current history entry so Back does not return to this workspace.
-      window.location.replace("/get-started")
+      window.location.replace("/sign-in")
     }
   }
 
