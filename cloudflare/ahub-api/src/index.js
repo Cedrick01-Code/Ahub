@@ -199,7 +199,7 @@ export default {
       }
       if (request.method === "POST" && url.pathname === "/api/operations/assistant/public") {
         const body = await request.json().catch(() => ({}));
-        const prompt = String(body.message || body.prompt || "").trim();
+        const prompt = String(body.message || body.prompt || body.question || "").trim();
         if (!prompt) return json({ message: "Message is required." }, 400);
         if (prompt.length > 4000) return json({ message: "Message is too long." }, 413);
         const generated = await generateAHubAssistantResponse(env, [{ role: "user", content: prompt }]);
