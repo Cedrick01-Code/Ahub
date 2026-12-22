@@ -5,6 +5,7 @@ import { FarmerLearning } from "../portals/FarmerLearning"
 import { AIChat } from "../components/AIChat"
 import { operationsApi } from "../lib/operationsApi"
 import { API_BASE_URL } from "../lib/apiBase"
+import { removePushSubscriptionOnLogout } from "../components/PushNotificationControl"
 import { useState, useEffect, useMemo } from "react"
 import { FarmerMarketPage } from "./FarmerMarketPage"
 import { FarmerOrdersPage } from "./FarmerOrdersPage"
@@ -1147,6 +1148,7 @@ export function FarmerSignOutPage() {
     const signOut = async () => {
       const token = localStorage.getItem("ahub_token")
       try {
+        await removePushSubscriptionOnLogout()
         if (token) {
           await Promise.race([
             fetch(`${API_BASE_URL}/api/auth/logout`, {

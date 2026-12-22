@@ -1,4 +1,5 @@
 // D1-backed AHub API domain handlers.
+import { notifyUserDevices } from "./push.js";
 // Worker bundle is generated and uploaded through the Cloudflare account integration.
 const json = (data,status=200)=>new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8","cache-control":"no-store"}});
 const fail=(message,status=400)=>json({message},status);
@@ -33,14 +34,14 @@ function scope(user){if(user.portal==="rab"||user.portal==="nsg")return {};if(us
 function inScope(user,row){if(user.portal==="nsg"||user.portal==="rab")return true;if(user.portal==="farmer"||user.portal==="customer")return row.owner_id===user.id||row.farmer_id===user.id||row.customer_id===user.id;return ["province","district","sector"].every(k=>!user[k]||String(user[k])===String(row[k]||""));}
 const routes=[
  [/^\/api\/(production-units)(?:\/([^/]+))?(?:\/(activities|crop-monitoring|livestock-health|livestock-population|harvest|animal-production|expenses))?$/,"production_units",["farmer"]],
- [/^\/api\/operations\/(plots|products|orders|favorites|issues|vet-visits|problems|visits|tasks|announcements|notifications|assistant|weather|dashboard|guides)(?:\/([^/]+))?(?:\/(activities|messages|status|arrangement|soldout|read|unread|publish|archive|acknowledge|seen|acks|complete|snooze|review|history|generate))?$/,"operations",["farmer","customer","sector","district","province","rab"]],
+ [/^\/api\/operations\/(plots|products|orders|favorites|issues|vet-visits|problems|visits|tasks|announcements|notifications|push-subscriptions|assistant|weather|dashboard|guides)(?:\/([^/]+))?(?:\/(activities|messages|status|arrangement|soldout|read|unread|publish|archive|acknowledge|seen|acks|complete|snooze|review|history|generate))?$/,"operations",["farmer","customer","sector","district","province","rab"]],
  [/^\/api\/(veterinary\/cases|audit-events)(?:\/([^/]+))?$/,"governance",["farmer","sector","district","province","rab","nsg"]],
  [/^\/api\/sector\/(overview|farmers|crop-plots|livestock-units|inspections|reports)(?:\/([^/]+))?(?:\/(.*))?$/,"sector",["sector","district","province","rab","farmer"]],
  [/^\/api\/learning\/(courses|assignments|notifications|submissions|exams|attempts|practice-reports|review-queue)(?:\/([^/]+))?(?:\/(.*))?$/,"learning",["farmer","sector","rab"]],
  [/^\/api\/nsg\/(overview|users|events|incidents|audit-logs|sessions|alerts|policies|authentication|system-health|backups|reports)(?:\/([^/]+))?(?:\/(.*))?$/,"nsg",["nsg"]],
  [/^\/api\/workflows\/(market\/demand|contacts|conversations|veterinary\/cases|veterinary\/visits|prices|audit\/events)(?:\/([^/]+))?(?:\/(.*))?$/,"workflows",["farmer","customer","sector","district","province","rab","nsg"]]
 ];
-const domainMap={plots:"plots",products:"products",orders:"orders",favorites:"favorites",issues:"issues","vet-visits":"vet_visits",problems:"problems",visits:"visits",tasks:"field_tasks",announcements:"announcements",notifications:"notifications",assistant:"assistant_turns",courses:"learning_courses",assignments:"learning_assignments",submissions:"learning_submissions",exams:"learning_exams",attempts:"learning_attempts","practice-reports":"practice_reports",incidents:"incidents",alerts:"security_alerts",policies:"security_policies",backups:"security_backups",conversations:"conversations",contacts:"users",prices:"official_prices","market/demand":"demand_requests","veterinary/cases":"veterinary_cases","veterinary/visits":"vet_visit_requests","audit/events":"audit_logs"};
+const domainMap={plots:"plots",products:"products",orders:"orders",favorites:"favorites",issues:"issues","vet-visits":"vet_visits",problems:"problems",visits:"visits",tasks:"field_tasks",announcements:"announcements",notifications:"notifications","push-subscriptions":"push_subscriptions",assistant:"assistant_turns",courses:"learning_courses",assignments:"learning_assignments",submissions:"learning_submissions",exams:"learning_exams",attempts:"learning_attempts","practice-reports":"practice_reports",incidents:"incidents",alerts:"security_alerts",policies:"security_policies",backups:"security_backups",conversations:"conversations",contacts:"users",prices:"official_prices","market/demand":"demand_requests","veterinary/cases":"veterinary_cases","veterinary/visits":"vet_visit_requests","audit/events":"audit_logs"};
 function dataObject(body){return body&&typeof body==="object"&&!Array.isArray(body)?body:{}}
 export async function handleData(request,env,user,path){
  const url=new URL(request.url),method=request.method;
@@ -411,6 +412,7 @@ export async function handleData(request,env,user,path){
    const farmer=await env.DB.prepare("SELECT id FROM users WHERE id=? AND portal='farmer' AND status='active' AND province=? AND district=? AND sector=?").bind(payload.farmerId,user.province||"",user.district||"",user.sector||"").first();if(!farmer||!payload.title)return fail("Select an active farmer in your sector and provide a task title.");
    const key=uid(),time=stamp();await env.DB.prepare("INSERT INTO field_tasks(id,farmer_id,sector_id,status,data_json,created_at,updated_at) VALUES(?,?,?,'assigned',?,?,?)").bind(key,farmer.id,user.sector||"",JSON.stringify(payload),time,time).run();
    await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,'task',?,?)").bind(uid(),farmer.id,JSON.stringify({title:"New farm task",message:payload.title,taskId:key}),time).run();
+   await notifyUserDevices(env,farmer.id,{title:"New farm task",body:payload.title,url:"/farmer/tasks",tag:"task-"+key});
    return json({data:{id:key,farmerId:farmer.id,status:"assigned",...payload}},201);
   }
   if(id&&action==="complete"&&method==="PATCH"&&user.portal==="farmer"){
@@ -420,7 +422,7 @@ export async function handleData(request,env,user,path){
    if(!payload.until||new Date(payload.until)<=new Date())return fail("Choose a future reminder time.");const row=await env.DB.prepare("SELECT * FROM field_tasks WHERE id=? AND farmer_id=?").bind(id,user.id).first();if(!row)return fail("Assigned task not found.",404);const next={...parse(row.data_json),snoozedUntil:payload.until};await env.DB.prepare("UPDATE field_tasks SET data_json=?,updated_at=? WHERE id=?").bind(JSON.stringify(next),stamp(),id).run();return json({data:{id,...next}});
   }
   if(id&&action==="review"&&method==="PATCH"&&user.portal==="sector"){
-   const row=await env.DB.prepare("SELECT t.* FROM field_tasks t JOIN users u ON u.id=t.farmer_id WHERE t.id=? AND u.province=? AND u.district=? AND u.sector=? AND t.status='submitted'").bind(id,user.province||"",user.district||"",user.sector||"").first();if(!row)return fail("Submitted task not found.",404);if(!["approved","returned"].includes(payload.decision))return fail("Decision must be approved or returned.");const next={...parse(row.data_json),reviewNote:payload.note||"",reviewedBy:user.id};await env.DB.prepare("UPDATE field_tasks SET status=?,data_json=?,updated_at=? WHERE id=?").bind(payload.decision,JSON.stringify(next),stamp(),id).run();await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'task',?)").bind(uid(),row.farmer_id,JSON.stringify({title:"Farm task reviewed",message:payload.decision,taskId:id})).run();return json({data:{id,status:payload.decision,...next}});
+   const row=await env.DB.prepare("SELECT t.* FROM field_tasks t JOIN users u ON u.id=t.farmer_id WHERE t.id=? AND u.province=? AND u.district=? AND u.sector=? AND t.status='submitted'").bind(id,user.province||"",user.district||"",user.sector||"").first();if(!row)return fail("Submitted task not found.",404);if(!["approved","returned"].includes(payload.decision))return fail("Decision must be approved or returned.");const next={...parse(row.data_json),reviewNote:payload.note||"",reviewedBy:user.id};await env.DB.prepare("UPDATE field_tasks SET status=?,data_json=?,updated_at=? WHERE id=?").bind(payload.decision,JSON.stringify(next),stamp(),id).run();await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'task',?)").bind(uid(),row.farmer_id,JSON.stringify({title:"Farm task reviewed",message:payload.decision,taskId:id})).run();await notifyUserDevices(env,row.farmer_id,{title:"Farm task reviewed",body:"Your task was "+payload.decision,url:"/farmer/tasks",tag:"task-review-"+id});return json({data:{id,status:payload.decision,...next}});
   }
  }
  if(match.group==="operations"&&resource==="vet-visits"){
@@ -477,6 +479,7 @@ export async function handleData(request,env,user,path){
     env.DB.prepare("UPDATE products SET quantity=quantity-?,status=CASE WHEN quantity-?<=0 THEN 'soldout' ELSE status END,updated_at=? WHERE id=? AND quantity>=?").bind(quantity,quantity,time,productId,quantity),
     env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,'order',?,?)").bind(uid(),product.farmer_id,JSON.stringify({orderId,title:"New product request",message:user.full_name+" requested "+quantity+" "+(product.unit||"units")+" of "+product.title}),time)
    ]);
+   await notifyUserDevices(env,product.farmer_id,{title:"New product request",body:user.full_name+" requested "+quantity+" "+(product.unit||"units")+" of "+product.title,url:"/farmer/orders",tag:"order-"+orderId});
    return json({data:{id:orderId,customerId:user.id,farmerId:product.farmer_id,productId,productTitle:product.title,quantity,unit:product.unit,unitPrice:product.price,deliveryFee,totalAmount:total,status:"requested",...delivery,createdAt:time}},201);
   }
   if(method==="GET"){
@@ -496,7 +499,7 @@ export async function handleData(request,env,user,path){
    const meta=parse(row.delivery_json);let collectionAt=null;if(payload.collectionAt){collectionAt=new Date(payload.collectionAt);if(Number.isNaN(collectionAt.getTime()))return fail("Provide a valid collection date and time.");}
    const status=payload.status==="completed"?"completed":row.status;meta.collectionAt=collectionAt?collectionAt.toISOString():meta.collectionAt;meta.events=[...(meta.events||[]),{status,note:collectionAt?"Collection proposed for "+collectionAt.toISOString():"Order marked complete",actorId:user.id,at:stamp()}];
    await env.DB.prepare("UPDATE orders SET status=?,delivery_json=?,updated_at=? WHERE id=?").bind(status,JSON.stringify(meta),stamp(),id).run();
-   const recipient=user.portal==="farmer"?row.customer_id:row.farmer_id;if(recipient)await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'order',?)").bind(uid(),recipient,JSON.stringify({orderId:id,title:"Order arrangement updated",message:collectionAt?"Collection proposed for "+collectionAt.toLocaleString():"The order was marked complete"})).run();
+   const recipient=user.portal==="farmer"?row.customer_id:row.farmer_id;if(recipient){const message=collectionAt?"Collection proposed for "+collectionAt.toLocaleString():"The order was marked complete";await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'order',?)").bind(uid(),recipient,JSON.stringify({orderId:id,title:"Order arrangement updated",message})).run();await notifyUserDevices(env,recipient,{title:"Order arrangement updated",body:message,url:recipient===row.customer_id?"/customer/orders":"/farmer/orders",tag:"order-update-"+id});}
    return json({data:{id,status,...meta}});
   }
   if(id&&method==="PATCH"){
@@ -506,7 +509,7 @@ export async function handleData(request,env,user,path){
    const meta=parse(row.delivery_json);meta.events=[...(meta.events||[]),{status,note:payload.note||"",actorId:user.id,at:stamp()}];
    await env.DB.prepare("UPDATE orders SET status=?,delivery_json=?,updated_at=? WHERE id=?").bind(status,JSON.stringify(meta),stamp(),id).run();
    const recipient=user.portal==="farmer"?row.customer_id:row.farmer_id;
-   if(recipient)await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'order',?)").bind(uid(),recipient,JSON.stringify({orderId:id,title:"Order status updated",message:"Your order is now "+status})).run();
+   if(recipient){const message="Your order is now "+status;await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'order',?)").bind(uid(),recipient,JSON.stringify({orderId:id,title:"Order status updated",message})).run();await notifyUserDevices(env,recipient,{title:"Order status updated",body:message,url:recipient===row.customer_id?"/customer/orders":"/farmer/orders",tag:"order-status-"+id});}
    return json({data:{id,status,...meta}});
   }
   if(id&&action==="messages"&&method==="POST"){
@@ -514,6 +517,8 @@ export async function handleData(request,env,user,path){
    const row=await env.DB.prepare("SELECT * FROM orders WHERE id=? AND (customer_id=? OR farmer_id=?)").bind(id,user.id,user.id).first();if(!row)return fail("Order not found.",404);
    const msg={id:uid(),senderId:user.id,text:String(payload.text).trim(),createdAt:stamp()};
    await env.DB.prepare("INSERT INTO app_events(id,domain,record_id,actor_id,action,data_json) VALUES(?,'order_messages',?,?,'message',?)").bind(uid(),id,user.id,JSON.stringify(msg)).run();
+   const recipient=user.portal==="farmer"?row.customer_id:row.farmer_id;
+   if(recipient){await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'message',?)").bind(uid(),recipient,JSON.stringify({title:"New order message",message:"You received a new message from "+user.full_name,orderId:id})).run();await notifyUserDevices(env,recipient,{title:"New order message",body:"You received a new message from "+user.full_name,url:recipient===row.customer_id?"/customer/orders":"/farmer/messages",tag:"message-"+id});}
    return json({data:msg},201);
   }
  }
@@ -523,6 +528,30 @@ export async function handleData(request,env,user,path){
   if(method==="GET"){const rows=await env.DB.prepare("SELECT p.*,f.created_at AS favorited_at FROM favorites f JOIN products p ON p.id=f.product_id WHERE f.customer_id=? ORDER BY f.created_at DESC").bind(user.id).all();return json({data:rows.results||[]});}
   if(productId&&method==="PUT"){await env.DB.prepare("INSERT OR IGNORE INTO favorites(customer_id,product_id) SELECT ?,id FROM products WHERE id=? AND status IN ('active','available')").bind(user.id,productId).run();return json({data:{productId,saved:true}});}
   if(productId&&method==="DELETE"){await env.DB.prepare("DELETE FROM favorites WHERE customer_id=? AND product_id=?").bind(user.id,productId).run();return json({data:{productId,saved:false}});}
+ }
+
+ if(match.group==="operations"&&resource==="push-subscriptions"){
+  if(method==="POST"){
+   const subscription=payload.subscription||payload;
+   const endpoint=String(subscription.endpoint||"");
+   const p256dh=String(subscription.keys?.p256dh||"");
+   const auth=String(subscription.keys?.auth||"");
+   if(!endpoint.startsWith("https://")||!p256dh||!auth)return fail("A valid browser push subscription is required.");
+   const time=stamp();
+   await env.DB.prepare("INSERT INTO push_subscriptions(id,user_id,endpoint,p256dh,auth,user_agent,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,p256dh=excluded.p256dh,auth=excluded.auth,user_agent=excluded.user_agent,updated_at=excluded.updated_at")
+    .bind(uid(),user.id,endpoint,p256dh,auth,String(request.headers.get("user-agent")||"").slice(0,300),time,time).run();
+   return json({data:{enabled:true}});
+  }
+  if(method==="DELETE"){
+   const endpoint=String(payload.endpoint||"");
+   if(endpoint)await env.DB.prepare("DELETE FROM push_subscriptions WHERE user_id=? AND endpoint=?").bind(user.id,endpoint).run();
+   else await env.DB.prepare("DELETE FROM push_subscriptions WHERE user_id=?").bind(user.id).run();
+   return json({data:{enabled:false}});
+  }
+  if(method==="GET"){
+   const row=await env.DB.prepare("SELECT COUNT(*) AS count FROM push_subscriptions WHERE user_id=?").bind(user.id).first();
+   return json({data:{enabled:Number(row?.count||0)>0}});
+  }
  }
  if(match.group==="operations"&&resource==="notifications"){
   if(method==="GET"){const rows=await env.DB.prepare("SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(user.id).all();return json({data:rows.results||[]});}
@@ -561,6 +590,7 @@ export async function handleData(request,env,user,path){
    for(const target of users.results||[]){
     await env.DB.prepare("INSERT OR IGNORE INTO announcement_receipts(announcement_id,user_id) VALUES(?,?)").bind(id,target.id).run();
     await env.DB.prepare("INSERT INTO notifications(id,user_id,announcement_id,type,payload_json) VALUES(?,?,?,'announcement',?)").bind(uid(),target.id,id,JSON.stringify({title:row.title,message:row.body,announcementId:id})).run();
+    await notifyUserDevices(env,target.id,{title:row.title,body:row.body,url:target.portal==="customer"?"/customer/browse":"/farmer/updates",tag:"announcement-"+id});
    }
    return json({data:{id,status:"published",recipientCount:(users.results||[]).length}});
   }

@@ -1,4 +1,4 @@
-const CACHE_NAME = "ahub-shell-v1";
+const CACHE_NAME = "ahub-shell-v2";
 const APP_SHELL = ["/", "/manifest.webmanifest", "/icons/ahub-icon.svg"];
 
 self.addEventListener("install", (event) => {
@@ -37,4 +37,30 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     caches.match(request).then((cached) => cached || fetch(request))
   );
+});
+self.addEventListener("push", (event) => {
+  let payload = {};
+  try { payload = event.data ? event.data.json() : {}; } catch { payload = { body: event.data?.text() || "" }; }
+  event.waitUntil(self.registration.showNotification(payload.title || "AHub notification", {
+    body: payload.body || payload.message || "You have a new update in AHub.",
+    icon: "/icons/ahub-icon.svg",
+    badge: "/icons/ahub-icon.svg",
+    tag: payload.tag || "ahub-update",
+    renotify: true,
+    data: { url: payload.url || "/" }
+  }));
+});
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = new URL(event.notification.data?.url || "/", self.location.origin).href;
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const client of windows) {
+      if (client.url.startsWith(self.location.origin) && "focus" in client) {
+        await client.navigate(target);
+        return client.focus();
+      }
+    }
+    return self.clients.openWindow(target);
+  })());
 });

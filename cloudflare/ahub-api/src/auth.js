@@ -25,9 +25,12 @@ const jsonBody = async request => { try { return await request.json(); } catch {
 
 async function issueSession(user, request, env) {
   const sid = id();
-  const expires = new Date(Date.now() + 7 * 86400000);
+  // Farmer and customer devices stay signed in for up to one year or until explicit logout/revocation.
+  const persistentPortal = user.portal === "farmer" || user.portal === "customer";
+  const sessionDays = persistentPortal ? 365 : 7;
+  const expires = new Date(Date.now() + sessionDays * 86400000);
   const token = await new SignJWT({ portal: user.portal, role: user.role, tokenVersion: user.token_version || 0, sid })
-    .setProtectedHeader({ alg: "HS256" }).setSubject(user.id).setIssuedAt().setExpirationTime("7d").sign(secret(env));
+    .setProtectedHeader({ alg: "HS256" }).setSubject(user.id).setIssuedAt().setExpirationTime(persistentPortal ? "365d" : "7d").sign(secret(env));
   await env.DB.prepare("INSERT INTO sessions (id,user_id,refresh_token_hash,status,expires_at) VALUES (?,?,?,'active',?)")
     .bind(sid, user.id, await sha256(token), expires.toISOString()).run();
   await env.DB.prepare("UPDATE users SET last_login_at=?,failed_login_attempts=0,locked_until=NULL,updated_at=? WHERE id=?")

@@ -6,6 +6,10 @@
   "compatibility_flags": [
     "nodejs_compat"
   ],
+  "vars": {
+    "VAPID_PUBLIC_KEY": "BHe18L276bgSYX135wSkoiavR0GpeB2YLWJBfYLOB7bZDqIZooRAQ58XxUtsNP5t8L2aGayjLXhw4loMDZvSi4c",
+    "VAPID_SUBJECT": "mailto:admin@ahub.rw"
+  },
   "observability": {
     "enabled": true
   },

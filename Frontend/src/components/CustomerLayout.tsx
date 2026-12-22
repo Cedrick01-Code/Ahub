@@ -11,6 +11,8 @@ import {
   ChevronDown,
 } from "lucide-react"
 import { NotificationBell } from "./NotificationBell"
+import { PushNotificationControl, removePushSubscriptionOnLogout } from "./PushNotificationControl"
+import { API_BASE_URL } from "../lib/apiBase"
 import { ToastProvider, useAnnounce } from "../lib/announce"
 
 function CustomerLayoutContent() {
@@ -20,7 +22,12 @@ function CustomerLayoutContent() {
   const navigate = useNavigate()
   const { announce } = useAnnounce()
 
-  const signOut = () => {
+  const signOut = async () => {
+    const token = localStorage.getItem("ahub_token")
+    try {
+      await removePushSubscriptionOnLogout()
+      if (token) await fetch(API_BASE_URL + "/api/auth/logout", { method: "POST", headers: { Authorization: "Bearer " + token } })
+    } catch { /* Always complete local sign-out. */ }
     localStorage.removeItem("ahub_token")
     localStorage.removeItem("ahub_user")
     navigate("/sign-in", { replace: true })
@@ -68,6 +75,7 @@ function CustomerLayoutContent() {
             {/* Quick Actions */}
             <div className="flex items-center gap-2">
               <NotificationBell announce={announce} />
+              <PushNotificationControl />
               <div className="relative">
                 <button
                   className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs sm:text-sm font-semibold transition hover:bg-[#C6F52D] hover:text-[#07170F] min-h-[44px]"
