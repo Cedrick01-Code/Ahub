@@ -196,7 +196,8 @@ const activateAliasMap: Record<string, PortalType> = {
 function useAuth() {
   const token = localStorage.getItem("ahub_token")
   const userStr = localStorage.getItem("ahub_user")
-  const user = userStr ? JSON.parse(userStr) : null
+  let user = null
+  try { user = userStr ? JSON.parse(userStr) : null } catch { user = null }
   return { token, user, isAuthenticated: !!token }
 }
 
@@ -229,6 +230,11 @@ function PublicRoutes() {
   }
 
   const resolvedPath = normalizeRoute(currentPath)
+  const session = useAuth()
+  if ((resolvedPath === "/" || resolvedPath === "/get-started") && session.isAuthenticated && (session.user?.portal === "farmer" || session.user?.portal === "customer")) {
+    const home = PORTAL_CONFIGS[session.user.portal as PortalType]?.appPath
+    if (home) return <Navigate to={home} replace />
+  }
 
   if (["/verify-email", "/forgot-password", "/reset-password", "/resend-verification"].includes(resolvedPath)) {
     return <EmailAuthPage />
