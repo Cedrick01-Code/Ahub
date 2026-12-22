@@ -20,7 +20,6 @@ import { BackgroundSlideshow } from "./components/BackgroundSlideshow"
 import { ChatbotWidget } from "./components/ChatbotWidget"
 import { AIChat } from "./components/AIChat"
 import { SectorVeterinaryDashboard } from "./portals/SectorVeterinaryDashboard"
-import { GuideMe } from "./portals/GuideMe"
 import { StaffLayout } from "./components/StaffLayout"
 import { CustomerLayout } from "./components/CustomerLayout"
 import { NsgSecurityPortal } from "./portals/NsgSecurityPortal"
@@ -99,11 +98,6 @@ const FarmerWeatherPage = lazy(() =>
 const FarmerPlotsPage = lazy(() =>
   import("./pages/FarmerFullPages").then((m) => ({
     default: m.FarmerPlotsPage,
-  })),
-)
-const FarmerGuideMePage = lazy(() =>
-  import("./pages/FarmerFullPages").then((m) => ({
-    default: m.FarmerGuideMePage,
   })),
 )
 const FarmerTasksPage = lazy(() =>
@@ -669,7 +663,6 @@ function ProtectedRoutes() {
         />
         <Route path="/farmer/weather" element={<FarmerWeatherPage />} />
         <Route path="/farmer/plots" element={<FarmerPlotsPage />} />
-        <Route path="/farmer/guide-me" element={<FarmerGuideMePage />} />
         <Route path="/farmer/tasks" element={<FarmerTasksPage />} />
         <Route path="/farmer/market" element={<FarmerMarketPage />} />
         <Route path="/farmer/orders" element={<FarmerOrdersPage />} />
@@ -684,10 +677,7 @@ function ProtectedRoutes() {
         <Route path="/farmer/sign-out" element={<FarmerSignOutPage />} />
         <Route path="/farmer/courses" element={<FarmerCoursesPage />} />
 
-        <Route
-          path="/guide-me"
-          element={<GuideMe onBack={() => navigate("/farmer/plots")} />}
-        />
+
 
         {/* AI Chat */}
         <Route
