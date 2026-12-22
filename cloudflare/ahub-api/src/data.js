@@ -177,12 +177,6 @@ export async function handleData(request,env,user,path){
   return json({data:{id:courseId,...payload,status:"draft"}},201);
  }
  if(method==="GET"){
-  if(domain==="products"){
-   const rows=await env.DB.prepare("SELECT p.*,u.full_name AS farmer_name,u.sector,u.district FROM products p JOIN users u ON u.id=p.farmer_id WHERE p.status IN ('active','available') ORDER BY p.created_at DESC LIMIT 200").all();return json({data:rows.results||[]});
-  }
-  if(domain==="orders"){
-   const rows=user.portal==="farmer"?await env.DB.prepare("SELECT * FROM orders WHERE farmer_id=? ORDER BY created_at DESC").bind(user.id).all():await env.DB.prepare("SELECT * FROM orders WHERE customer_id=? ORDER BY created_at DESC").bind(user.id).all();return json({data:rows.results||[]});
-  }
   if(domain==="notifications"){
    const rows=await env.DB.prepare("SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(user.id).all();return json({data:rows.results||[]});
   }
