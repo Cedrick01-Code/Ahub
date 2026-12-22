@@ -74,7 +74,7 @@ async function issueEmailToken(env, { type, subjectId, email, subject, intro, pa
   const link = base + linkPath + "?token=" + encodeURIComponent(raw);
   await sendEmail(env, {
     to: email, subject,
-    text: intro + "\\n\\nOpen this secure link (expires " + expires + "): " + link + "\\n\\nIf you did not request this, ignore this email.",
+    text: intro + "\n\nOpen this secure link (expires " + expires + "): " + link + "\n\nIf you did not request this, ignore this email.",
     html: "<p>" + intro + "</p><p><a href=\"" + link + "\">Continue to AHub</a></p><p>This link expires in 30 minutes. If you did not request this, ignore this email.</p>"
   });
 }
