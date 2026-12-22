@@ -3762,7 +3762,7 @@ async function handleData(request, env, user, path) {
       const answer = await env.AI.run(env.AI_MODEL || "@cf/meta/llama-3.1-8b-instruct", { messages: [{ role: "system", content: "You are AHub, an agriculture education and farm-management assistant. Give practical, safe, Rwanda-relevant guidance. Do not invent official prices, weather or veterinary diagnoses. Recommend a qualified veterinary officer for animal illness and emergencies." }, ...messages] });
       const text = answer.response || answer.result?.response || "I could not generate a response.";
       await env.DB.prepare("INSERT INTO assistant_turns(id,user_id,role,content,conversation_id) VALUES(?,?,'assistant',?,?)").bind(uid(), user.id, text, conversationId).run();
-      return json({ message: text, reply: text, conversationId });
+      return json({ message: text, reply: text, conversationId, provider: generated.provider });
     }
   }
   if (match.group === "nsg" && resource === "overview" && method === "GET") {
