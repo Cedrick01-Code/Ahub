@@ -75,6 +75,8 @@ try {
   const customerToken = customerLogin.token;
   const order = await req("/api/operations/orders", "POST", { productId: product.data.id, quantity: 2, deliveryMethod: "pickup" }, customerToken);
   assert.equal(order.data.status, "requested");
+  await req(`/api/operations/orders/${order.data.id}/status`, "PATCH", { status: "confirmed" }, farmerToken);
+  await req(`/api/operations/orders/${order.data.id}/arrangement`, "PATCH", { collectionAt: new Date(Date.now() + 86400000).toISOString() }, customerToken);
   const customerOrders = await req("/api/operations/orders", "GET", undefined, customerToken);
   assert.equal(customerOrders.data.items.length, 1);
   const farmerNotifications = await req("/api/operations/notifications", "GET", undefined, farmerToken);
