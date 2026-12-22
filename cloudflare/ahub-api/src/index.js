@@ -67,8 +67,12 @@ async function googleAccessToken(env) {
     method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion })
   });
-  if (!response.ok) throw new Error("google_oauth_" + response.status);
-  const data = await response.json();
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const code = String(data.error || "unknown").replace(/[^a-zA-Z0-9_]/g, "").slice(0, 48);
+    const description = String(data.error_description || "").replace(/[^a-zA-Z0-9 .,;:_-]/g, "").slice(0, 180);
+    throw new Error("google_oauth_" + response.status + ":" + code + (description ? ":" + description : ""));
+  }
   if (!data.access_token) throw new Error("google_oauth_token_missing");
   return data.access_token;
 }
