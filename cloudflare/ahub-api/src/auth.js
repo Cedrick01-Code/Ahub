@@ -69,7 +69,7 @@ async function issueEmailToken(env, { type, subjectId, email, subject, intro, pa
   const expires = new Date(Date.now() + ttlMs).toISOString();
   await env.DB.prepare("INSERT INTO email_auth_tokens(id,subject_type,subject_id,email,token_hash,expires_at) VALUES(?,?,?,?,?,?)")
     .bind(id(), type, subjectId, email, await sha256(raw), expires).run();
-  const base = (env.APP_URL || "https://ahub-e0257.web.app").replace(/\\/$/, "");
+  const base = (env.APP_URL || "https://ahub-e0257.web.app").replace(/\/$/, "");
   const link = base + linkPath + "?token=" + encodeURIComponent(raw);
   await sendEmail(env, {
     to: email, subject,
