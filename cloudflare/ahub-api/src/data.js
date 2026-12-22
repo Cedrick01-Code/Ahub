@@ -5,6 +5,28 @@ const fail=(message,status=400)=>json({message},status);
 const stamp=()=>new Date().toISOString();
 const uid=()=>crypto.randomUUID();
 const parse=s=>{try{return JSON.parse(s||"{}")}catch{return {}}};
+const assistantSystemPrompt = "You are AHub, an agriculture education and farm-management assistant for Rwanda. Give practical, clear, locally relevant guidance. Use metric units and RWF where relevant. Do not invent live weather, official prices, regulations or veterinary diagnoses. For animal illness, medicine or emergencies, recommend a qualified veterinary officer. Explain uncertainty and ask a focused follow-up when essential.";
+export async function generateAHubAssistantResponse(env,messages){
+ const normalized=(messages||[]).filter(item=>item&&item.content).map(item=>({role:item.role==='assistant'||item.role==='model'?'model':'user',parts:[{text:String(item.content)}]}));
+ if(env.GEMINI_API_KEY){
+  const model=String(env.GEMINI_MODEL||'gemini-2.5-flash');
+  const endpoint='https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent?key='+encodeURIComponent(env.GEMINI_API_KEY);
+  try{
+   const response=await fetch(endpoint,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({systemInstruction:{parts:[{text:assistantSystemPrompt}]},contents:normalized,generationConfig:{temperature:0.4,maxOutputTokens:1400}}),signal:AbortSignal.timeout(25000)});
+   const result=await response.json().catch(()=>({}));
+   const answer=(result.candidates||[]).flatMap(candidate=>candidate.content?.parts||[]).map(part=>part.text||'').join(' ').trim();
+   if(response.ok&&answer)return {text:answer,provider:'gemini'};
+   console.error('Gemini request failed:',response.status,result.error?.message||'No text response');
+  }catch(error){console.error('Gemini request failed:',String(error?.message||error));}
+ }
+ if(env.AI){
+  const result=await env.AI.run(env.AI_MODEL||'@cf/meta/llama-3.1-8b-instruct',{messages:[{role:'system',content:assistantSystemPrompt},...(messages||[]).map(item=>({role:item.role==='assistant'?'assistant':'user',content:String(item.content||'')}))]});
+  const answer=result.response||result.result?.response||'';
+  if(answer)return {text:answer,provider:'workers-ai'};
+ }
+ throw new Error('No AI provider is available. Configure GEMINI_API_KEY or Workers AI.');
+}
+
 const roles={farmer:["farmer"],customer:["customer"],sector:["sector"],district:["district"],province:["province"],rab:["rab"],nsg:["nsg"]};
 const officer=["sector","district","province","rab"];
 function scope(user){if(user.portal==="rab"||user.portal==="nsg")return {};if(user.portal==="province")return {province:user.province};if(user.portal==="district")return {province:user.province,district:user.district};if(user.portal==="sector")return {province:user.province,district:user.district,sector:user.sector};return {owner_id:user.id};}
@@ -164,7 +186,7 @@ export async function handleData(request,env,user,path){
    const answer=await env.AI.run(env.AI_MODEL||"@cf/meta/llama-3.1-8b-instruct",{messages:[{role:"system",content:"You are AHub, an agriculture education and farm-management assistant. Give practical, safe, Rwanda-relevant guidance. Do not invent official prices, weather or veterinary diagnoses. Recommend a qualified veterinary officer for animal illness and emergencies."},...messages]});
    const text=answer.response||answer.result?.response||"I could not generate a response.";
    await env.DB.prepare("INSERT INTO assistant_turns(id,user_id,role,content,conversation_id) VALUES(?,?,'assistant',?,?)").bind(uid(),user.id,text,conversationId).run();
-   return json({message:text,reply:text,conversationId});
+   return json({message:text,reply:text,conversationId,provider:generated.provider});
   }
  }
  if(match.group==="nsg"&&resource==="overview"&&method==="GET"){
