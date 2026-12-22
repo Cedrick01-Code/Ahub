@@ -93,6 +93,7 @@ import { AIChat } from "./components/AIChat"
 import L from "leaflet"
 import "leaflet/dist/leaflet.css"
 import { operationsApi } from "./lib/operationsApi"
+import { PushNotificationControl, removePushSubscriptionOnLogout } from "./components/PushNotificationControl"
 import { API_BASE_URL } from "./lib/apiBase"
 
 interface Props {
