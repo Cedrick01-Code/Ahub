@@ -42,5 +42,6 @@ jobs:
             echo "Bundle is unchanged"
           else
             git commit -m "build(cloudflare): refresh deployable AHub Worker bundle"
+            git pull --rebase origin "$GITHUB_REF_NAME"
             git push
           fi
