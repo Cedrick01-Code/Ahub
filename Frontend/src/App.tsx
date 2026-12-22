@@ -231,7 +231,18 @@ function PublicRoutes() {
 
   const resolvedPath = normalizeRoute(currentPath)
   const session = useAuth()
-  if (resolvedPath === "/" && session.isAuthenticated && (session.user?.portal === "farmer" || session.user?.portal === "customer")) {
+  // A signed-in Farmer or Customer must stay inside their own workspace.
+  // Public onboarding/login pages must not look like a logout when the PWA is reopened
+  // or when a navigation control accidentally returns to a public entry route.
+  const persistentPortal = session.user?.portal === "farmer" || session.user?.portal === "customer"
+  const isPublicEntryRoute =
+    resolvedPath === "/" ||
+    resolvedPath === "/get-started" ||
+    resolvedPath === "/sign-in" ||
+    resolvedPath === "/register" ||
+    resolvedPath === "/register/farmer" ||
+    resolvedPath === "/register/customer"
+  if (session.isAuthenticated && persistentPortal && isPublicEntryRoute) {
     const home = PORTAL_CONFIGS[session.user.portal as PortalType]?.appPath
     if (home) return <Navigate to={home} replace />
   }
