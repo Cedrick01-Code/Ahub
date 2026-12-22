@@ -231,7 +231,7 @@ function PublicRoutes() {
 
   const resolvedPath = normalizeRoute(currentPath)
   const session = useAuth()
-  if ((resolvedPath === "/" || resolvedPath === "/get-started") && session.isAuthenticated && (session.user?.portal === "farmer" || session.user?.portal === "customer")) {
+  if (resolvedPath === "/" && session.isAuthenticated && (session.user?.portal === "farmer" || session.user?.portal === "customer")) {
     const home = PORTAL_CONFIGS[session.user.portal as PortalType]?.appPath
     if (home) return <Navigate to={home} replace />
   }
