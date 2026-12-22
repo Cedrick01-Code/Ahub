@@ -284,7 +284,7 @@ export function AIChat() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ question: promptText }),
+        body: JSON.stringify({ message: promptText }),
       })
 
       const data = await response.json().catch(() => ({}))
