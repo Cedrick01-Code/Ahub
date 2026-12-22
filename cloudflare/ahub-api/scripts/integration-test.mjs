@@ -55,7 +55,8 @@ try {
     province: "Eastern Province", district: "Kayonza", sector: "Kayonza",
     regionScope: "Kayonza", parentRegionScope: "Kayonza"
   });
-  assert.equal(officerRequest.status, "pending_email_verification");\n  runSql(`UPDATE account_requests SET email_verified=1 WHERE id='${officerRequest.requestId}'`);
+  assert.equal(officerRequest.status, "pending_email_verification");
+  runSql(`UPDATE account_requests SET email_verified=1 WHERE id='${officerRequest.requestId}'`);
   const approved = await req("/api/auth/approve-request", "POST", { requestId: officerRequest.requestId, approved: true }, nsgToken);
   assert.equal(approved.status, "approved");
   const activated = await req("/api/auth/activate", "POST", { role: "sector", email: officerEmail, accessCode: approved.accessCode, password: "Sector-Officer-Test-2026!" });
@@ -70,7 +71,8 @@ try {
     password, province: "Eastern Province", district: "Kayonza", sector: "Kayonza",
     regionScope: "Kayonza", parentRegionScope: "Kayonza"
   });
-  assert.equal(farmerRegistration.status, "pending_email_verification");\n  runSql(`UPDATE users SET email_verified=1 WHERE id='${farmerRegistration.userId}'`);
+  assert.equal(farmerRegistration.status, "pending_email_verification");
+  runSql(`UPDATE users SET email_verified=1 WHERE id='${farmerRegistration.userId}'`);
   const farmerLogin = await req("/api/auth/login", "POST", { role: "farmer", email: farmerEmail, password });
   assert.ok(farmerLogin.token);
   const farmerToken = farmerLogin.token;
@@ -88,7 +90,8 @@ try {
     role: "customer", fullName: "AHub Integration Customer", email: customerEmail,
     phone: `+25079${suffix.slice(0,7)}`, password
   });
-  assert.equal(customerRegistration.status, "pending_email_verification");\n  runSql(`UPDATE users SET email_verified=1 WHERE email='${customerEmail}'`);
+  assert.equal(customerRegistration.status, "pending_email_verification");
+  runSql(`UPDATE users SET email_verified=1 WHERE email='${customerEmail}'`);
   const customerLogin = await req("/api/auth/login", "POST", { role: "customer", email: customerEmail, password });
   assert.ok(customerLogin.token);
   const customerToken = customerLogin.token;
