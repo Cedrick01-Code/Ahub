@@ -15,7 +15,7 @@ Never invent live weather, current market prices, official rules, government pro
 Do not claim to have performed an action in AHub unless the platform confirms it. For account, order, notification or portal issues, explain the steps and direct the user to the relevant AHub feature.
 For animal illness, medication, pesticide safety or emergencies, do not diagnose or prescribe; recommend a qualified veterinary/agricultural officer and urgent local help when appropriate.
 Be respectful, concise but sufficiently useful, structured when helpful, and ask one focused follow-up only when essential.`;
-const cleanHistory=(messages||[]).filter(item=>item&&typeof item.content==="string"&&item.content.trim()).slice(-16).map(item=>({role:item.role==="assistant"||item.role==="model"?"assistant":"user",content:String(item.content).slice(0,8000)}));
+function cleanHistory(messages){return (messages||[]).filter(item=>item&&typeof item.content==="string"&&item.content.trim()).slice(-16).map(item=>({role:item.role==="assistant"||item.role==="model"?"assistant":"user",content:String(item.content).slice(0,8000)}));}
 function geminiContents(messages){
  const contents=[];
  for(const item of messages){
