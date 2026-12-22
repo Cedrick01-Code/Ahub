@@ -41,6 +41,20 @@ try {
   assert.equal(importedUser.status, 200);
   const importedLogin = await req("/api/auth/login", "POST", { role: "nsg", email: `imported-${suffix}@ahub.test`, password: importedPassword });
   assert.ok(importedLogin.token, "Imported MongoDB password hashes must remain valid.");
+  const nsgToken = importedLogin.token;
+  const officerEmail = `sector-${suffix}@ahub.test`;
+  const officerPhone = `+25075${suffix.slice(0,7)}`;
+  const officerRequest = await req("/api/auth/register", "POST", {
+    role: "sector", fullName: "AHub Sector Officer Test", email: officerEmail, phone: officerPhone,
+    password: "Sector-Officer-Test-2026!", position: "Sector Veterinary Officer",
+    province: "Eastern Province", district: "Kayonza", sector: "Kayonza",
+    regionScope: "Kayonza", parentRegionScope: "Kayonza"
+  });
+  assert.equal(officerRequest.status, "pending_approval");
+  const approved = await req("/api/auth/approve-request", "POST", { requestId: officerRequest.requestId, approved: true }, nsgToken);
+  assert.equal(approved.status, "approved");
+  const activated = await req("/api/auth/activate", "POST", { role: "sector", email: officerEmail, accessCode: approved.accessCode, password: "Sector-Officer-Test-2026!" });
+  assert.equal(activated.portal, "sector");
   const roles = await req("/api/auth/roles");
   assert.ok(roles.portals.some(x => x.key === "farmer"));
   const farmerEmail = `farmer-${suffix}@ahub.test`;
