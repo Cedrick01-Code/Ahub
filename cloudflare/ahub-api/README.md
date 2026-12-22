@@ -30,6 +30,10 @@ Set these in the Cloudflare Worker secret settings (never commit values):
 
 D1 binding `DB` and KV binding `CACHE` are configured in `wrangler.jsonc`.
 
+## Legacy data transfer
+
+The one-time MongoDB transfer archives every source collection in `legacy_documents` and maps supported records into the operational D1 tables. The migration endpoint is protected by the `MIGRATION_SECRET` Worker secret and is not part of the public application API. The Render transfer runner is controlled by `D1_MIGRATION_ON_BOOT` and should be disabled after the final import.
+
 ## Not yet migrated
 
 The remaining production API areas still need their D1 repositories and route implementations: production units, marketplace/orders/payments, governance and veterinary cases, learning/exams, NSG security administration, messaging/workflows, sector production monitoring, AI, weather, uploads and integrations.
