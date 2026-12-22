@@ -289,7 +289,14 @@ function StaffLayoutContent({ portal }: StaffLayoutProps) {
     }
     localStorage.removeItem("ahub_token")
     localStorage.removeItem("ahub_user")
-    navigate("/get-started")
+    const loginPath: Record<string, string> = {
+      sector: "/sector-vet",
+      district: "/district-vet",
+      province: "/province-vet",
+      rab: "/login/RAB@aDmin",
+      nsg: "/NSGtopsec",
+    }
+    navigate(loginPath[portal] || "/sign-in", { replace: true })
   }
 
   const isCurrent = (path: string) => {
