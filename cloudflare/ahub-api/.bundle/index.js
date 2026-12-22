@@ -4295,7 +4295,7 @@ async function handleData(request, env, user, path) {
       const rows = await env.DB.prepare("SELECT c.* FROM conversations c JOIN conversation_members m ON m.conversation_id=c.id WHERE m.user_id=? ORDER BY c.updated_at DESC LIMIT 200").bind(user.id).all();
       return json({ data: rows.results || [] });
     }
-    if (method === "POST") {
+    if (method === "POST" && !id2) {
       const recipient = String(payload.recipientId || payload.userId || "");
       if (!recipient || recipient === user.id) return fail("Choose another active user.");
       const other = await env.DB.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(recipient).first();
