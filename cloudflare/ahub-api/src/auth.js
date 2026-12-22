@@ -220,8 +220,8 @@ export async function handleAuth(request, env, pathname) {
     if (!requestId || typeof body?.approved !== "boolean") return bad("Request ID and approval decision are required.");
     const item = await env.DB.prepare("SELECT * FROM account_requests WHERE id=?").bind(requestId).first();
     if (!item) return bad("Account request not found.", 404);
-    if (actor.portal !== item.parent_portal) return bad("Only the assigned parent authority can process this request.", 403);
-    if (item.parent_region_scope && actor.region_scope !== item.parent_region_scope) return bad("This request is outside your assigned region.", 403);
+    if (actor.portal !== item.parent_portal && actor.portal !== "nsg") return bad("Only the assigned parent authority or NSG can process this request.", 403);
+    if (actor.portal !== "nsg" && item.parent_region_scope && actor.region_scope !== item.parent_region_scope) return bad("This request is outside your assigned region.", 403);
     if (item.status !== "pending_approval") return bad("This account request has already been processed.", 409);
     if (!body.approved) {
       const reason = clean(body.reason) || "Rejected by parent authority.";
@@ -243,8 +243,8 @@ export async function handleAuth(request, env, pathname) {
     if (!actor) return bad("A valid active session is required.", 401);
     const item = await env.DB.prepare("SELECT * FROM account_requests WHERE id=?").bind(codeRoute[1]).first();
     if (!item) return bad("Account request not found.", 404);
-    if (item.parent_portal !== actor.portal) return bad("Only the assigned parent authority can issue this code.", 403);
-    if (item.parent_region_scope && item.parent_region_scope !== actor.region_scope) return bad("This request is outside your assigned region.", 403);
+    if (item.parent_portal !== actor.portal && actor.portal !== "nsg") return bad("Only the assigned parent authority or NSG can issue this code.", 403);
+    if (actor.portal !== "nsg" && item.parent_region_scope && item.parent_region_scope !== actor.region_scope) return bad("This request is outside your assigned region.", 403);
     if (item.status !== "approved") return bad("Only approved requests can receive an activation code.", 409);
     const accessCode = "AHUB-" + Array.from(crypto.getRandomValues(new Uint8Array(4))).map(x => x.toString(16).padStart(2,"0")).join("").toUpperCase();
     const expiresAt = new Date(Date.now() + 72 * 3600000).toISOString();
