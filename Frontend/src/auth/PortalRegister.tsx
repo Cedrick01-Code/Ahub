@@ -124,28 +124,10 @@ export const PortalRegister: React.FC<PortalRegisterProps> = ({
               ? "Customer Self-Registration"
               : portal === PortalType.FARMER
                 ? "Farmer Registration"
-                : `Apply for ${t(config.titleKey)} Account`}
+                : `Create ${t(config.titleKey)} Account`}
           </h2>
 
-          {config.parentApprovalRequired && (
-            <div className="approval-notice-box" role="status">
-              <span className="icon">🛡️</span>
-              <div>
-                <strong>Hierarchical Approval Required</strong>
-                <p>
-                  {portal === PortalType.RAB
-                    ? "RAB requires NSG approval and a secure national admin handoff."
-                    : portal === PortalType.PROVINCE
-                      ? "Province accounts are approved by RAB Admin."
-                      : portal === PortalType.DISTRICT
-                        ? "District accounts are approved by the assigned Province Veterinary Officer."
-                        : portal === PortalType.SECTOR
-                          ? "Sector accounts are approved by the assigned District Veterinary Officer."
-                          : "Farmer accounts are approved by the assigned Sector Veterinary Officer."}
-                </p>
-              </div>
-            </div>
-          )}
+
 
           {error && (
             <div className="auth-error-banner" role="alert">
@@ -156,18 +138,10 @@ export const PortalRegister: React.FC<PortalRegisterProps> = ({
           {submitted ? (
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-800">
               <strong>
-                {portal === PortalType.CUSTOMER
-                  ? "Verify your email to finish registration."
-                  : portal === PortalType.FARMER
-                    ? "Account created."
-                    : "Account request submitted."}
+                Account created successfully.
               </strong>
               <p className="mt-2">
-                {portal === PortalType.CUSTOMER
-                  ? "We sent a verification link to your email. Verify your address before signing in."
-                  : portal === PortalType.FARMER
-                    ? "We sent a verification link to your email. Verify your address before signing in."
-                    : "We sent a verification link to your email. Verify your address first; then the relevant parent authority can review your account request."}
+                Your account is ready. You can now sign in to your selected portal.
               </p>
               <button
                 className="primary-button dark mt-4"
@@ -449,9 +423,7 @@ export const PortalRegister: React.FC<PortalRegisterProps> = ({
               >
                 {loading
                   ? "Submitting..."
-                  : config.parentApprovalRequired
-                    ? "Submit Account Request"
-                    : "Complete Registration"}{" "}
+                  : "Create Account"}{" "}
                 →
               </button>
             </form>
