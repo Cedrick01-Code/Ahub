@@ -8,6 +8,7 @@ import { ExamAttempt } from './models/Learning.js';
 import { finalizeAttempt } from './routes/learning.js';
 import { Product } from './models/Operations.js';
 import { markJobStarted, markJobSucceeded, markJobFailed } from './services/jobHealth.js';
+import { migrateMongoToD1 } from '../scripts/migrate-mongo-to-d1.js';
 
 const startServer = async () => {
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
@@ -18,6 +19,9 @@ const startServer = async () => {
   }
   try {
     await connectDB();
+    if (process.env.D1_MIGRATION_ON_BOOT === 'true') {
+      await migrateMongoToD1();
+    }
 
     // Run cleanup of soldout products after DB connects
     async function cleanupSoldoutProducts() {
