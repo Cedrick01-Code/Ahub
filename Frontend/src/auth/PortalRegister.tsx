@@ -157,17 +157,17 @@ export const PortalRegister: React.FC<PortalRegisterProps> = ({
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-800">
               <strong>
                 {portal === PortalType.CUSTOMER
-                  ? "Account created."
+                  ? "Verify your email to finish registration."
                   : portal === PortalType.FARMER
                     ? "Account created."
                     : "Account request submitted."}
               </strong>
               <p className="mt-2">
                 {portal === PortalType.CUSTOMER
-                  ? "Your account is ready. Sign in with the email or phone number and password you just registered."
+                  ? "We sent a verification link to your email. Verify your address before signing in."
                   : portal === PortalType.FARMER
-                    ? "Your farmer account is ready. Sign in with the email or phone number and password you just registered."
-                    : "Your request has been sent to the relevant parent authority for approval. After approval, use the access code to activate your account."}
+                    ? "We sent a verification link to your email. Verify your address before signing in."
+                    : "We sent a verification link to your email. Verify your address first; then the relevant parent authority can review your account request."}
               </p>
               <button
                 className="primary-button dark mt-4"
