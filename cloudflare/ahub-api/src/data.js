@@ -94,10 +94,15 @@ export async function handleData(request,env,user,path){
  }
 
  if(match.group==="operations"&&resource==="weather"&&method==="GET"){
-  const location=[user.sector,user.district,user.province].filter(Boolean).join(", ");
-  if(!env.WEATHER_API_KEY)return json({message:"Weather service is not configured.",location,configured:false},503);
-  const resp=await fetch("https://api.openweathermap.org/data/2.5/weather?q="+encodeURIComponent(location||"Kigali,RW")+"&appid="+env.WEATHER_API_KEY+"&units=metric");
-  return new Response(await resp.text(),{status:resp.status,headers:{"content-type":"application/json"}});
+  const location=[user.sector,user.district,user.province,"Rwanda"].filter(Boolean).join(", ")||"Kigali, Rwanda";
+  const geoResponse=await fetch("https://geocoding-api.open-meteo.com/v1/search?name="+encodeURIComponent(location)+"&count=1&language=en&format=json");
+  if(!geoResponse.ok)return fail("Weather location lookup is temporarily unavailable.",502);
+  const geo=await geoResponse.json(),place=geo.results?.[0];
+  if(!place)return fail("Could not find a weather location for your region.",404);
+  const forecastResponse=await fetch("https://api.open-meteo.com/v1/forecast?latitude="+place.latitude+"&longitude="+place.longitude+"&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=5");
+  if(!forecastResponse.ok)return fail("Weather forecast is temporarily unavailable.",502);
+  const forecast=await forecastResponse.json();
+  return json({data:{location:{name:place.name,admin1:place.admin1,country:place.country,latitude:place.latitude,longitude:place.longitude},current:forecast.current,daily:forecast.daily,timezone:forecast.timezone,source:"Open-Meteo"}});
  }
  if(match.group==="operations"&&resource==="assistant"){
   if(method==="GET"&&action==="history"){
@@ -421,6 +426,14 @@ export async function handleData(request,env,user,path){
    const item=await env.DB.prepare("SELECT * FROM order_items WHERE order_id=?").bind(id).first();const events=await env.DB.prepare("SELECT * FROM app_events WHERE domain='order_messages' AND record_id=? ORDER BY created_at").bind(id).all();
    return json({data:{...row,...parse(row.delivery_json),item,messages:(events.results||[]).map(x=>parse(x.data_json))}});
   }
+  if(id&&action==="arrangement"&&method==="PATCH"){
+   const row=await env.DB.prepare("SELECT * FROM orders WHERE id=? AND (customer_id=? OR farmer_id=?)").bind(id,user.id,user.id).first();if(!row||!["confirmed","processing","ready","out_for_delivery"].includes(row.status))return fail("Order arrangement is not available.",404);
+   const meta=parse(row.delivery_json);let collectionAt=null;if(payload.collectionAt){collectionAt=new Date(payload.collectionAt);if(Number.isNaN(collectionAt.getTime()))return fail("Provide a valid collection date and time.");}
+   const status=payload.status==="completed"?"completed":row.status;meta.collectionAt=collectionAt?collectionAt.toISOString():meta.collectionAt;meta.events=[...(meta.events||[]),{status,note:collectionAt?"Collection proposed for "+collectionAt.toISOString():"Order marked complete",actorId:user.id,at:stamp()}];
+   await env.DB.prepare("UPDATE orders SET status=?,delivery_json=?,updated_at=? WHERE id=?").bind(status,JSON.stringify(meta),stamp(),id).run();
+   const recipient=user.portal==="farmer"?row.customer_id:row.farmer_id;if(recipient)await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'order',?)").bind(uid(),recipient,JSON.stringify({orderId:id,title:"Order arrangement updated",message:collectionAt?"Collection proposed for "+collectionAt.toLocaleString():"The order was marked complete"})).run();
+   return json({data:{id,status,...meta}});
+  }
   if(id&&method==="PATCH"){
    const row=await env.DB.prepare("SELECT * FROM orders WHERE id=? AND (customer_id=? OR farmer_id=?)").bind(id,user.id,user.id).first();if(!row)return fail("Order not found.",404);
    const allowed=user.portal==="farmer"?["confirmed","processing","ready","out_for_delivery","cancelled"]:["cancelled","completed"];
@@ -485,6 +498,9 @@ export async function handleData(request,env,user,path){
     await env.DB.prepare("INSERT INTO notifications(id,user_id,announcement_id,type,payload_json) VALUES(?,?,?,'announcement',?)").bind(uid(),target.id,id,JSON.stringify({title:row.title,message:row.body,announcementId:id})).run();
    }
    return json({data:{id,status:"published",recipientCount:(users.results||[]).length}});
+  }
+  if(id&&method==="DELETE"&&["sector","district","province","rab"].includes(user.portal)){
+   const result=await env.DB.prepare("DELETE FROM announcements WHERE id=? AND author_id=?").bind(id,user.id).run();if(!result.meta?.changes)return fail("Announcement not found.",404);return json({data:{id,deleted:true}});
   }
   if(id&&action==="archive"&&method==="POST"&&["sector","district","province","rab"].includes(user.portal)){
    await env.DB.prepare("UPDATE announcements SET status='archived' WHERE id=? AND author_id=?").bind(id,user.id).run();return json({data:{id,status:"archived"}});
