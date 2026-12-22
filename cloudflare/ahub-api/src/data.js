@@ -26,7 +26,23 @@ export async function handleData(request,env,user,path){
  const [,resource,id,action]=match.m;
  const key=resource.replaceAll("-","_");
  const domain=domainMap[resource]||domainMap[key]||key;
- const body=method==="GET"?{}:await request.json().catch(()=>({}));
+ let body={};
+ if(method!=="GET"){
+  const contentType=request.headers.get("content-type")||"";
+  if(contentType.includes("multipart/form-data")){
+   const form=await request.formData();
+   body={};
+   for(const [key,value] of form.entries()){
+    if(typeof value==="string"){body[key]=value;continue;}
+    if(value&&typeof value.arrayBuffer==="function"&&value.size>0&&value.size<=3*1024*1024){
+     const bytes=new Uint8Array(await value.arrayBuffer());let binary="";for(let i=0;i<bytes.length;i++)binary+=String.fromCharCode(bytes[i]);
+     const dataUrl="data:"+(value.type||"application/octet-stream")+";base64,"+btoa(binary);
+     body.images=body.images||[];body.images.push({name:value.name,type:value.type,url:dataUrl});
+     if(!body.imageUrl)body.imageUrl=dataUrl;
+    }
+   }
+  }else body=await request.json().catch(()=>({}));
+ }
  const payload=dataObject(body);
 
  if(match.group==="production_units"){
