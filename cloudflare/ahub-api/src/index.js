@@ -85,6 +85,68 @@ export default {
             await env.DB.prepare("INSERT INTO products(id,farmer_id,title,description,category,price,currency,quantity,unit,status,image_key,metadata_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,description=excluded.description,category=excluded.category,price=excluded.price,quantity=excluded.quantity,unit=excluded.unit,status=excluded.status,metadata_json=excluded.metadata_json,updated_at=excluded.updated_at")
               .bind(id,String(doc.farmerId),String(doc.title),String(doc.description||""),String(doc.category||"other"),Number(doc.price||0),String(doc.currency||"RWF"),Number(doc.quantity||0),String(doc.unit||doc.priceUnit||"unit"),String(doc.status||"available"),doc.primaryImage?.publicId||null,JSON.stringify(doc),created,updated).run().catch(()=>{});
             mapped++;
+          } else if (collection === "orders" && doc.customerId && doc.farmerId && doc.productId) {
+            const delivery={deliveryAddress:doc.deliveryAddress||{},deliveryMethod:doc.deliveryMethod||"pickup",deliveryFee:Number(doc.deliveryFee||0),paymentMethod:doc.paymentMethod||"cash_on_delivery",paymentStatus:doc.paymentStatus||"pending",paymentReference:doc.paymentReference||"",rejectionReason:doc.rejectionReason||"",cancellationReason:doc.cancellationReason||"",collectionAt:doc.collectionAt||null,deliveredAt:doc.deliveredAt||null,completedAt:doc.completedAt||null,events:doc.events||[],messages:doc.messages||[]};
+            await env.DB.prepare("INSERT INTO orders(id,customer_id,farmer_id,status,total_amount,currency,delivery_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,total_amount=excluded.total_amount,delivery_json=excluded.delivery_json,updated_at=excluded.updated_at")
+              .bind(id,String(doc.customerId),String(doc.farmerId),String(doc.status||"requested"),Number(doc.totalAmount||0),String(doc.currency||"RWF"),JSON.stringify(delivery),created,updated).run().catch(()=>{});
+            await env.DB.prepare("INSERT OR REPLACE INTO order_items(id,order_id,product_id,title_snapshot,quantity,unit_price,line_total) VALUES(?,?,?,?,?,?,?)")
+              .bind(id+"-item",id,String(doc.productId),String(doc.productTitle||doc.title||"Product"),Number(doc.quantity||1),Number(doc.unitPrice||0),Number(doc.totalAmount||0)).run().catch(()=>{});
+            if (doc.paymentStatus) await env.DB.prepare("INSERT OR REPLACE INTO payments(id,order_id,provider,provider_reference,amount,currency,status,metadata_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
+              .bind(id+"-payment",id,String(doc.paymentMethod||"manual"),String(doc.paymentReference||""),Number(doc.totalAmount||0),String(doc.currency||"RWF"),String(doc.paymentStatus),JSON.stringify({source:"MongoDB migration"}),created,updated).run().catch(()=>{});
+            for (const [index,event] of (doc.messages||[]).entries()) await env.DB.prepare("INSERT OR IGNORE INTO app_events(id,domain,record_id,actor_id,action,data_json,created_at) VALUES(?,'order_messages',?,?, 'message',?,?)")
+              .bind(id+"-message-"+index,id,String(event.senderId||doc.customerId),JSON.stringify(event),event.createdAt?new Date(event.createdAt).toISOString():created).run().catch(()=>{});
+            mapped++;
+          } else if ((collection === "conversations" || collection === "workflowconversations") && Array.isArray(doc.participants)) {
+            await env.DB.prepare("INSERT OR REPLACE INTO conversations(id,kind,metadata_json,created_at,updated_at) VALUES(?,?,?,?,?)").bind(id,"direct",JSON.stringify(doc),created,updated).run().catch(()=>{});
+            for (const member of doc.participants) await env.DB.prepare("INSERT OR IGNORE INTO conversation_members(conversation_id,user_id) VALUES(?,?)").bind(id,String(member)).run().catch(()=>{});
+            mapped++;
+          } else if ((collection === "messages" || collection === "conversationmessages") && doc.conversationId && doc.senderId) {
+            await env.DB.prepare("INSERT OR REPLACE INTO messages(id,conversation_id,sender_id,body,attachments_json,read_at,created_at) VALUES(?,?,?,?,?,?,?)").bind(id,String(doc.conversationId),String(doc.senderId),String(doc.body||doc.text||""),JSON.stringify(doc.attachments||[]),doc.readAt?new Date(doc.readAt).toISOString():null,created).run().catch(()=>{});
+            mapped++;
+          } else if (collection === "workflowveterinarycases" && doc.farmerId) {
+            const loc=doc.location||{};
+            await env.DB.prepare("INSERT OR REPLACE INTO veterinary_cases(id,farmer_id,production_unit_id,assigned_officer_id,province,district,sector,status,severity,data_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")
+              .bind(id,String(doc.farmerId),doc.productionUnitId?String(doc.productionUnitId):null,doc.assignedOfficerId?String(doc.assignedOfficerId):null,String(loc.province||""),String(loc.district||""),String(loc.sector||""),String(doc.status||"open"),String(doc.urgency||"normal"),JSON.stringify(doc),created,updated).run().catch(()=>{});
+            mapped++;
+          } else if (collection === "vetvisitrequests" && doc.farmerId) {
+            await env.DB.prepare("INSERT OR REPLACE INTO vet_visit_requests(id,case_id,farmer_id,officer_id,status,data_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)").bind(id,doc.caseId?String(doc.caseId):null,String(doc.farmerId),doc.officerId?String(doc.officerId):null,String(doc.status||"pending"),JSON.stringify(doc),created,updated).run().catch(()=>{});
+            mapped++;
+          } else if (collection === "demandrequests" && doc.customerId) {
+            await env.DB.prepare("INSERT OR REPLACE INTO demand_requests(id,customer_id,status,data_json,created_at,updated_at) VALUES(?,?,?,?,?,?)").bind(id,String(doc.customerId),String(doc.status||"open"),JSON.stringify(doc),created,updated).run().catch(()=>{});
+            mapped++;
+          } else if (collection === "courses" && doc.authorId && doc.title) {
+            await env.DB.prepare("INSERT OR REPLACE INTO learning_courses(id,owner_id,owner_sector_id,title,code,status,data_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(id,String(doc.authorId),String(doc.ownerSectorId||""),String(doc.title),String(doc.code||id),String(doc.status==="in_review"?"pending_review":doc.status||"draft"),JSON.stringify(doc),created,updated).run().catch(()=>{});
+            mapped++;
+          } else if (collection === "assignments" && doc.authorId) {
+            await env.DB.prepare("INSERT OR REPLACE INTO learning_assignments(id,owner_id,status,data_json,created_at,updated_at) VALUES(?,?,?,?,?,?)").bind(id,String(doc.authorId),String(doc.status||"draft"),JSON.stringify(doc),created,updated).run().catch(()=>{});
+            mapped++;
+          } else if (collection === "exams" && doc.authorId) {
+            await env.DB.prepare("INSERT OR REPLACE INTO learning_exams(id,owner_id,status,data_json,created_at,updated_at) VALUES(?,?,?,?,?,?)").bind(id,String(doc.authorId),String(doc.status==="in_review"?"pending_review":doc.status||"draft"),JSON.stringify(doc),created,updated).run().catch(()=>{});
+            mapped++;
+          } else if (collection === "submissions" && doc.farmerId) {
+            await env.DB.prepare("INSERT OR REPLACE INTO learning_submissions(id,user_id,assignment_id,status,data_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)").bind(id,String(doc.farmerId),doc.assignmentId?String(doc.assignmentId):null,String(doc.status||"submitted"),JSON.stringify(doc),created,updated).run().catch(()=>{});
+            mapped++;
+          } else if (collection === "examattempts" && doc.farmerId) {
+            await env.DB.prepare("INSERT OR REPLACE INTO learning_attempts(id,user_id,exam_id,status,data_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)").bind(id,String(doc.farmerId),String(doc.examId||""),String(doc.status||"in_progress"),JSON.stringify(doc),created,updated).run().catch(()=>{});
+            mapped++;
+          } else if (collection === "announcements" && doc.title && doc.body) {
+            await env.DB.prepare("INSERT OR REPLACE INTO announcements(id,author_id,title,body,audience_json,status,published_at,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(id,doc.authorId?String(doc.authorId):null,String(doc.title),String(doc.body),JSON.stringify(doc.audience||{}),String(doc.status||"published"),doc.publishedAt?new Date(doc.publishedAt).toISOString():null,created).run().catch(()=>{});
+            mapped++;
+          } else if (collection === "notifications" && (doc.userId || doc.farmerId)) {
+            await env.DB.prepare("INSERT OR REPLACE INTO notifications(id,user_id,type,payload_json,read_at,created_at) VALUES(?,?,?,?,?,?)").bind(id,String(doc.userId||doc.farmerId),String(doc.type||"general"),JSON.stringify(doc),doc.readAt?new Date(doc.readAt).toISOString():null,created).run().catch(()=>{});
+            mapped++;
+          } else if (collection === "learningnotifications" && (doc.farmerId || doc.userId)) {
+            await env.DB.prepare("INSERT OR REPLACE INTO learning_notifications(id,user_id,data_json,read_at,created_at) VALUES(?,?,?,?,?)").bind(id,String(doc.farmerId||doc.userId),JSON.stringify(doc),doc.readAt?new Date(doc.readAt).toISOString():null,created).run().catch(()=>{});
+            mapped++;
+          } else if (collection === "securityincidents" && doc.title) {
+            await env.DB.prepare("INSERT OR REPLACE INTO incidents(id,reporter_id,status,severity,data_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)").bind(id,doc.createdBy?String(doc.createdBy):null,String(doc.status||"open"),String(doc.severity||"medium"),JSON.stringify(doc),created,updated).run().catch(()=>{});
+            mapped++;
+          } else if (collection === "securitypolicies" && doc.key) {
+            await env.DB.prepare("INSERT OR REPLACE INTO security_policies(key,value_json,updated_by,updated_at) VALUES(?,?,?,?)").bind(String(doc.key),JSON.stringify(doc.settings||doc),doc.updatedBy?String(doc.updatedBy):null,updated).run().catch(()=>{});
+            mapped++;
+          } else if (collection === "workflowauditevents" || collection === "securityevents") {
+            await env.DB.prepare("INSERT OR REPLACE INTO audit_logs(id,actor_id,action,resource_type,resource_id,details_json,ip_address,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(id,doc.actorId?String(doc.actorId):null,String(doc.action||doc.eventType||"legacy_event"),String(doc.targetType||doc.eventType||collection),doc.targetId?String(doc.targetId):null,JSON.stringify(doc.metadata||doc),String(doc.ipAddress||""),created).run().catch(()=>{});
+            mapped++;
           } else if (collection === "productionunits" && doc.farmerId && doc.name) {
             const category=String(doc.category||"plants"),plant=doc.plantData||{},animals=doc.livestockData||{};
             await env.DB.prepare("INSERT INTO production_units(id,farmer_id,name,unit_type,area,area_unit,location_json,status,metadata_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,unit_type=excluded.unit_type,area=excluded.area,area_unit=excluded.area_unit,location_json=excluded.location_json,status=excluded.status,metadata_json=excluded.metadata_json,updated_at=excluded.updated_at")
