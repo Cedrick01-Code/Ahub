@@ -155,7 +155,7 @@ export function ChatbotWidget({
 
       const data = await response.json().catch(() => ({}))
       const answerContent = response.ok
-        ? data.data?.answer || "AHub AI returned an empty response. Please try again."
+        ? data.message || data.reply || data.data?.answer || "AHub AI returned an empty response. Please try again."
         : data.message || "AHub AI is temporarily unavailable. Please try again."
 
       addMessage("assistant", answerContent, {
