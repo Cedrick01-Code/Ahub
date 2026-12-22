@@ -28,6 +28,10 @@ jobs:
       - run: npm run typecheck
       - run: node scripts/integration-test.mjs
       - run: npx wrangler deploy --dry-run
+      - name: Smoke test deployed Worker
+        run: |
+          curl --fail --silent --show-error https://ahub-api.ahub-api.workers.dev/health
+          curl --fail --silent --show-error https://ahub-api.ahub-api.workers.dev/api/auth/roles | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);if(!x.portals?.length)process.exit(1);console.log("Public auth roles endpoint passed")})'
 
   frontend:
     runs-on: ubuntu-latest
