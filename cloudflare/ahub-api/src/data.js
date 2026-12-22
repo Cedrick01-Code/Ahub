@@ -653,7 +653,7 @@ export async function handleData(request,env,user,path){
    const recipients=await env.DB.prepare("SELECT u.id,u.portal FROM conversation_members m JOIN users u ON u.id=m.user_id WHERE m.conversation_id=? AND m.user_id!=? AND u.status='active'").bind(id,user.id).all();
    for(const recipient of recipients.results||[]){
     const title="New message from "+user.full_name;
-    await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,'message',?,?)").bind(uid(),recipient.id,JSON.stringify({title,message:textBody,conversationId:id,messageId}),time).run();
+    await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,'message',?,?)").bind(uid(),recipient.id,JSON.stringify({title,message:textBody,body:textBody,conversationId:id,messageId}),time).run();
     const targetUrl=recipient.portal==="customer"?"/customer/orders":recipient.portal==="farmer"?"/farmer/messages":"/";
     await notifyUserDevices(env,recipient.id,{title,body:textBody.slice(0,180),url:targetUrl,tag:"conversation-"+id});
    }
