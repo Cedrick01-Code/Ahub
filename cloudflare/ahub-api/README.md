@@ -39,7 +39,7 @@ NSG remains password-only, matching the existing portal policy. Do not disable o
 
 ## Legacy MongoDB transfer
 
-The one-time transfer runner in the existing backend reads MongoDB collections and posts batches to the protected Worker endpoint `/api/internal/migration/import`. Every source document is archived in `legacy_documents`; supported collections are also mapped into operational D1 tables. The endpoint requires the Worker secret `MIGRATION_SECRET`.
+The one-time transfer from the existing MongoDB backend completed: all 79 source documents were archived in `legacy_documents`, with supported accounts, approval requests, audit events and security alerts mapped into D1. The original MongoDB database remains intact. The temporary import endpoint was disabled after the transfer by removing `MIGRATION_SECRET`, and the Render startup flag was set to false.
 
 After the final transfer:
 1. Set Render `D1_MIGRATION_ON_BOOT=false`.
