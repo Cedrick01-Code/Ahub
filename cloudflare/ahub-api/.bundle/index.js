@@ -3598,28 +3598,70 @@ var parse2 = /* @__PURE__ */ __name((s) => {
     return {};
   }
 }, "parse");
-var assistantSystemPrompt = "You are AHub, an agriculture education and farm-management assistant for Rwanda. Give practical, clear, locally relevant guidance. Use metric units and RWF where relevant. Do not invent live weather, official prices, regulations or veterinary diagnoses. For animal illness, medicine or emergencies, recommend a qualified veterinary officer. Explain uncertainty and ask a focused follow-up when essential.";
+var assistantSystemPrompt = `You are AHub, the helpful AI assistant built into Rwanda's AHub agriculture, livestock, marketplace and public veterinary-support platform.
+Answer the user's actual question directly, including general questions when relevant; do not force every question into farming.
+For agriculture and livestock, give practical, locally relevant guidance for Rwanda. Use metric units and RWF when relevant. Explain steps, timing, risks and assumptions clearly.
+Support English, Kinyarwanda and French. Reply in the language the user uses unless they ask otherwise.
+Use conversation history to understand follow-up questions and avoid repeating generic greetings.
+Never invent live weather, current market prices, official rules, government programmes, citations or facts about the user's account. If current information is unavailable, say so and explain how to verify it.
+Do not claim to have performed an action in AHub unless the platform confirms it. For account, order, notification or portal issues, explain the steps and direct the user to the relevant AHub feature.
+For animal illness, medication, pesticide safety or emergencies, do not diagnose or prescribe; recommend a qualified veterinary/agricultural officer and urgent local help when appropriate.
+Be respectful, concise but sufficiently useful, structured when helpful, and ask one focused follow-up only when essential.`;
+function cleanHistory(messages) {
+  return (messages || []).filter((item) => item && typeof item.content === "string" && item.content.trim()).slice(-16).map((item) => ({ role: item.role === "assistant" || item.role === "model" ? "assistant" : "user", content: String(item.content).slice(0, 8e3) }));
+}
+__name(cleanHistory, "cleanHistory");
+function geminiContents(messages) {
+  const contents = [];
+  for (const item of messages) {
+    const role = item.role === "assistant" ? "model" : "user";
+    const last = contents[contents.length - 1];
+    if (last && last.role === role) last.parts[0].text += "\n\n" + item.content;
+    else contents.push({ role, parts: [{ text: item.content }] });
+  }
+  while (contents.length && contents[0].role !== "user") contents.shift();
+  return contents;
+}
+__name(geminiContents, "geminiContents");
+function extractWorkersAIText(result) {
+  if (typeof result === "string") return result.trim();
+  return String(result?.response || result?.result?.response || result?.output_text || result?.text || "").trim();
+}
+__name(extractWorkersAIText, "extractWorkersAIText");
 async function generateAHubAssistantResponse(env, messages) {
-  const normalized = (messages || []).filter((item) => item && item.content).map((item) => ({ role: item.role === "assistant" || item.role === "model" ? "model" : "user", parts: [{ text: String(item.content) }] }));
+  const history = cleanHistory(messages);
+  if (!history.length) throw new Error("Please enter a question for AHub.");
+  const failures = [];
   if (env.GEMINI_API_KEY) {
-    const model = String(env.GEMINI_MODEL || "gemini-2.5-flash");
+    const model = String(env.GEMINI_MODEL || "gemini-2.5-flash").trim();
     const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY);
     try {
-      const response2 = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ systemInstruction: { parts: [{ text: assistantSystemPrompt }] }, contents: normalized, generationConfig: { temperature: 0.4, maxOutputTokens: 1400 } }), signal: AbortSignal.timeout(25e3) });
+      const response2 = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ systemInstruction: { parts: [{ text: assistantSystemPrompt }] }, contents: geminiContents(history), generationConfig: { temperature: 0.45, maxOutputTokens: 1800, topP: 0.9 } }), signal: AbortSignal.timeout(22e3) });
       const result = await response2.json().catch(() => ({}));
-      const answer = (result.candidates || []).flatMap((candidate) => candidate.content?.parts || []).map((part) => part.text || "").join(" ").trim();
+      const answer = (result.candidates || []).flatMap((candidate) => candidate.content?.parts || []).map((part) => part.text || "").join("\n").trim();
       if (response2.ok && answer) return { text: answer, provider: "gemini" };
-      console.error("Gemini request failed:", response2.status, result.error?.message || "No text response");
+      failures.push("Gemini " + response2.status + ": " + String(result.error?.message || "empty response").slice(0, 180));
+      console.error("AHub Gemini provider unavailable:", response2.status, result.error?.message || "No text response");
     } catch (error) {
-      console.error("Gemini request failed:", String(error?.message || error));
+      failures.push("Gemini: " + String(error?.message || error).slice(0, 180));
+      console.error("AHub Gemini request failed:", String(error?.message || error));
     }
-  }
+  } else failures.push("Gemini API key is not configured");
   if (env.AI) {
-    const result = await env.AI.run(env.AI_MODEL || "@cf/meta/llama-3.1-8b-instruct", { messages: [{ role: "system", content: assistantSystemPrompt }, ...(messages || []).map((item) => ({ role: item.role === "assistant" ? "assistant" : "user", content: String(item.content || "") }))] });
-    const answer = result.response || result.result?.response || "";
-    if (answer) return { text: answer, provider: "workers-ai" };
-  }
-  throw new Error("No AI provider is available. Configure GEMINI_API_KEY or Workers AI.");
+    const models = [String(env.AI_MODEL || "@cf/meta/llama-3.1-8b-instruct"), "@cf/mistral/mistral-7b-instruct-v0.2"];
+    for (const model of [...new Set(models)]) {
+      try {
+        const result = await env.AI.run(model, { messages: [{ role: "system", content: assistantSystemPrompt }, ...history] });
+        const answer = extractWorkersAIText(result);
+        if (answer) return { text: answer, provider: "workers-ai" };
+        failures.push(model + ": empty response");
+      } catch (error) {
+        failures.push(model + ": " + String(error?.message || error).slice(0, 180));
+        console.error("AHub Workers AI model failed:", model, String(error?.message || error));
+      }
+    }
+  } else failures.push("Workers AI binding is not configured");
+  throw new Error("AHub AI providers are temporarily unavailable. " + failures.join(" | "));
 }
 __name(generateAHubAssistantResponse, "generateAHubAssistantResponse");
 var officer = ["sector", "district", "province", "rab"];
@@ -3820,13 +3862,22 @@ async function handleData(request, env, user, path) {
     if (method === "POST" && !action) {
       const prompt = String(payload.message || payload.prompt || payload.question || "").trim();
       if (!prompt) return fail("Message is required.");
-      const conversationId = String(payload.conversationId || uid());
-      await env.DB.prepare("INSERT INTO assistant_turns(id,user_id,role,content,conversation_id) VALUES(?,?,'user',?,?)").bind(uid(), user.id, prompt, conversationId).run();
-      const history = await env.DB.prepare("SELECT role,content FROM assistant_turns WHERE user_id=? AND conversation_id=? ORDER BY created_at DESC LIMIT 12").bind(user.id, conversationId).all();
-      const messages = (history.results || []).reverse().map((x) => ({ role: x.role, content: x.content }));
-      const generated = await generateAHubAssistantResponse(env, messages);
+      if (prompt.length > 8e3) return fail("Please keep each question under 8,000 characters.", 413);
+      const conversationId = String(payload.conversationId || uid()).slice(0, 100);
+      const history = await env.DB.prepare("SELECT role,content FROM assistant_turns WHERE user_id=? AND conversation_id=? ORDER BY created_at DESC LIMIT 15").bind(user.id, conversationId).all();
+      const messages = [...(history.results || []).reverse().map((x) => ({ role: x.role, content: x.content })), { role: "user", content: prompt }];
+      let generated;
+      try {
+        generated = await generateAHubAssistantResponse(env, messages);
+      } catch (error) {
+        console.error("AHub assistant generation failed:", String(error?.message || error));
+        return fail("AHub AI is temporarily busy. Your question has not been lost; please wait a moment and try again.", 503);
+      }
       const text = generated.text;
-      await env.DB.prepare("INSERT INTO assistant_turns(id,user_id,role,content,conversation_id) VALUES(?,?,'assistant',?,?)").bind(uid(), user.id, text, conversationId).run();
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO assistant_turns(id,user_id,role,content,conversation_id) VALUES(?,?,'user',?,?)").bind(uid(), user.id, prompt, conversationId),
+        env.DB.prepare("INSERT INTO assistant_turns(id,user_id,role,content,conversation_id) VALUES(?,?,'assistant',?,?)").bind(uid(), user.id, text, conversationId)
+      ]);
       return json({ message: text, reply: text, conversationId, provider: generated.provider });
     }
   }
