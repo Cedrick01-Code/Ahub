@@ -185,7 +185,7 @@ export async function handleAuth(request, env, pathname) {
     return response({ configured: env.EMAIL_MFA_ENABLED === "true" && !!env.RESEND_API_KEY && !!env.EMAIL_FROM, provider: "resend", delivery: "email" });
   }
 
-  const suspendRoute = pathname.match(/^\\/api\\/auth\\/users\\/([^/]+)\\/suspend$/);
+  const suspendRoute = pathname.match(new RegExp("^/api/auth/users/([^/]+)/suspend$"));
   if (method === "POST" && suspendRoute) {
     const actor = await authenticated(request, env);
     if (!actor) return bad("A valid active session is required.", 401);
