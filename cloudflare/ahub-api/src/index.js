@@ -5,17 +5,35 @@ const corsHeaders = {
   "access-control-max-age": "86400"
 };
 
-function json(data, status = 200, extraHeaders = {}) {
+function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "no-store",
       "x-content-type-options": "nosniff",
-      ...corsHeaders,
-      ...extraHeaders
+      ...corsHeaders
     }
   });
+}
+
+async function checkDatabase(env) {
+  if (!env.DB) {
+    return { connected: false, reason: "d1_binding_missing" };
+  }
+  try {
+    const row = await env.DB.prepare("SELECT 1 AS ok").first();
+    if (Number(row?.ok) !== 1) {
+      return { connected: false, reason: "d1_query_unexpected_result" };
+    }
+    return { connected: true, database: "ahub-database", engine: "cloudflare-d1" };
+  } catch (error) {
+    return {
+      connected: false,
+      reason: "d1_query_failed",
+      detail: String(error?.message || "unknown_error").slice(0, 160)
+    };
+  }
 }
 
 export default {
@@ -26,22 +44,25 @@ export default {
       return new Response(null, { status: 204, headers: corsHeaders });
     }
 
-    if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/health" || url.pathname === "/api/health")) {
+    if (request.method === "GET" && ["/", "/health", "/api/health"].includes(url.pathname)) {
+      const databaseCheck = await checkDatabase(env);
       return json({
         service: "ahub-api",
         platform: "cloudflare-workers",
         status: "worker_online",
-        migrationStage: "foundation",
+        migrationStage: databaseCheck.connected ? "cloudflare_d1_connected" : "cloudflare_d1_connection_failed",
         apiReady: false,
-        database: "not_configured",
+        database: databaseCheck.connected ? "connected" : "disconnected",
+        databaseCheck,
+        firebase: "not_used",
         timestamp: new Date().toISOString()
-      });
+      }, databaseCheck.connected ? 200 : 503);
     }
 
     return json({
-      message: "AHub API migration is in progress. This endpoint is not available on the Cloudflare Worker yet.",
+      message: "This AHub API route has not yet been migrated to Cloudflare D1.",
       path: url.pathname,
-      migrationStage: "foundation"
+      migrationStage: "cloudflare_d1_migration"
     }, 503);
   }
 };
