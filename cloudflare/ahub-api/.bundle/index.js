@@ -3213,8 +3213,10 @@ var jsonBody = /* @__PURE__ */ __name(async (request) => {
 }, "jsonBody");
 async function issueSession(user, request, env) {
   const sid = id();
-  const expires = new Date(Date.now() + 7 * 864e5);
-  const token = await new SignJWT({ portal: user.portal, role: user.role, tokenVersion: user.token_version || 0, sid }).setProtectedHeader({ alg: "HS256" }).setSubject(user.id).setIssuedAt().setExpirationTime("7d").sign(secret(env));
+  const persistentPortal = user.portal === "farmer" || user.portal === "customer";
+  const sessionDays = persistentPortal ? 365 : 7;
+  const expires = new Date(Date.now() + sessionDays * 864e5);
+  const token = await new SignJWT({ portal: user.portal, role: user.role, tokenVersion: user.token_version || 0, sid }).setProtectedHeader({ alg: "HS256" }).setSubject(user.id).setIssuedAt().setExpirationTime(persistentPortal ? "365d" : "7d").sign(secret(env));
   await env.DB.prepare("INSERT INTO sessions (id,user_id,refresh_token_hash,status,expires_at) VALUES (?,?,?,'active',?)").bind(sid, user.id, await sha256(token), expires.toISOString()).run();
   await env.DB.prepare("UPDATE users SET last_login_at=?,failed_login_attempts=0,locked_until=NULL,updated_at=? WHERE id=?").bind(now(), now(), user.id).run();
   return { token, user: { id: user.id, fullName: user.full_name, email: user.email, portal: user.portal, role: user.role } };
@@ -3506,6 +3508,84 @@ async function handleAuth(request, env, pathname) {
 }
 __name(handleAuth, "handleAuth");
 
+// src/push.js
+var encoder3 = new TextEncoder();
+var b64url = /* @__PURE__ */ __name((bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""), "b64url");
+var fromB64url = /* @__PURE__ */ __name((value) => Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - value.length % 4) % 4)), (c) => c.charCodeAt(0)), "fromB64url");
+var concat2 = /* @__PURE__ */ __name((...parts) => {
+  const size = parts.reduce((n, p) => n + p.length, 0);
+  const out = new Uint8Array(size);
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+}, "concat");
+async function hkdf(ikm, salt, info, length) {
+  const key = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, key, length * 8));
+}
+__name(hkdf, "hkdf");
+async function vapidAuthorization(endpoint, env) {
+  const privateJwk = JSON.parse(env.VAPID_PRIVATE_JWK);
+  const publicKey = env.VAPID_PUBLIC_KEY;
+  if (!privateJwk?.d || !publicKey) throw new Error("VAPID keys are not configured.");
+  const audience = new URL(endpoint).origin;
+  const header = b64url(encoder3.encode(JSON.stringify({ typ: "JWT", alg: "ES256" })));
+  const payload = b64url(encoder3.encode(JSON.stringify({ aud: audience, exp: Math.floor(Date.now() / 1e3) + 12 * 60 * 60, sub: env.VAPID_SUBJECT || "mailto:admin@ahub.rw" })));
+  const unsigned = header + "." + payload;
+  const key = await crypto.subtle.importKey("jwk", privateJwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, encoder3.encode(unsigned));
+  return "vapid t=" + unsigned + "." + b64url(signature) + ", k=" + publicKey;
+}
+__name(vapidAuthorization, "vapidAuthorization");
+async function encryptPayload(subscription, payload) {
+  const uaPublic = fromB64url(subscription.p256dh);
+  const authSecret = fromB64url(subscription.auth);
+  const serverKeys = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const serverPublic = new Uint8Array(await crypto.subtle.exportKey("raw", serverKeys.publicKey));
+  const uaKey = await crypto.subtle.importKey("raw", uaPublic, { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: uaKey }, serverKeys.privateKey, 256));
+  const info = concat2(encoder3.encode("WebPush: info\0"), uaPublic, serverPublic);
+  const ikm = await hkdf(shared, authSecret, info, 32);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const cek = await hkdf(ikm, salt, encoder3.encode("Content-Encoding: aes128gcm\0"), 16);
+  const nonce = await hkdf(ikm, salt, encoder3.encode("Content-Encoding: nonce\0"), 12);
+  const key = await crypto.subtle.importKey("raw", cek, { name: "AES-GCM" }, false, ["encrypt"]);
+  const plaintext = concat2(encoder3.encode(JSON.stringify(payload)), new Uint8Array([2]));
+  const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, tagLength: 128 }, key, plaintext));
+  const header = concat2(salt, new Uint8Array([0, 0, 16, 0]), new Uint8Array([serverPublic.length]), serverPublic);
+  return concat2(header, ciphertext);
+}
+__name(encryptPayload, "encryptPayload");
+async function sendWebPush(env, subscription, payload) {
+  const body = await encryptPayload(subscription, payload);
+  const authorization = await vapidAuthorization(subscription.endpoint, env);
+  return fetch(subscription.endpoint, { method: "POST", headers: {
+    "Authorization": authorization,
+    "TTL": "86400",
+    "Urgency": "normal",
+    "Content-Encoding": "aes128gcm",
+    "Content-Type": "application/octet-stream"
+  }, body });
+}
+__name(sendWebPush, "sendWebPush");
+async function notifyUserDevices(env, userId, payload) {
+  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_JWK) return;
+  const rows = await env.DB.prepare("SELECT id,endpoint,p256dh,auth FROM push_subscriptions WHERE user_id=?").bind(userId).all();
+  await Promise.all((rows.results || []).map(async (sub) => {
+    try {
+      const result = await sendWebPush(env, sub, payload);
+      if (result.status === 404 || result.status === 410) await env.DB.prepare("DELETE FROM push_subscriptions WHERE id=?").bind(sub.id).run();
+      else if (!result.ok) console.warn("AHub push delivery failed:", result.status);
+    } catch (error) {
+      console.warn("AHub push delivery error:", String(error?.message || error));
+    }
+  }));
+}
+__name(notifyUserDevices, "notifyUserDevices");
+
 // src/data.js
 var json = /* @__PURE__ */ __name((data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } }), "json");
 var fail = /* @__PURE__ */ __name((message2, status = 400) => json({ message: message2 }, status), "fail");
@@ -3551,14 +3631,14 @@ function inScope(user, row) {
 __name(inScope, "inScope");
 var routes = [
   [/^\/api\/(production-units)(?:\/([^/]+))?(?:\/(activities|crop-monitoring|livestock-health|livestock-population|harvest|animal-production|expenses))?$/, "production_units", ["farmer"]],
-  [/^\/api\/operations\/(plots|products|orders|favorites|issues|vet-visits|problems|visits|tasks|announcements|notifications|assistant|weather|dashboard|guides)(?:\/([^/]+))?(?:\/(activities|messages|status|arrangement|soldout|read|unread|publish|archive|acknowledge|seen|acks|complete|snooze|review|history|generate))?$/, "operations", ["farmer", "customer", "sector", "district", "province", "rab"]],
+  [/^\/api\/operations\/(plots|products|orders|favorites|issues|vet-visits|problems|visits|tasks|announcements|notifications|push-subscriptions|assistant|weather|dashboard|guides)(?:\/([^/]+))?(?:\/(activities|messages|status|arrangement|soldout|read|unread|publish|archive|acknowledge|seen|acks|complete|snooze|review|history|generate))?$/, "operations", ["farmer", "customer", "sector", "district", "province", "rab"]],
   [/^\/api\/(veterinary\/cases|audit-events)(?:\/([^/]+))?$/, "governance", ["farmer", "sector", "district", "province", "rab", "nsg"]],
   [/^\/api\/sector\/(overview|farmers|crop-plots|livestock-units|inspections|reports)(?:\/([^/]+))?(?:\/(.*))?$/, "sector", ["sector", "district", "province", "rab", "farmer"]],
   [/^\/api\/learning\/(courses|assignments|notifications|submissions|exams|attempts|practice-reports|review-queue)(?:\/([^/]+))?(?:\/(.*))?$/, "learning", ["farmer", "sector", "rab"]],
   [/^\/api\/nsg\/(overview|users|events|incidents|audit-logs|sessions|alerts|policies|authentication|system-health|backups|reports)(?:\/([^/]+))?(?:\/(.*))?$/, "nsg", ["nsg"]],
   [/^\/api\/workflows\/(market\/demand|contacts|conversations|veterinary\/cases|veterinary\/visits|prices|audit\/events)(?:\/([^/]+))?(?:\/(.*))?$/, "workflows", ["farmer", "customer", "sector", "district", "province", "rab", "nsg"]]
 ];
-var domainMap = { plots: "plots", products: "products", orders: "orders", favorites: "favorites", issues: "issues", "vet-visits": "vet_visits", problems: "problems", visits: "visits", tasks: "field_tasks", announcements: "announcements", notifications: "notifications", assistant: "assistant_turns", courses: "learning_courses", assignments: "learning_assignments", submissions: "learning_submissions", exams: "learning_exams", attempts: "learning_attempts", "practice-reports": "practice_reports", incidents: "incidents", alerts: "security_alerts", policies: "security_policies", backups: "security_backups", conversations: "conversations", contacts: "users", prices: "official_prices", "market/demand": "demand_requests", "veterinary/cases": "veterinary_cases", "veterinary/visits": "vet_visit_requests", "audit/events": "audit_logs" };
+var domainMap = { plots: "plots", products: "products", orders: "orders", favorites: "favorites", issues: "issues", "vet-visits": "vet_visits", problems: "problems", visits: "visits", tasks: "field_tasks", announcements: "announcements", notifications: "notifications", "push-subscriptions": "push_subscriptions", assistant: "assistant_turns", courses: "learning_courses", assignments: "learning_assignments", submissions: "learning_submissions", exams: "learning_exams", attempts: "learning_attempts", "practice-reports": "practice_reports", incidents: "incidents", alerts: "security_alerts", policies: "security_policies", backups: "security_backups", conversations: "conversations", contacts: "users", prices: "official_prices", "market/demand": "demand_requests", "veterinary/cases": "veterinary_cases", "veterinary/visits": "vet_visit_requests", "audit/events": "audit_logs" };
 function dataObject(body) {
   return body && typeof body === "object" && !Array.isArray(body) ? body : {};
 }
@@ -4171,6 +4251,7 @@ async function handleData(request, env, user, path) {
       const key2 = uid(), time = stamp();
       await env.DB.prepare("INSERT INTO field_tasks(id,farmer_id,sector_id,status,data_json,created_at,updated_at) VALUES(?,?,?,'assigned',?,?,?)").bind(key2, farmer.id, user.sector || "", JSON.stringify(payload), time, time).run();
       await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,'task',?,?)").bind(uid(), farmer.id, JSON.stringify({ title: "New farm task", message: payload.title, taskId: key2 }), time).run();
+      await notifyUserDevices(env, farmer.id, { title: "New farm task", body: payload.title, url: "/farmer/tasks", tag: "task-" + key2 });
       return json({ data: { id: key2, farmerId: farmer.id, status: "assigned", ...payload } }, 201);
     }
     if (id2 && action === "complete" && method === "PATCH" && user.portal === "farmer") {
@@ -4193,6 +4274,7 @@ async function handleData(request, env, user, path) {
       const next = { ...parse2(row.data_json), reviewNote: payload.note || "", reviewedBy: user.id };
       await env.DB.prepare("UPDATE field_tasks SET status=?,data_json=?,updated_at=? WHERE id=?").bind(payload.decision, JSON.stringify(next), stamp(), id2).run();
       await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'task',?)").bind(uid(), row.farmer_id, JSON.stringify({ title: "Farm task reviewed", message: payload.decision, taskId: id2 })).run();
+      await notifyUserDevices(env, row.farmer_id, { title: "Farm task reviewed", body: "Your task was " + payload.decision, url: "/farmer/tasks", tag: "task-review-" + id2 });
       return json({ data: { id: id2, status: payload.decision, ...next } });
     }
   }
@@ -4260,6 +4342,7 @@ async function handleData(request, env, user, path) {
         env.DB.prepare("UPDATE products SET quantity=quantity-?,status=CASE WHEN quantity-?<=0 THEN 'soldout' ELSE status END,updated_at=? WHERE id=? AND quantity>=?").bind(quantity, quantity, time, productId, quantity),
         env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,'order',?,?)").bind(uid(), product.farmer_id, JSON.stringify({ orderId, title: "New product request", message: user.full_name + " requested " + quantity + " " + (product.unit || "units") + " of " + product.title }), time)
       ]);
+      await notifyUserDevices(env, product.farmer_id, { title: "New product request", body: user.full_name + " requested " + quantity + " " + (product.unit || "units") + " of " + product.title, url: "/farmer/orders", tag: "order-" + orderId });
       return json({ data: { id: orderId, customerId: user.id, farmerId: product.farmer_id, productId, productTitle: product.title, quantity, unit: product.unit, unitPrice: product.price, deliveryFee, totalAmount: total, status: "requested", ...delivery, createdAt: time } }, 201);
     }
     if (method === "GET") {
@@ -4293,7 +4376,11 @@ async function handleData(request, env, user, path) {
       meta.events = [...meta.events || [], { status, note: collectionAt ? "Collection proposed for " + collectionAt.toISOString() : "Order marked complete", actorId: user.id, at: stamp() }];
       await env.DB.prepare("UPDATE orders SET status=?,delivery_json=?,updated_at=? WHERE id=?").bind(status, JSON.stringify(meta), stamp(), id2).run();
       const recipient = user.portal === "farmer" ? row.customer_id : row.farmer_id;
-      if (recipient) await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'order',?)").bind(uid(), recipient, JSON.stringify({ orderId: id2, title: "Order arrangement updated", message: collectionAt ? "Collection proposed for " + collectionAt.toLocaleString() : "The order was marked complete" })).run();
+      if (recipient) {
+        const message2 = collectionAt ? "Collection proposed for " + collectionAt.toLocaleString() : "The order was marked complete";
+        await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'order',?)").bind(uid(), recipient, JSON.stringify({ orderId: id2, title: "Order arrangement updated", message: message2 })).run();
+        await notifyUserDevices(env, recipient, { title: "Order arrangement updated", body: message2, url: recipient === row.customer_id ? "/customer/orders" : "/farmer/orders", tag: "order-update-" + id2 });
+      }
       return json({ data: { id: id2, status, ...meta } });
     }
     if (id2 && method === "PATCH") {
@@ -4306,7 +4393,11 @@ async function handleData(request, env, user, path) {
       meta.events = [...meta.events || [], { status, note: payload.note || "", actorId: user.id, at: stamp() }];
       await env.DB.prepare("UPDATE orders SET status=?,delivery_json=?,updated_at=? WHERE id=?").bind(status, JSON.stringify(meta), stamp(), id2).run();
       const recipient = user.portal === "farmer" ? row.customer_id : row.farmer_id;
-      if (recipient) await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'order',?)").bind(uid(), recipient, JSON.stringify({ orderId: id2, title: "Order status updated", message: "Your order is now " + status })).run();
+      if (recipient) {
+        const message2 = "Your order is now " + status;
+        await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'order',?)").bind(uid(), recipient, JSON.stringify({ orderId: id2, title: "Order status updated", message: message2 })).run();
+        await notifyUserDevices(env, recipient, { title: "Order status updated", body: message2, url: recipient === row.customer_id ? "/customer/orders" : "/farmer/orders", tag: "order-status-" + id2 });
+      }
       return json({ data: { id: id2, status, ...meta } });
     }
     if (id2 && action === "messages" && method === "POST") {
@@ -4315,6 +4406,11 @@ async function handleData(request, env, user, path) {
       if (!row) return fail("Order not found.", 404);
       const msg = { id: uid(), senderId: user.id, text: String(payload.text).trim(), createdAt: stamp() };
       await env.DB.prepare("INSERT INTO app_events(id,domain,record_id,actor_id,action,data_json) VALUES(?,'order_messages',?,?,'message',?)").bind(uid(), id2, user.id, JSON.stringify(msg)).run();
+      const recipient = user.portal === "farmer" ? row.customer_id : row.farmer_id;
+      if (recipient) {
+        await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'message',?)").bind(uid(), recipient, JSON.stringify({ title: "New order message", message: "You received a new message from " + user.full_name, orderId: id2 })).run();
+        await notifyUserDevices(env, recipient, { title: "New order message", body: "You received a new message from " + user.full_name, url: recipient === row.customer_id ? "/customer/orders" : "/farmer/messages", tag: "message-" + id2 });
+      }
       return json({ data: msg }, 201);
     }
   }
@@ -4332,6 +4428,28 @@ async function handleData(request, env, user, path) {
     if (productId && method === "DELETE") {
       await env.DB.prepare("DELETE FROM favorites WHERE customer_id=? AND product_id=?").bind(user.id, productId).run();
       return json({ data: { productId, saved: false } });
+    }
+  }
+  if (match.group === "operations" && resource === "push-subscriptions") {
+    if (method === "POST") {
+      const subscription = payload.subscription || payload;
+      const endpoint = String(subscription.endpoint || "");
+      const p256dh = String(subscription.keys?.p256dh || "");
+      const auth = String(subscription.keys?.auth || "");
+      if (!endpoint.startsWith("https://") || !p256dh || !auth) return fail("A valid browser push subscription is required.");
+      const time = stamp();
+      await env.DB.prepare("INSERT INTO push_subscriptions(id,user_id,endpoint,p256dh,auth,user_agent,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,p256dh=excluded.p256dh,auth=excluded.auth,user_agent=excluded.user_agent,updated_at=excluded.updated_at").bind(uid(), user.id, endpoint, p256dh, auth, String(request.headers.get("user-agent") || "").slice(0, 300), time, time).run();
+      return json({ data: { enabled: true } });
+    }
+    if (method === "DELETE") {
+      const endpoint = String(payload.endpoint || "");
+      if (endpoint) await env.DB.prepare("DELETE FROM push_subscriptions WHERE user_id=? AND endpoint=?").bind(user.id, endpoint).run();
+      else await env.DB.prepare("DELETE FROM push_subscriptions WHERE user_id=?").bind(user.id).run();
+      return json({ data: { enabled: false } });
+    }
+    if (method === "GET") {
+      const row = await env.DB.prepare("SELECT COUNT(*) AS count FROM push_subscriptions WHERE user_id=?").bind(user.id).first();
+      return json({ data: { enabled: Number(row?.count || 0) > 0 } });
     }
   }
   if (match.group === "operations" && resource === "notifications") {
@@ -4384,6 +4502,7 @@ async function handleData(request, env, user, path) {
       for (const target of users.results || []) {
         await env.DB.prepare("INSERT OR IGNORE INTO announcement_receipts(announcement_id,user_id) VALUES(?,?)").bind(id2, target.id).run();
         await env.DB.prepare("INSERT INTO notifications(id,user_id,announcement_id,type,payload_json) VALUES(?,?,?,'announcement',?)").bind(uid(), target.id, id2, JSON.stringify({ title: row.title, message: row.body, announcementId: id2 })).run();
+        await notifyUserDevices(env, target.id, { title: row.title, body: row.body, url: target.portal === "customer" ? "/customer/browse" : "/farmer/updates", tag: "announcement-" + id2 });
       }
       return json({ data: { id: id2, status: "published", recipientCount: (users.results || []).length } });
     }
