@@ -188,6 +188,43 @@ export async function handleData(request,env,user,path){
 
 
 
+
+ if(match.group==="workflows"&&resource==="market/demand"){
+  if(method==="POST"&&!id&&user.portal==="customer"){if(!String(payload.title||"").trim())return fail("Demand title is required.");const key=uid(),time=stamp();await env.DB.prepare("INSERT INTO demand_requests(id,customer_id,status,data_json,created_at,updated_at) VALUES(?,?,'open',?,?,?)").bind(key,user.id,JSON.stringify(payload),time,time).run();return json({data:{id:key,customerId:user.id,status:"open",...payload,createdAt:time}},201);}
+  if(method==="GET"&&!id){const rows=user.portal==="customer"?await env.DB.prepare("SELECT * FROM demand_requests WHERE customer_id=? ORDER BY created_at DESC").bind(user.id).all():await env.DB.prepare("SELECT * FROM demand_requests WHERE status='open' ORDER BY created_at DESC LIMIT 200").all();return json({data:(rows.results||[]).map(x=>({...x,...parse(x.data_json)}))});}
+  if(id&&action==="interest"&&method==="POST"&&user.portal==="farmer"){const row=await env.DB.prepare("SELECT * FROM demand_requests WHERE id=? AND status='open'").bind(id).first();if(!row)return fail("Open demand request not found.",404);await env.DB.prepare("INSERT INTO app_events(id,domain,record_id,actor_id,action,data_json) VALUES(?,'demand_interest',?,?,'interest',?)").bind(uid(),id,user.id,JSON.stringify(payload)).run();return json({data:{requestId:id,farmerId:user.id,interested:true}},201);}
+  if(id&&action==="status"&&method==="PATCH"&&user.portal==="customer"){const row=await env.DB.prepare("SELECT * FROM demand_requests WHERE id=? AND customer_id=?").bind(id,user.id).first();if(!row)return fail("Demand request not found.",404);const status=String(payload.status||"");if(!["open","closed","fulfilled","cancelled"].includes(status))return fail("Invalid demand status.");await env.DB.prepare("UPDATE demand_requests SET status=?,updated_at=? WHERE id=?").bind(status,stamp(),id).run();return json({data:{id,status}});}
+ }
+ if(match.group==="workflows"&&resource==="prices"){
+  if(method==="GET"){const rows=await env.DB.prepare("SELECT * FROM app_records WHERE domain='official_prices' AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 300").all();return json({data:(rows.results||[]).map(x=>({id:x.id,...parse(x.data_json),status:x.status}))});}
+  if(method==="POST"&&user.portal==="rab"){const key=uid(),time=stamp();await env.DB.prepare("INSERT INTO app_records(id,domain,owner_id,status,data_json,created_at,updated_at) VALUES(?,'official_prices',?,'published',?,?,?)").bind(key,user.id,JSON.stringify(payload),time,time).run();return json({data:{id:key,...payload,status:"published"}},201);}
+  if(id&&method==="PATCH"&&user.portal==="rab"){const row=await env.DB.prepare("SELECT * FROM app_records WHERE id=? AND domain='official_prices'").bind(id).first();if(!row)return fail("Price record not found.",404);const next={...parse(row.data_json),...payload};await env.DB.prepare("UPDATE app_records SET data_json=?,updated_at=? WHERE id=?").bind(JSON.stringify(next),stamp(),id).run();return json({data:{id,...next}});}
+ }
+ if(match.group==="workflows"&&resource==="audit/events"&&method==="GET"){
+  if(!["nsg","rab"].includes(user.portal))return fail("Only NSG and RAB can view audit events.",403);
+  const rows=await env.DB.prepare("SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 500").all();return json({data:rows.results||[]});
+ }
+ if(match.group==="nsg"&&resource==="authentication"&&method==="GET"){
+  return json({data:{emailMfaEnabled:env.EMAIL_MFA_ENABLED==="true"&&!!env.RESEND_API_KEY&&!!env.EMAIL_FROM,provider:"resend",nsgMfaRequired:false,sessionDays:7,failedLoginLimit:5,lockoutMinutes:15}});
+ }
+ if(match.group==="nsg"&&resource==="system-health"&&method==="GET"){
+  const db=await env.DB.prepare("SELECT 1 AS ok").first();const users=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();return json({data:{worker:"online",database:db?.ok===1?"connected":"disconnected",users:users?.n||0,checkedAt:stamp()}});
+ }
+ if(match.group==="nsg"&&resource==="reports"&&method==="GET"){
+  const [users,farms,products,orders,cases,incidents]=await Promise.all([
+   env.DB.prepare("SELECT COUNT(*) n FROM users").first(),env.DB.prepare("SELECT COUNT(*) n FROM production_units").first(),
+   env.DB.prepare("SELECT COUNT(*) n FROM products").first(),env.DB.prepare("SELECT COUNT(*) n FROM orders").first(),
+   env.DB.prepare("SELECT COUNT(*) n FROM veterinary_cases").first(),env.DB.prepare("SELECT COUNT(*) n FROM incidents").first()
+  ]);return json({data:{users:users?.n||0,productionUnits:farms?.n||0,products:products?.n||0,orders:orders?.n||0,veterinaryCases:cases?.n||0,incidents:incidents?.n||0,generatedAt:stamp()}});
+ }
+ if(match.group==="nsg"&&resource==="backups"){
+  if(method==="GET"){const rows=await env.DB.prepare("SELECT * FROM app_records WHERE domain='security_backups' AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 100").all();return json({data:(rows.results||[]).map(x=>({id:x.id,...parse(x.data_json),createdAt:x.created_at,status:x.status}))});}
+  if(method==="POST"){const key=uid(),time=stamp();await env.DB.prepare("INSERT INTO app_records(id,domain,owner_id,status,data_json,created_at,updated_at) VALUES(?,'security_backups',?,'requested',?,?,?)").bind(key,user.id,JSON.stringify({type:payload.type||"metadata",note:payload.note||"",message:"Backup request recorded; database export is handled by Cloudflare D1 backup services."}),time,time).run();return json({data:{id:key,status:"requested",createdAt:time}},201);}
+ }
+ if(match.group==="learning"&&resource==="notifications"&&method==="GET"&&user.portal==="farmer"){
+  const rows=await env.DB.prepare("SELECT * FROM learning_notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(user.id).all();return json({data:(rows.results||[]).map(x=>({...x,...parse(x.data_json)}))});
+ }
+
  if(match.group==="sector"){
   if(resource==="overview"&&method==="GET"){
    const farmers=await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE portal='farmer' AND status='active' AND province=? AND district=? AND sector=?").bind(user.province||"",user.district||"",user.sector||"").first();
