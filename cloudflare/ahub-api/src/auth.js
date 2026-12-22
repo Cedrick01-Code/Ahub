@@ -87,6 +87,7 @@ export async function handleAuth(request, env, pathname) {
     const phone = clean(body.phone);
     const password = typeof body.password === "string" ? body.password : "";
     if (!PORTALS[portal]) return bad("Unsupported portal role.");
+    if (portal === "nsg") { const actor = await authenticated(request, env); if (actor?.portal !== "nsg") return bad("Only an active NSG administrator can request another NSG account.", 403); }
     if (!fullName || !email || !phone) return bad("Full name, email and phone are required.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return bad("Enter a valid email address.");
     if (phone.length < 7 || phone.length > 24) return bad("Enter a valid phone number.");
@@ -184,12 +185,11 @@ export async function handleAuth(request, env, pathname) {
     return response({ configured: env.EMAIL_MFA_ENABLED === "true" && !!env.RESEND_API_KEY && !!env.EMAIL_FROM, provider: "resend", delivery: "email" });
   }
 
-  if (method === "POST" && pathname === "/api/auth/users/suspend") {
-    // Compatibility endpoint for clients that submit userId in JSON.
+  const suspendRoute = pathname.match(/^\\/api\\/auth\\/users\\/([^/]+)\\/suspend$/);
+  if (method === "POST" && suspendRoute) {
     const actor = await authenticated(request, env);
     if (!actor) return bad("A valid active session is required.", 401);
-    const body = await jsonBody(request);
-    const userId = clean(body?.userId);
+    const userId = suspendRoute[1];
     if (!userId) return bad("User ID is required.");
     if (actor.id !== userId && actor.portal !== "nsg") return bad("Only NSG or the user can suspend this account.", 403);
     const result = await env.DB.prepare("UPDATE users SET status='suspended',token_version=token_version+1,updated_at=? WHERE id=?").bind(now(), userId).run();
