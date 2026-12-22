@@ -73,6 +73,8 @@ try {
   assert.equal(farmerRegistration.verificationRequired, false);
   const farmerLogin = await req("/api/auth/login", "POST", { role: "farmer", email: farmerEmail, password });
   assert.ok(farmerLogin.token);
+  const farmerClaims = JSON.parse(Buffer.from(farmerLogin.token.split(".")[1], "base64url").toString("utf8"));
+  assert.ok(farmerClaims.exp - farmerClaims.iat >= 364 * 86400, "Farmer sessions should persist for approximately one year.");
   const farmerToken = farmerLogin.token;
   const me = await req("/api/auth/me", "GET", undefined, farmerToken);
   assert.equal(me.user.portal, "farmer");
