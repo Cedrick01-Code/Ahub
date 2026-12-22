@@ -160,49 +160,130 @@ export function FarmerWeatherPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
 
-  useEffect(() => {
-    const loadWeather = async () => {
-      try {
-        const result = await operationsApi<{ data: any }>("/weather")
-        setWeather(result.data)
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "Weather unavailable")
-      } finally {
-        setLoading(false)
-      }
+  const loadWeather = async () => {
+    setLoading(true)
+    setError("")
+    try {
+      const result = await operationsApi<{ data: any }>("/weather")
+      setWeather(result.data)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Weather unavailable")
+    } finally {
+      setLoading(false)
     }
-    loadWeather()
+  }
+
+  useEffect(() => {
+    void loadWeather()
   }, [])
+
+  const current = weather?.current || {}
+  const forecast = Array.isArray(weather?.forecast) ? weather.forecast : []
 
   return (
     <FullPageLayout
-      title="Weather & Sector Forecast"
-      subtitle="4-day forecast for your farm area"
+      title="Weather & Agricultural Forecast"
+      subtitle="Live conditions and seven-day outlook for your registered farm area"
       activeHref="/farmer/weather"
     >
-      {loading && <div className="text-center py-12">Loading weather...</div>}
-      {error && <div className="text-center py-12 text-red-600">{error}</div>}
-      {weather && (
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-          {weather.forecast?.slice(0, 4).map((day: any) => (
-            <div
-              key={day.date}
-              className="rounded-xl border border-slate-200 bg-white p-4"
-            >
-              <p className="font-bold">
-                {new Date(day.date).toLocaleDateString(undefined, {
-                  weekday: "short",
-                })}
-              </p>
-              <p className="text-2xl font-bold">
-                {Math.round(day.temperatureMax)}° /{" "}
-                {Math.round(day.temperatureMin)}°
-              </p>
-              <p className="text-sm text-slate-600">
-                {day.precipitationProbability}% rain
-              </p>
+      {loading && <div className="py-12 text-center text-sm text-slate-500">Loading live weather…</div>}
+      {error && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">
+          {error}
+          <button type="button" onClick={() => void loadWeather()} className="ml-3 font-bold underline">Try again</button>
+        </div>
+      )}
+      {!loading && !error && weather && (
+        <div className="space-y-5">
+          <section className="rounded-2xl border border-amber-200 bg-gradient-to-br from-amber-50 to-orange-50 p-5 sm:p-6">
+            <p className="text-xs font-bold uppercase tracking-wide text-amber-800">
+              {weather.location?.resolvedName || weather.location?.name || "Your farm area"}
+            </p>
+            <div className="mt-2 flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <p className="text-4xl font-black text-slate-900">
+                  {current.temperature_2m ?? weather.currentTemp ?? "—"}°C
+                </p>
+                <p className="mt-1 text-sm font-semibold text-slate-700">
+                  {current.condition || weather.condition || "Current conditions"}
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-3 text-sm">
+                <div className="rounded-xl border border-amber-100 bg-white/80 p-3">
+                  <p className="text-xs text-slate-500">Humidity</p>
+                  <p className="font-bold text-slate-900">{current.relative_humidity_2m ?? weather.humidity ?? "—"}%</p>
+                </div>
+                <div className="rounded-xl border border-amber-100 bg-white/80 p-3">
+                  <p className="text-xs text-slate-500">Wind</p>
+                  <p className="font-bold text-slate-900">{current.wind_speed_10m ?? "—"} km/h</p>
+                </div>
+                <div className="rounded-xl border border-amber-100 bg-white/80 p-3">
+                  <p className="text-xs text-slate-500">Feels like</p>
+                  <p className="font-bold text-slate-900">{current.apparent_temperature ?? "—"}°C</p>
+                </div>
+                <div className="rounded-xl border border-amber-100 bg-white/80 p-3">
+                  <p className="text-xs text-slate-500">Current rain</p>
+                  <p className="font-bold text-slate-900">{current.precipitation ?? "—"} mm</p>
+                </div>
+              </div>
             </div>
-          ))}
+            <p className="mt-4 text-xs text-slate-500">Live weather supplied by {weather.source || "Open-Meteo"}.</p>
+          </section>
+
+          <section>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-extrabold text-slate-900">Seven-day field forecast</h2>
+              <button type="button" onClick={() => void loadWeather()} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">
+                Refresh forecast
+              </button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {forecast.map((day: any) => (
+                <article key={day.date} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <p className="font-bold text-slate-900">
+                    {new Date(day.date + "T12:00:00+02:00").toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}
+                  </p>
+                  <p className="mt-1 text-sm text-slate-600">{day.condition}</p>
+                  <p className="mt-2 text-2xl font-extrabold text-slate-900">
+                    {Math.round(day.temperatureMax)}° / {Math.round(day.temperatureMin)}°
+                  </p>
+                  <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                    <div className="rounded-lg bg-blue-50 p-2">
+                      <p className="text-blue-700">Rain chance</p>
+                      <p className="font-bold text-blue-950">{day.precipitationProbability}%</p>
+                    </div>
+                    <div className="rounded-lg bg-sky-50 p-2">
+                      <p className="text-sky-700">Rainfall</p>
+                      <p className="font-bold text-sky-950">{Number(day.precipitation || 0).toFixed(1)} mm</p>
+                    </div>
+                    <div className="rounded-lg bg-emerald-50 p-2">
+                      <p className="text-emerald-700">ET0</p>
+                      <p className="font-bold text-emerald-950">{Number(day.et0 || 0).toFixed(1)} mm</p>
+                    </div>
+                    <div className="rounded-lg bg-violet-50 p-2">
+                      <p className="text-violet-700">GDD (base 10°C)</p>
+                      <p className="font-bold text-violet-950">{Number(day.gddBase10C || 0).toFixed(1)}</p>
+                    </div>
+                  </div>
+                  <p className="mt-3 text-xs text-slate-600">
+                    Spray conditions: <strong>{day.sprayWindow === "potential" ? "Potentially suitable" : "Avoid / reassess"}</strong>
+                  </p>
+                  <p className="mt-1 text-xs text-slate-600">
+                    Disease-weather indicator: <strong className="capitalize">{day.diseaseRisk || "not assessed"}</strong>
+                  </p>
+                </article>
+              ))}
+            </div>
+            {!forecast.length && <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-500">No forecast days were returned for this location.</p>}
+          </section>
+
+          {weather.agriculture && (
+            <section className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 sm:p-5">
+              <h2 className="font-extrabold text-emerald-950">Agricultural indicators</h2>
+              <p className="mt-2 text-sm leading-relaxed text-emerald-900">{weather.agriculture.note}</p>
+              <p className="mt-2 text-xs text-emerald-800">Spray and disease indicators are weather-based screening signals, not pesticide instructions or disease diagnoses. Follow product labels and local agricultural advice.</p>
+            </section>
+          )}
         </div>
       )}
     </FullPageLayout>
