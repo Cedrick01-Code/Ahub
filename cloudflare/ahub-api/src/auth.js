@@ -78,7 +78,8 @@ async function issueEmailToken(env, { type, subjectId, email, subject, intro, pa
     html: "<p>" + intro + "</p><p><a href=\"" + link + "\">Continue to AHub</a></p><p>This link expires in 30 minutes. If you did not request this, ignore this email.</p>"
   });
 }
-\nasync function sendMfaCode(user, env) {
+
+async function sendMfaCode(user, env) {
   if (env.EMAIL_MFA_ENABLED !== "true" || !env.RESEND_API_KEY || !env.EMAIL_FROM) throw new Error("Email MFA is not configured. Enable Resend and set EMAIL_FROM before official accounts can sign in.");
   const challengeId = id();
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
