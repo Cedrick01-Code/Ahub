@@ -3556,6 +3556,30 @@ var parse2 = /* @__PURE__ */ __name((s) => {
     return {};
   }
 }, "parse");
+var assistantSystemPrompt = "You are AHub, an agriculture education and farm-management assistant for Rwanda. Give practical, clear, locally relevant guidance. Use metric units and RWF where relevant. Do not invent live weather, official prices, regulations or veterinary diagnoses. For animal illness, medicine or emergencies, recommend a qualified veterinary officer. Explain uncertainty and ask a focused follow-up when essential.";
+async function generateAHubAssistantResponse(env, messages) {
+  const normalized = (messages || []).filter((item) => item && item.content).map((item) => ({ role: item.role === "assistant" || item.role === "model" ? "model" : "user", parts: [{ text: String(item.content) }] }));
+  if (env.GEMINI_API_KEY) {
+    const model = String(env.GEMINI_MODEL || "gemini-2.5-flash");
+    const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY);
+    try {
+      const response2 = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ systemInstruction: { parts: [{ text: assistantSystemPrompt }] }, contents: normalized, generationConfig: { temperature: 0.4, maxOutputTokens: 1400 } }), signal: AbortSignal.timeout(25e3) });
+      const result = await response2.json().catch(() => ({}));
+      const answer = (result.candidates || []).flatMap((candidate) => candidate.content?.parts || []).map((part) => part.text || "").join(" ").trim();
+      if (response2.ok && answer) return { text: answer, provider: "gemini" };
+      console.error("Gemini request failed:", response2.status, result.error?.message || "No text response");
+    } catch (error) {
+      console.error("Gemini request failed:", String(error?.message || error));
+    }
+  }
+  if (env.AI) {
+    const result = await env.AI.run(env.AI_MODEL || "@cf/meta/llama-3.1-8b-instruct", { messages: [{ role: "system", content: assistantSystemPrompt }, ...(messages || []).map((item) => ({ role: item.role === "assistant" ? "assistant" : "user", content: String(item.content || "") }))] });
+    const answer = result.response || result.result?.response || "";
+    if (answer) return { text: answer, provider: "workers-ai" };
+  }
+  throw new Error("No AI provider is available. Configure GEMINI_API_KEY or Workers AI.");
+}
+__name(generateAHubAssistantResponse, "generateAHubAssistantResponse");
 var officer = ["sector", "district", "province", "rab"];
 function inScope(user, row) {
   if (user.portal === "nsg" || user.portal === "rab") return true;
@@ -4757,15 +4781,8 @@ var index_default = {
         const prompt = String(body.message || body.prompt || "").trim();
         if (!prompt) return json2({ message: "Message is required." }, 400);
         if (prompt.length > 4e3) return json2({ message: "Message is too long." }, 413);
-        if (!env.AI) return json2({ message: "AI service is not configured." }, 503);
-        const result = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
-          messages: [
-            { role: "system", content: "You are AHub, an agricultural education assistant for Rwanda. Give practical and safe farming guidance. Do not invent live weather, official prices or veterinary diagnoses." },
-            { role: "user", content: prompt }
-          ]
-        });
-        const answer = result.response || result.result?.response || "I could not generate a response.";
-        return json2({ message: answer, reply: answer });
+        const generated2 = await generateAHubAssistantResponse(env, [{ role: "user", content: prompt }]);
+        return json2({ message: generated2.text, reply: generated2.text, provider: generated2.provider });
       }
       if (url.pathname.startsWith("/api/auth/")) {
         const authResponse = await handleAuth(request, env, url.pathname);
