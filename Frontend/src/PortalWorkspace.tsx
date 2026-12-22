@@ -94,6 +94,7 @@ import { AIChat } from "./components/AIChat"
 import L from "leaflet"
 import "leaflet/dist/leaflet.css"
 import { operationsApi } from "./lib/operationsApi"
+import { API_BASE_URL } from "./lib/apiBase"
 
 interface Props {
   portal: string
@@ -4763,7 +4764,7 @@ export const PortalWorkspace: React.FC<Props> = ({ portal, onExit }) => {
     try {
       if (token) {
         await Promise.race([
-          fetch(`${import.meta.env.VITE_API_URL || ""}/api/auth/logout`, {
+          fetch(`${API_BASE_URL}/api/auth/logout`, {
             method: "POST",
             headers: { Authorization: `Bearer ${token}` },
           }),
