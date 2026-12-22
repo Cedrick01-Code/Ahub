@@ -1,15 +1,12 @@
 {
   "name": "ahub-api-worker",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "type": "module",
   "scripts": {
     "deploy": "wrangler deploy",
     "dev": "wrangler dev",
     "typecheck": "node --check src/index.js"
-  },
-  "dependencies": {
-    "bcryptjs": "^3.0.2"
   },
   "devDependencies": {
     "wrangler": "^4.55.0"
