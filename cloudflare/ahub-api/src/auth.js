@@ -52,6 +52,7 @@ export async function authenticated(request, env) {
 
 
 async function sendEmail(env, { to, subject, text, html }) {
+  if (env.ENVIRONMENT === "test" && env.EMAIL_TEST_MODE === "true") return;
   if (!env.RESEND_API_KEY || !env.EMAIL_FROM) throw new Error("Email delivery is not configured. Set RESEND_API_KEY and EMAIL_FROM.");
   const mail = await fetch("https://api.resend.com/emails", {
     method: "POST",
