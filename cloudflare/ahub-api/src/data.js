@@ -649,7 +649,15 @@ export async function handleData(request,env,user,path){
    const messageId=uid(),time=stamp();await env.DB.batch([
     env.DB.prepare("INSERT INTO messages(id,conversation_id,sender_id,body,attachments_json,created_at) VALUES(?,?,?,?,?,?)").bind(messageId,id,user.id,textBody,JSON.stringify(payload.attachments||[]),time),
     env.DB.prepare("UPDATE conversations SET updated_at=? WHERE id=?").bind(time,id)
-   ]);return json({data:{id:messageId,conversationId:id,senderId:user.id,body:textBody,createdAt:time}},201);
+   ]);
+   const recipients=await env.DB.prepare("SELECT u.id,u.portal FROM conversation_members m JOIN users u ON u.id=m.user_id WHERE m.conversation_id=? AND m.user_id!=? AND u.status='active'").bind(id,user.id).all();
+   for(const recipient of recipients.results||[]){
+    const title="New message from "+user.full_name;
+    await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,'message',?,?)").bind(uid(),recipient.id,JSON.stringify({title,message:textBody,body:textBody,conversationId:id,messageId}),time).run();
+    const targetUrl=recipient.portal==="customer"?"/customer/orders":recipient.portal==="farmer"?"/farmer/messages":"/";
+    await notifyUserDevices(env,recipient.id,{title,body:textBody.slice(0,180),url:targetUrl,tag:"conversation-"+id});
+   }
+   return json({data:{id:messageId,conversationId:id,senderId:user.id,body:textBody,createdAt:time}},201);
   }
  }
 
