@@ -148,6 +148,7 @@ export async function handleAuth(request, env, pathname) {
       (id,full_name,email,phone,organization,position,province,district,sector,portal,role,region_scope,parent_region_scope,parent_portal,status,password_hash,created_at,updated_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending_approval',?,?,?)`)
       .bind(requestId, fullName, email, phone, clean(body.organization), clean(body.position), province, district, sector, portal, portal, region, parentRegion, PORTALS[portal].parent, passwordHash, timestamp, timestamp).run();
+    await env.DB.prepare("UPDATE account_requests SET email_verified=0 WHERE id=?").bind(requestId).run();
     try {
       await issueEmailToken(env, { type: "account_request", subjectId: requestId, email, subject: "Verify your AHub account request", intro: "Verify this email address so your AHub official-portal account request can proceed.", path: "/verify-email" });
     } catch (error) {
