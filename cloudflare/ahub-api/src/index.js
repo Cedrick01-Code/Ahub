@@ -42,12 +42,19 @@ export default {
         service: "ahub-api",
         platform: "cloudflare-workers",
         status: "worker_online",
-        migrationStage: databaseCheck.connected ? "authentication_migrated_d1_core_pending" : "cloudflare_d1_connection_failed",
-        apiReady: false,
-        migratedApiGroups: ["authentication: roles, register, login, login/verify-mfa, me, logout"],
+        migrationStage: databaseCheck.connected ? "d1_application_api_connected" : "cloudflare_d1_connection_failed",
+        apiReady: databaseCheck.connected && !!env.JWT_SECRET,
+        migratedApiGroups: ["authentication", "farmer-production-units-crops-livestock", "marketplace-orders-favorites", "veterinary-governance", "learning-courses-assignments-exams", "nsg-administration", "messaging-notifications-announcements", "sector-monitoring", "assistant-guides", "weather"],
+        integrations: {
+          workersAI: !!env.AI,
+          weather: true,
+          emailMfa: env.EMAIL_MFA_ENABLED === "true" && !!env.RESEND_API_KEY && !!env.EMAIL_FROM,
+          translation: !!env.GOOGLE_TRANSLATE_API_KEY,
+          mediaStorage: "inline-d1-limited-size"
+        },
         database: databaseCheck.connected ? "connected" : "disconnected",
         databaseCheck,
-        firebase: "not_used",
+        firebase: "hosting_frontend",
         timestamp: new Date().toISOString()
       }, databaseCheck.connected ? 200 : 503);
     }
