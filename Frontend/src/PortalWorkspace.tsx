@@ -4748,6 +4748,7 @@ export const PortalWorkspace: React.FC<Props> = ({ portal, onExit }) => {
     // Ask the API to invalidate the session, but never let a network failure
     // prevent the user from being signed out on this device.
     try {
+      if (portal === "farmer") await removePushSubscriptionOnLogout()
       if (token) {
         await Promise.race([
           fetch(`${API_BASE_URL}/api/auth/logout`, {
@@ -4819,6 +4820,7 @@ export const PortalWorkspace: React.FC<Props> = ({ portal, onExit }) => {
             </div>
             <div className="flex items-center gap-2">
               <NotificationBell announce={announce} />
+              {portal === "farmer" && <PushNotificationControl />}
               <div className="relative">
                 <button
                   className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 py-2.5 text-sm font-semibold transition hover:bg-[#C6F52D] hover:text-[#07170F]"
