@@ -16,7 +16,8 @@ const runSql = (sql) => {
   const result = spawnSync("npx", ["wrangler", "d1", "execute", "ahub-database", "--local", "--command", sql], { encoding: "utf8" });
   if (result.status !== 0) throw new Error("Local D1 test setup failed: " + result.stderr);
 };
-\nconst req = async (path, method = "GET", body, token) => {
+
+const req = async (path, method = "GET", body, token) => {
   const response = await fetch(base + path, {
     method,
     headers: { ...(body ? { "content-type": "application/json" } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
