@@ -106,10 +106,10 @@ export function RegionalWeatherPage({
                 </p>
                 <div className="mt-2 flex items-baseline gap-3">
                   <span className="text-4xl sm:text-5xl font-black text-slate-900">
-                    {weather?.currentTemp ?? "24"}°C
+                    {weather?.current?.temperature_2m ?? weather?.currentTemp ?? "—"}°C
                   </span>
                   <span className="text-sm font-bold text-slate-700 capitalize">
-                    {weather?.condition || "Partly Cloudy"}
+                    {weather?.current?.condition || weather?.condition || "Current conditions"}
                   </span>
                 </div>
               </div>
@@ -118,7 +118,7 @@ export function RegionalWeatherPage({
                 <div>
                   <span className="text-slate-500 font-medium">Humidity</span>
                   <p className="font-bold text-slate-900 text-sm">
-                    {weather?.humidity ?? 68}%
+                    {weather?.current?.relative_humidity_2m ?? weather?.humidity ?? "—"}%
                   </p>
                 </div>
                 <div>
@@ -126,7 +126,7 @@ export function RegionalWeatherPage({
                     Rainfall Chance
                   </span>
                   <p className="font-bold text-emerald-800 text-sm">
-                    {weather?.rainChance ?? 30}%
+                    {weather?.forecast?.[0]?.precipitationProbability ?? "—"}%
                   </p>
                 </div>
               </div>
@@ -140,33 +140,7 @@ export function RegionalWeatherPage({
             </h2>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {(
-                weather?.forecast || [
-                  {
-                    day: "Today",
-                    temp: "24°C",
-                    condition: "Sunny Spells",
-                    rain: "20%",
-                  },
-                  {
-                    day: "Tomorrow",
-                    temp: "22°C",
-                    condition: "Moderate Rain",
-                    rain: "75%",
-                  },
-                  {
-                    day: "Day 3",
-                    temp: "25°C",
-                    condition: "Clear Sky",
-                    rain: "10%",
-                  },
-                  {
-                    day: "Day 4",
-                    temp: "23°C",
-                    condition: "Light Showers",
-                    rain: "45%",
-                  },
-                ]
-              ).map((f: any, idx: number) => (
+                weather?.forecast || [].map((f: any, idx: number) => (
                 <div
                   key={idx}
                   className="rounded-xl border border-slate-100 bg-slate-50 p-4 text-center"
@@ -175,13 +149,13 @@ export function RegionalWeatherPage({
                     {f.day || `Day ${idx + 1}`}
                   </p>
                   <b className="my-1.5 block text-xl font-extrabold text-slate-900">
-                    {f.temp}
+                    {`${Math.round(Number(f.temperatureMax || 0))}° / ${Math.round(Number(f.temperatureMin || 0))}°`}
                   </b>
                   <p className="text-[11px] font-semibold text-slate-700">
                     {f.condition}
                   </p>
                   <span className="mt-2 inline-block rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-800">
-                    Rain {f.rain}
+                    Rain {f.precipitationProbability ?? 0}%
                   </span>
                 </div>
               ))}
