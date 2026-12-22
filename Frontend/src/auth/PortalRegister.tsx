@@ -138,10 +138,10 @@ export const PortalRegister: React.FC<PortalRegisterProps> = ({
           {submitted ? (
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-800">
               <strong>
-                "Account created successfully."
+                Account created successfully.
               </strong>
               <p className="mt-2">
-                "Your account is ready. You can now sign in to your selected portal."
+                Your account is ready. You can now sign in to your selected portal.
               </p>
               <button
                 className="primary-button dark mt-4"
