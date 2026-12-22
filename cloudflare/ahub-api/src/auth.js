@@ -314,6 +314,7 @@ export async function handleAuth(request, env, pathname) {
     if (!item) return bad("Account request not found.", 404);
     if (actor.portal !== item.parent_portal && actor.portal !== "nsg") return bad("Only the assigned parent authority or NSG can process this request.", 403);
     if (actor.portal !== "nsg" && item.parent_region_scope && actor.region_scope !== item.parent_region_scope) return bad("This request is outside your assigned region.", 403);
+    if (Number(item.email_verified || 0) !== 1) return bad("The applicant must verify their email before this request can be approved.", 403);
     if (item.status !== "pending_approval") return bad("This account request has already been processed.", 409);
     if (!body.approved) {
       const reason = clean(body.reason) || "Rejected by parent authority.";
