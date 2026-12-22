@@ -284,7 +284,7 @@ export function AIChat() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ message: promptText }),
+        body: JSON.stringify({ message: promptText, conversationId: targetSessionId }),
       })
 
       const data = await response.json().catch(() => ({}))
@@ -319,7 +319,7 @@ export function AIChat() {
       const errorMsg: ChatMessage = {
         id: `msg_err_${Date.now()}`,
         role: "assistant",
-        content: "Connection error. Please check your network and try again.",
+        content: "AHub could not reach the AI service. Please check your connection and try again.",
         createdAt: new Date().toISOString(),
       }
       setSessions((prevSessions) => {
