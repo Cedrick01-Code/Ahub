@@ -1,0 +1,27 @@
+{
+  "id": "/",
+  "name": "AHub – Rwanda Agriculture Hub",
+  "short_name": "AHub",
+  "description": "AHub connects farmers, customers and veterinary services across Rwanda.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#101b24",
+  "theme_color": "#d6ed62",
+  "categories": ["business", "education", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/ahub-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/ahub-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}
