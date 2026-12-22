@@ -4749,7 +4749,16 @@ export const PortalWorkspace: React.FC<Props> = ({ portal, onExit }) => {
   const signOut = () => {
     localStorage.removeItem("ahub_token")
     localStorage.removeItem("ahub_user")
-    onExit()
+    const loginPath: Record<string, string> = {
+      farmer: "/sign-in",
+      customer: "/sign-in",
+      sector: "/sector-vet",
+      district: "/district-vet",
+      province: "/province-vet",
+      rab: "/login/RAB@aDmin",
+      nsg: "/NSGtopsec",
+    }
+    window.location.assign(loginPath[portal] || "/sign-in")
   }
   const handleNavigate = (id: string) => {
     setActivePage(id)
