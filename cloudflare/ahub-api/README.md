@@ -1,51 +1,69 @@
-# AHub Cloudflare Worker migration
+# AHub Cloudflare Worker API
 
-This directory is an isolated Cloudflare Workers deployment target. It does not replace the existing backend or frontend.
+This is the Cloudflare Workers API for AHub. The React frontend is configured to call this Worker, while Firebase Hosting serves the frontend.
 
-## Current migration stage
+## Connected production resources
 
-The Worker now has a D1-backed authentication slice:
+- Worker: `ahub-api`
+- D1 database: `ahub-database`
+- D1 binding: `DB`
+- KV binding: `CACHE`
+- Workers AI binding: `AI`
 
-- Portal role discovery: `GET /api/auth/roles`
-- Registration: `POST /api/auth/register`
-- Login: `POST /api/auth/login`
-- Email MFA verification: `POST /api/auth/login/verify-mfa`
-- Current user: `GET /api/auth/me`
-- Logout/session revocation: `POST /api/auth/logout`
-- Account request listing, approval, activation-code renewal and activation
-- Account suspension and email-provider configuration status
+The Worker uses bcrypt-compatible password hashes, signed JWTs, D1-backed sessions, token-version checks, account status checks, failed-login lockout and the existing portal approval hierarchy.
 
-Authentication uses bcrypt password hashes, signed JWTs, D1-backed sessions, token-version checks, account status checks, failed-login lockout and the existing portal approval hierarchy. Official portal MFA uses Resend email; NSG remains password-only as in the existing application.
+## Migrated API domains
 
-The D1 migration `0002_authentication.sql` adds account-request and MFA-challenge storage. The two tables were also created in the connected `ahub-database` so the deployed database schema can be brought into line without deleting existing data.
+- Authentication, account requests, approvals, activation, sessions and suspension
+- Farmer production units, crops, livestock and farm activity records
+- Marketplace products, favorites, orders, order status, arrangements and messages
+- Veterinary cases, visit requests and governance audit events
+- Learning courses, assignments, submissions, exams, attempts and notifications
+- NSG users, sessions, audit events, incidents, policies, reports and system health
+- Sector farmer lists, crop/livestock monitoring, inspections and reports
+- Conversations, messages, notifications and announcements
+- Workers AI assistant, public assistant and guide generation
+- Weather forecasts through Open-Meteo
 
-## Required Worker secrets
+Unsupported legacy collections are retained in `legacy_documents` so that no source records are silently discarded.
 
-Set these in the Cloudflare Worker secret settings (never commit values):
+## Optional integration configuration
 
-- `JWT_SECRET`: a random secret of at least 32 characters
-- `EMAIL_MFA_ENABLED`: `true` when Resend email MFA is ready
-- `RESEND_API_KEY`: Resend API key
-- `EMAIL_FROM`: a verified Resend sender, for example `AHub <security@your-verified-domain>`
+The application API can start with D1 and `JWT_SECRET`. These optional integrations require their own credentials:
 
-D1 binding `DB` and KV binding `CACHE` are configured in `wrangler.jsonc`.
+- Email MFA for sector, district, province and RAB accounts: `EMAIL_MFA_ENABLED=true`, `RESEND_API_KEY`, and a verified `EMAIL_FROM` sender.
+- Google translation: `GOOGLE_TRANSLATE_API_KEY`.
+- Larger media storage: bind an R2 bucket and move uploads out of inline D1 metadata. Current small uploads are stored inline and should remain size-limited.
 
-## Legacy data transfer
+NSG remains password-only, matching the existing portal policy. Do not disable officer MFA merely to bypass missing email credentials.
 
-The one-time MongoDB transfer archives every source collection in `legacy_documents` and maps supported records into the operational D1 tables. The migration endpoint is protected by the `MIGRATION_SECRET` Worker secret and is not part of the public application API. The Render transfer runner is controlled by `D1_MIGRATION_ON_BOOT` and should be disabled after the final import.
+## Legacy MongoDB transfer
 
-## Not yet migrated
+The one-time transfer runner in the existing backend reads MongoDB collections and posts batches to the protected Worker endpoint `/api/internal/migration/import`. Every source document is archived in `legacy_documents`; supported collections are also mapped into operational D1 tables. The endpoint requires the Worker secret `MIGRATION_SECRET`.
 
-The remaining production API areas still need their D1 repositories and route implementations: production units, marketplace/orders/payments, governance and veterinary cases, learning/exams, NSG security administration, messaging/workflows, sector production monitoring, AI, weather, uploads and integrations.
+After the final transfer:
+1. Set Render `D1_MIGRATION_ON_BOOT=false`.
+2. Remove `D1_MIGRATION_TOKEN` and `D1_IMPORT_URL` from Render.
+3. Remove the Worker `MIGRATION_SECRET` secret so the import endpoint is closed.
 
-The Worker health response deliberately reports `apiReady: false` while those groups remain incomplete. Unmigrated routes return HTTP 503. Do not switch the live frontend to this Worker or remove the MongoDB/Firebase systems until parity tests pass.
+Keep the original MongoDB data intact until the imported accounts and application records have been verified.
 
-## Validation and deployment
+## Validation
+
+GitHub Actions runs:
+
+- Worker module syntax checks
+- Local D1 migrations
+- Authentication, imported-account, production-unit, crop, marketplace, order, notification and messaging integration tests
+- Wrangler deployment dry-run
+- Live Worker health and public authentication-role smoke tests
+- Frontend production build
+
+Run locally:
 
 ```sh
 npm install
 npm run typecheck
+node scripts/integration-test.mjs
 npx wrangler deploy --dry-run
 ```
-
-Deploy only after the Worker checks pass and the required secrets are configured. Keep Firebase Hosting and the existing backend unchanged until the complete API and portal workflows have been verified.
