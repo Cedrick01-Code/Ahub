@@ -51,10 +51,7 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
   const tabs = canCreateAccount
     ? [
         { key: "login", label: "Sign in" },
-        { key: "register", label: "Apply for account" },
-        ...(config.parentApprovalRequired
-          ? [{ key: "activate", label: "Activate code" }]
-          : []),
+        { key: "register", label: "Create account" },
       ]
     : [{ key: "login", label: "Sign in" }]
 
