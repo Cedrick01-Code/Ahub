@@ -151,7 +151,7 @@ async function createSession(user, env) {
   const expiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000;
   await putDoc(env, "sessions", sid, { userId: user.id, status: "active", refreshHash: await sha256(refreshToken), expiresAt, createdAt: new Date().toISOString() });
   const accessToken = await jwtSign({ typ: "access", sub: user.id, sid, portal: user.portal, iat: Math.floor(Date.now()/1000), exp: Math.floor(Date.now()/1000) + 900 }, env.JWT_SECRET);
-  return { accessToken, refreshToken, expiresIn: 900, tokenType: "Bearer" };
+  return { accessToken, refreshToken, sessionId: sid, expiresIn: 900, tokenType: "Bearer" };
 }
 async function handleAuth(request, env, url) {
   if (request.method === "GET" && url.pathname === "/api/auth/roles") {
