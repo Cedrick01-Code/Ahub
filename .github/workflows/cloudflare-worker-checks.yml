@@ -1,0 +1,50 @@
+name: AHub Cloudflare and frontend checks
+
+on:
+  push:
+    branches:
+      - migration/cloudflare-native-storage
+      - main
+    paths:
+      - "cloudflare/ahub-api/**"
+      - "Frontend/**"
+      - ".github/workflows/cloudflare-worker-checks.yml"
+  pull_request:
+    paths:
+      - "cloudflare/ahub-api/**"
+      - "Frontend/**"
+
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloudflare/ahub-api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm run typecheck
+      - run: node scripts/integration-test.mjs
+      - run: npx wrangler deploy --dry-run
+      - name: Smoke test deployed Worker
+        run: |
+          curl --fail --silent --show-error https://ahub-api.ahub-api.workers.dev/health | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);if(!x.apiReady || x.database!=="connected")process.exit(1);console.log("D1 application API health passed")})'
+          curl --fail --silent --show-error https://ahub-api.ahub-api.workers.dev/api/auth/roles | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);if(!x.portals?.length)process.exit(1);console.log("Public auth roles endpoint passed")})'
+          code=$(curl --silent --output /dev/null --write-out "%{http_code}" -X POST https://ahub-api.ahub-api.workers.dev/api/internal/migration/import -H "content-type: application/json" -d '{"collection":"smoke","documents":[]}')
+          test "$code" = "503"
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm run build

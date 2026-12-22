@@ -1,0 +1,33 @@
+name: Deploy AHub frontend to Firebase Hosting
+
+on:
+  push:
+    branches:
+      - migration/cloudflare-native-storage
+      - main
+    paths:
+      - "Frontend/**"
+      - "firebase.json"
+      - ".firebaserc"
+      - ".github/workflows/firebase-hosting-deploy.yml"
+
+jobs:
+  build_and_deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: Frontend/package-lock.json
+      - name: Build frontend
+        working-directory: Frontend
+        run: npm ci && npm run build
+      - name: Deploy Firebase Hosting
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_AHUB_E0257 }}
+          projectId: ahub-e0257
+          channelId: live
