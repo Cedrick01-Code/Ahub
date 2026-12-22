@@ -11,8 +11,8 @@ function scope(user){if(user.portal==="rab"||user.portal==="nsg")return {};if(us
 function inScope(user,row){if(user.portal==="nsg"||user.portal==="rab")return true;if(user.portal==="farmer"||user.portal==="customer")return row.owner_id===user.id||row.farmer_id===user.id||row.customer_id===user.id;return ["province","district","sector"].every(k=>!user[k]||String(user[k])===String(row[k]||""));}
 const routes=[
  [/^\/api\/(production-units)(?:\/([^/]+))?(?:\/(activities|crop-monitoring|livestock-health|livestock-population|harvest|animal-production|expenses))?$/,"production_units",["farmer"]],
- [/^\\/api\\/operations\\/(weather)\\/(agriculture)$/,"weather_agriculture",["farmer"]],
- [/^\\/api\\/operations\\/(weather)\\/(history)$/,"weather_history",["farmer"]],
+ [/^\/api\/operations\/(weather)\/(agriculture)$/,"weather_agriculture",["farmer"]],
+ [/^\/api\/operations\/(weather)\/(history)$/,"weather_history",["farmer"]],
  [/^\/api\/operations\/(plots|products|orders|favorites|issues|vet-visits|problems|visits|tasks|announcements|notifications|assistant|weather|dashboard|guides)(?:\/([^/]+))?(?:\/(activities|messages|status|arrangement|soldout|read|unread|publish|archive|acknowledge|seen|acks|complete|snooze|review|history|generate|agriculture))?$/,"operations",["farmer","customer","sector","district","province","rab"]],
  [/^\/api\/(veterinary\/cases|audit-events)(?:\/([^/]+))?$/,"governance",["farmer","sector","district","province","rab","nsg"]],
  [/^\/api\/sector\/(overview|farmers|crop-plots|livestock-units|inspections|reports)(?:\/([^/]+))?(?:\/(.*))?$/,"sector",["sector","district","province","rab","farmer"]],
@@ -95,7 +95,7 @@ export async function handleData(request,env,user,path){
   return fail("Unsupported production unit operation.",405);
  }
 
- if(match.group==="weather_agriculture"&&resource==="weather"&&id==="agriculture"&&method==="GET"){
+ [/^\/api\/operations\/(weather)\/(agriculture)$/,"weather_agriculture",["farmer"]],
   if(user.portal!=="farmer")return fail("Agriculture weather is available in the Farmer Portal only.",403);
   if(!env.WEATHERAPI_KEY)return fail("WeatherAPI is not configured on the AHub Worker. Add the WEATHERAPI_KEY secret.",503);
   const lat=Number(url.searchParams.get("lat")),lon=Number(url.searchParams.get("lon"));
@@ -115,7 +115,7 @@ export async function handleData(request,env,user,path){
   if(!upstream.ok||result.error){const code=result.error?.code;if(code===2009)return fail("WeatherAPI Agriculture requires a Business plan or above. Upgrade the WeatherAPI subscription to enable these indicators.",402);if(code===1002)return fail("The WeatherAPI key is invalid. Replace the WEATHERAPI_KEY Worker secret.",503);return fail(result.error?.message||"Agriculture weather is temporarily unavailable.",502);}
   return json({data:result,source:"WeatherAPI"});
  }
- if(match.group==="weather_history"&&resource==="weather"&&id==="history"&&method==="GET"){
+ [/^\/api\/operations\/(weather)\/(history)$/,"weather_history",["farmer"]],
   if(user.portal!=="farmer")return fail("Historical weather is available in the Farmer Portal only.",403);
   if(!env.WEATHERAPI_KEY)return fail("WeatherAPI is not configured on the AHub Worker. Add the WEATHERAPI_KEY secret.",503);
   const lat=Number(url.searchParams.get("lat")),lon=Number(url.searchParams.get("lon"));
