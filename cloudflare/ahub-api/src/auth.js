@@ -8,7 +8,7 @@ const PORTALS = {
   sector: { label: "Sector Veterinary", parent: "district", approval: false, mfa: false, official: true },
   farmer: { label: "Farmer", parent: null, approval: false, mfa: false, official: false },
   customer: { label: "Customer", parent: null, approval: false, mfa: false, official: false },
-  nsg: { label: "NSG Security Admin", parent: "nsg", approval: true, mfa: false, official: true }
+  nsg: { label: "NSG Security Admin", parent: "nsg", approval: false, mfa: false, official: true }
 };
 const encoder = new TextEncoder();
 const now = () => new Date().toISOString();
@@ -136,7 +136,7 @@ export async function handleAuth(request, env, pathname) {
     // workflows are ready. Password hashing, uniqueness and login lockout remain.
     await env.DB.prepare(`INSERT INTO users
       (id,full_name,email,phone,password_hash,portal,role,status,region_scope,organization,position,province,district,sector,customer_type,mfa_enabled,email_verified,token_version,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,'active',?,?,?,?,?,?,?,?,0,1,0,?,?)`)
+      VALUES (?,?,?,?,?,?,?,'active',?,?,?,?,?,?,?,0,1,0,?,?)`)
       .bind(userId, fullName, email, phone, passwordHash, portal, portal, region, clean(body.organization), clean(body.position), province, district, sector, clean(body.customerType), timestamp, timestamp).run();
     return response({
       message: "Account created successfully. You can now sign in.",
@@ -206,7 +206,7 @@ export async function handleAuth(request, env, pathname) {
     const body = await jsonBody(request);
     const email = clean(body?.email).toLowerCase();
     if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return bad("Enter a valid email address.");
-    const user = await env.DB.prepare("SELECT id,email FROM users WHERE email=? AND status='active' AND email_verified=1 LIMIT 1").bind(email).first();
+    const user = await env.DB.prepare("SELECT id,email FROM users WHERE email=? AND status='active' LIMIT 1").bind(email).first();
     if (user) {
       await env.DB.prepare("UPDATE email_auth_tokens SET consumed_at=? WHERE subject_type='password_reset' AND subject_id=? AND consumed_at IS NULL").bind(now(), user.id).run();
       await issueEmailToken(env, { type: "password_reset", subjectId: user.id, email, subject: "Reset your AHub password", intro: "We received a request to reset your AHub password.", path: "/reset-password", ttlMs: 30 * 60000 });
@@ -255,7 +255,7 @@ export async function handleAuth(request, env, pathname) {
   }
 
   if (method === "GET" && pathname === "/api/auth/email/status") {
-    return response({ configured: env.EMAIL_MFA_ENABLED === "true" && !!env.RESEND_API_KEY && !!env.EMAIL_FROM, provider: "resend", delivery: "email" });
+    return response({ configured: false, enabled: false, paused: true, provider: null, delivery: null });
   }
 
   const suspendRoute = pathname.match(new RegExp("^/api/auth/users/([^/]+)/suspend$"));
