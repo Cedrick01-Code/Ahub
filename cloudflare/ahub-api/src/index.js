@@ -26,9 +26,27 @@ const fieldsIn = (obj) => Object.fromEntries(Object.entries(obj).filter(([,v]) =
   v === null ? { nullValue: null } : typeof v === "boolean" ? { booleanValue: v } : typeof v === "number" ? { integerValue: String(v) } : { stringValue: String(v) }
 ]));
 
-function pemBytes(pem) {
-  const body = pem.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, "");
-  return Uint8Array.from(atob(body), c => c.charCodeAt(0));
+function pemBytes(input) {
+  let pem = String(input ?? "").trim();
+  // Accept either the private_key value or a complete service-account JSON.
+  if (pem.startsWith("{")) {
+    const account = JSON.parse(pem);
+    pem = account.private_key || "";
+  }
+  // Cloudflare secrets may contain literal escaped newlines or surrounding quotes.
+  pem = pem.trim().replace(/^["']|["']$/g, "").replace(/\\r?\\n/g, "\n").replace(/\\\\n/g, "\n");
+  const body = pem
+    .replace(/-----BEGIN (?:RSA )?PRIVATE KEY-----/g, "")
+    .replace(/-----END (?:RSA )?PRIVATE KEY-----/g, "")
+    .replace(/\\s/g, "");
+  if (!body || !/^[A-Za-z0-9+/]+={0,2}$/.test(body) || body.length % 4 !== 0) {
+    throw new Error("firebase_private_key_format_invalid");
+  }
+  try {
+    return Uint8Array.from(atob(body), ch => ch.charCodeAt(0));
+  } catch {
+    throw new Error("firebase_private_key_base64_invalid");
+  }
 }
 async function googleAccessToken(env) {
   if (!env.FIREBASE_PROJECT_ID || !env.FIREBASE_CLIENT_EMAIL || !env.FIREBASE_PRIVATE_KEY) throw new Error("firebase_credentials_missing");
