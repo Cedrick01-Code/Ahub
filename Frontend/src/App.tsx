@@ -14,6 +14,7 @@ import { PortalRegister } from "./auth/PortalRegister"
 import { PortalActivate } from "./auth/PortalActivate"
 import { PublicRegister } from "./auth/PublicRegister"
 import { PortalQuickSignIn } from "./auth/PortalQuickSignIn"
+import { EmailAuthPage } from "./auth/EmailAuthPage"
 import { Navbar } from "./components/Navbar"
 import { BackgroundSlideshow } from "./components/BackgroundSlideshow"
 import { ChatbotWidget } from "./components/ChatbotWidget"
@@ -233,6 +234,10 @@ function PublicRoutes() {
   }
 
   const resolvedPath = normalizeRoute(currentPath)
+
+  if (["/verify-email", "/forgot-password", "/reset-password", "/resend-verification"].includes(resolvedPath)) {
+    return <EmailAuthPage />
+  }
 
   // Farmer & Customer onboarding
   if (
