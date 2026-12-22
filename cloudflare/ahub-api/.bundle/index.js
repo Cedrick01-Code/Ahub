@@ -3236,20 +3236,46 @@ async function authenticated(request, env) {
   }
 }
 __name(authenticated, "authenticated");
+async function sendEmail(env, { to, subject, text, html }) {
+  if (env.ENVIRONMENT === "test" && env.EMAIL_TEST_MODE === "true") return;
+  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) throw new Error("Email delivery is not configured. Set RESEND_API_KEY and EMAIL_FROM.");
+  const mail = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { authorization: "Bearer " + env.RESEND_API_KEY, "content-type": "application/json" },
+    body: JSON.stringify({ from: env.EMAIL_FROM, to: [to], subject, text, ...html ? { html } : {} })
+  });
+  if (!mail.ok) {
+    const detail = await mail.text().catch(() => "");
+    console.error("Resend delivery failed:", mail.status, detail.slice(0, 300));
+    throw new Error("Unable to deliver the email. Check the Resend sender domain and Worker email settings.");
+  }
+}
+__name(sendEmail, "sendEmail");
+async function issueEmailToken(env, { type, subjectId, email, subject, intro, path: linkPath, ttlMs = 30 * 6e4 }) {
+  const raw = Array.from(crypto.getRandomValues(new Uint8Array(32))).map((x) => x.toString(16).padStart(2, "0")).join("");
+  const expires = new Date(Date.now() + ttlMs).toISOString();
+  await env.DB.prepare("INSERT INTO email_auth_tokens(id,subject_type,subject_id,email,token_hash,expires_at) VALUES(?,?,?,?,?,?)").bind(id(), type, subjectId, email, await sha256(raw), expires).run();
+  const base = (env.APP_URL || "https://ahub-e0257.web.app").replace(/\/$/, "");
+  const link = base + linkPath + "?token=" + encodeURIComponent(raw);
+  await sendEmail(env, {
+    to: email,
+    subject,
+    text: intro + "\n\nOpen this secure link (expires " + expires + "): " + link + "\n\nIf you did not request this, ignore this email.",
+    html: "<p>" + intro + '</p><p><a href="' + link + '">Continue to AHub</a></p><p>This link expires in 30 minutes. If you did not request this, ignore this email.</p>'
+  });
+}
+__name(issueEmailToken, "issueEmailToken");
 async function sendMfaCode(user, env) {
   if (env.EMAIL_MFA_ENABLED !== "true" || !env.RESEND_API_KEY || !env.EMAIL_FROM) throw new Error("Email MFA is not configured. Enable Resend and set EMAIL_FROM before official accounts can sign in.");
   const challengeId = id();
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1e6).padStart(6, "0");
   const expires = new Date(Date.now() + 5 * 6e4).toISOString();
   await env.DB.prepare("INSERT INTO mfa_challenges (id,user_id,code_hash,expires_at,attempts) VALUES (?,?,?,?,0)").bind(challengeId, user.id, await sha256(challengeId + ":" + code), expires).run();
-  const mail = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { authorization: "Bearer " + env.RESEND_API_KEY, "content-type": "application/json" },
-    body: JSON.stringify({ from: env.EMAIL_FROM, to: [user.email], subject: "AHub sign-in verification code", text: "Your AHub verification code is " + code + ". It expires in 5 minutes. If you did not request this code, ignore this email." })
-  });
-  if (!mail.ok) {
+  try {
+    await sendEmail(env, { to: user.email, subject: "AHub sign-in verification code", text: "Your AHub verification code is " + code + ". It expires in 5 minutes. If you did not request this code, ignore this email." });
+  } catch (error) {
     await env.DB.prepare("DELETE FROM mfa_challenges WHERE id=?").bind(challengeId).run();
-    throw new Error("Unable to deliver the verification email.");
+    throw error;
   }
   const challengeToken = await new SignJWT({ purpose: "mfa_login", challengeId }).setProtectedHeader({ alg: "HS256" }).setSubject(user.id).setIssuedAt().setExpirationTime("5m").sign(secret(env));
   return { mfaRequired: true, delivery: "email", maskedEmail: user.email.replace(/^(.{1,2}).*(@.*)$/, "$1\u2022\u2022\u2022\u2022$2"), challengeToken, expiresInSeconds: 300 };
@@ -3295,13 +3321,27 @@ async function handleAuth(request, env, pathname) {
       await env.DB.prepare(`INSERT INTO users
         (id,full_name,email,phone,password_hash,portal,role,status,region_scope,organization,position,province,district,sector,customer_type,token_version,created_at,updated_at)
         VALUES (?,?,?,?,?,?,?,'active',?,?,?,?,?,?,?,0,?,?)`).bind(userId, fullName, email, phone, passwordHash, portal, portal, region, clean(body.organization), clean(body.position), province, district, sector, clean(body.customerType), timestamp, timestamp).run();
-      return response({ message: portal === "farmer" ? "Farmer account created successfully." : "Customer account created successfully.", userId, status: "active" }, 201);
+      await env.DB.prepare("UPDATE users SET email_verified=0 WHERE id=?").bind(userId).run();
+      try {
+        await issueEmailToken(env, { type: "user", subjectId: userId, email, subject: "Verify your AHub email", intro: "Welcome to AHub. Verify your email address to activate sign-in.", path: "/verify-email" });
+      } catch (error) {
+        await env.DB.prepare("DELETE FROM users WHERE id=?").bind(userId).run();
+        return bad(error.message, 503);
+      }
+      return response({ message: "Account created. Check your email and verify the address before signing in.", userId, status: "pending_email_verification", verificationRequired: true }, 201);
     }
     const requestId = id();
     await env.DB.prepare(`INSERT INTO account_requests
       (id,full_name,email,phone,organization,position,province,district,sector,portal,role,region_scope,parent_region_scope,parent_portal,status,password_hash,created_at,updated_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pending_approval',?,?,?)`).bind(requestId, fullName, email, phone, clean(body.organization), clean(body.position), province, district, sector, portal, portal, region, parentRegion, PORTALS[portal].parent, passwordHash, timestamp, timestamp).run();
-    return response({ message: "Account request submitted to the parent authority for approval.", requestId, parentPortal: PORTALS[portal].parent, status: "pending_approval" }, 201);
+    await env.DB.prepare("UPDATE account_requests SET email_verified=0 WHERE id=?").bind(requestId).run();
+    try {
+      await issueEmailToken(env, { type: "account_request", subjectId: requestId, email, subject: "Verify your AHub account request", intro: "Verify this email address so your AHub official-portal account request can proceed.", path: "/verify-email" });
+    } catch (error) {
+      await env.DB.prepare("DELETE FROM account_requests WHERE id=?").bind(requestId).run();
+      return bad(error.message, 503);
+    }
+    return response({ message: "Account request submitted. Verify your email; the parent authority will then process the request.", requestId, parentPortal: PORTALS[portal].parent, status: "pending_email_verification", verificationRequired: true }, 201);
   }
   if (method === "POST" && pathname === "/api/auth/login") {
     const body = await jsonBody(request);
@@ -3316,6 +3356,7 @@ async function handleAuth(request, env, pathname) {
     if (!user) return bad("Invalid credentials or your account is not active.", 401);
     if (user.locked_until && new Date(user.locked_until).getTime() > Date.now()) return bad("This account is temporarily locked. Try again later.", 423);
     if (user.status !== "active") return bad("This account is not active yet. Please complete its approval process.", 403);
+    if (Number(user.email_verified || 0) !== 1) return bad("Verify your email address before signing in. Check your inbox for the AHub verification link.", 403);
     if (!await import_bcryptjs.default.compare(password, user.password_hash)) {
       const attempts = Number(user.failed_login_attempts || 0) + 1;
       const lockedUntil = attempts >= 5 ? new Date(Date.now() + 15 * 6e4).toISOString() : null;
@@ -3351,6 +3392,54 @@ async function handleAuth(request, env, pathname) {
     } catch {
       return bad("The sign-in challenge expired. Enter your password again.", 401);
     }
+  }
+  if (method === "POST" && pathname === "/api/auth/email/verify") {
+    const body = await jsonBody(request);
+    const raw = clean(body?.token);
+    if (!raw || raw.length > 256) return bad("A valid verification token is required.");
+    const tokenHash = await sha256(raw);
+    const token = await env.DB.prepare("SELECT * FROM email_auth_tokens WHERE token_hash=? AND consumed_at IS NULL AND expires_at>?").bind(tokenHash, now()).first();
+    if (!token || !["user", "account_request"].includes(token.subject_type)) return bad("This verification link is invalid or expired.", 401);
+    const table = token.subject_type === "user" ? "users" : "account_requests";
+    const result = await env.DB.prepare("UPDATE " + table + " SET email_verified=1,updated_at=? WHERE id=? AND lower(email)=lower(?)").bind(now(), token.subject_id, token.email).run();
+    if (!result.meta?.changes) return bad("The account associated with this link no longer exists.", 404);
+    await env.DB.prepare("UPDATE email_auth_tokens SET consumed_at=? WHERE id=?").bind(now(), token.id).run();
+    return response({ verified: true, message: "Email verified successfully. You can now continue with AHub." });
+  }
+  if (method === "POST" && pathname === "/api/auth/password/forgot") {
+    const body = await jsonBody(request);
+    const email = clean(body?.email).toLowerCase();
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return bad("Enter a valid email address.");
+    const user = await env.DB.prepare("SELECT id,email FROM users WHERE email=? AND status='active' AND email_verified=1 LIMIT 1").bind(email).first();
+    if (user) {
+      await env.DB.prepare("UPDATE email_auth_tokens SET consumed_at=? WHERE subject_type='password_reset' AND subject_id=? AND consumed_at IS NULL").bind(now(), user.id).run();
+      await issueEmailToken(env, { type: "password_reset", subjectId: user.id, email, subject: "Reset your AHub password", intro: "We received a request to reset your AHub password.", path: "/reset-password", ttlMs: 30 * 6e4 });
+    }
+    return response({ message: "If an eligible AHub account exists for that email, a password-reset link has been sent." });
+  }
+  if (method === "POST" && pathname === "/api/auth/password/reset") {
+    const body = await jsonBody(request);
+    const raw = clean(body?.token);
+    const password = typeof body?.password === "string" ? body.password : "";
+    if (!raw || raw.length > 256 || password.length < 8) return bad("A valid reset token and password of at least 8 characters are required.");
+    const token = await env.DB.prepare("SELECT * FROM email_auth_tokens WHERE token_hash=? AND subject_type='password_reset' AND consumed_at IS NULL AND expires_at>?").bind(await sha256(raw), now()).first();
+    if (!token) return bad("This password-reset link is invalid or expired.", 401);
+    const user = await env.DB.prepare("SELECT id,email FROM users WHERE id=? AND email=? AND status='active'").bind(token.subject_id, token.email).first();
+    if (!user) return bad("The account associated with this link is unavailable.", 404);
+    await env.DB.prepare("UPDATE users SET password_hash=?,token_version=token_version+1,updated_at=? WHERE id=?").bind(await import_bcryptjs.default.hash(password, 10), now(), user.id).run();
+    await env.DB.prepare("UPDATE sessions SET status='revoked',revoked_at=? WHERE user_id=? AND status='active'").bind(now(), user.id).run();
+    await env.DB.prepare("UPDATE email_auth_tokens SET consumed_at=? WHERE subject_id=? AND subject_type='password_reset' AND consumed_at IS NULL").bind(now(), user.id).run();
+    return response({ message: "Password reset successfully. Sign in with your new password." });
+  }
+  if (method === "POST" && pathname === "/api/auth/email/resend-verification") {
+    const body = await jsonBody(request);
+    const email = clean(body?.email).toLowerCase();
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return bad("Enter a valid email address.");
+    const user = await env.DB.prepare("SELECT id,email FROM users WHERE email=? AND email_verified=0 LIMIT 1").bind(email).first();
+    const requestRow = user ? null : await env.DB.prepare("SELECT id,email FROM account_requests WHERE email=? AND email_verified=0 AND status='pending_approval' ORDER BY created_at DESC LIMIT 1").bind(email).first();
+    const target = user || requestRow;
+    if (target) await issueEmailToken(env, { type: user ? "user" : "account_request", subjectId: target.id, email, subject: "Verify your AHub email", intro: "Use this link to verify your AHub email address.", path: "/verify-email" });
+    return response({ message: "If an unverified AHub registration exists, a new verification link has been sent." });
   }
   if (method === "GET" && pathname === "/api/auth/me") {
     const user = await authenticated(request, env);
@@ -3399,6 +3488,7 @@ async function handleAuth(request, env, pathname) {
     if (!item) return bad("Account request not found.", 404);
     if (actor.portal !== item.parent_portal && actor.portal !== "nsg") return bad("Only the assigned parent authority or NSG can process this request.", 403);
     if (actor.portal !== "nsg" && item.parent_region_scope && actor.region_scope !== item.parent_region_scope) return bad("This request is outside your assigned region.", 403);
+    if (Number(item.email_verified || 0) !== 1) return bad("The applicant must verify their email before this request can be approved.", 403);
     if (item.status !== "pending_approval") return bad("This account request has already been processed.", 409);
     if (!body.approved) {
       const reason = clean(body.reason) || "Rejected by parent authority.";
@@ -3436,6 +3526,7 @@ async function handleAuth(request, env, pathname) {
     if (!contact || !accessCode || password.length < 8) return bad("Email/phone, password (at least 8 characters), and access code are required.");
     const item = await env.DB.prepare("SELECT * FROM account_requests WHERE portal=? AND status='approved' AND (email=? OR phone=?) ORDER BY created_at DESC LIMIT 1").bind(portal, contact.includes("@") ? contact.toLowerCase() : contact, contact).first();
     if (!item) return bad("No approved request was found for this user.", 404);
+    if (Number(item.email_verified || 0) !== 1) return bad("Verify the registered email address before activating this account.", 403);
     if (!item.access_code_expires_at || new Date(item.access_code_expires_at).getTime() <= Date.now()) return bad("The access code has expired. Ask the parent authority for a new code.", 401);
     if (!item.access_code_hash || !await import_bcryptjs.default.compare(accessCode, item.access_code_hash)) return bad("Invalid or expired access code.", 401);
     const passwordHash = await import_bcryptjs.default.hash(password, 10);
