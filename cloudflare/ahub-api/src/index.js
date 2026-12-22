@@ -1,4 +1,3 @@
-import bcrypt from "bcryptjs";
 
 const PORTALS = {
   rab: { label: "RAB Admin", parentPortal: "nsg", requiresApproval: true, requiresMfa: true, isOfficial: true },
@@ -128,6 +127,19 @@ async function jwtVerify(token, secret) {
 function randomId() {
   return crypto.randomUUID().replace(/-/g, "");
 }
+async function passwordHash(password, salt = b64u(crypto.getRandomValues(new Uint8Array(16)))) {
+  const material = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: fromB64u(salt), iterations: 210000, hash: "SHA-256" }, material, 256);
+  return "pbkdf2$210000$" + salt + "$" + b64u(bits);
+}
+async function passwordVerify(password, stored) {
+  if (!stored || !stored.startsWith("pbkdf2$")) return false;
+  const parts = stored.split("$");
+  const material = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: fromB64u(parts[2]), iterations: Number(parts[1]), hash: "SHA-256" }, material, 256);
+  const actual = new Uint8Array(bits), wanted = fromB64u(parts[3]);
+  return actual.length === wanted.length && actual.every((v, i) => v === wanted[i]);
+}
 async function sha256(value) {
   return b64u(await crypto.subtle.digest("SHA-256", enc.encode(value)));
 }
@@ -171,7 +183,7 @@ async function handleAuth(request, env, url) {
     }
     if (await queryUser(env, "email", email, portal) || await queryUser(env, "phone", phone, portal)) return json({ message: "An account with this email or phone already exists for this portal." }, 409);
     const common = {
-      fullName, email, phone, passwordHash: await bcrypt.hash(password, 10), portal, role: portal,
+      fullName, email, phone, passwordHash: await passwordHash(password), portal, role: portal,
       regionScope: String(data.regionScope || "").trim(), organization: String(data.organization || "").trim(),
       position: String(data.position || "").trim(), province: String(data.province || "").trim(),
       district: String(data.district || "").trim(), sector: String(data.sector || "").trim(),
@@ -192,7 +204,7 @@ async function handleAuth(request, env, url) {
     const password = typeof data.password === "string" ? data.password : "";
     if (!PORTALS[portal] || !contact || !password) return json({ message: "Portal role, email/phone and password are required." }, 400);
     const user = await queryUser(env, contact.includes("@") ? "email" : "phone", contact.includes("@") ? contact.toLowerCase() : contact, portal);
-    if (!user || !user.passwordHash || !(await bcrypt.compare(password, user.passwordHash))) return json({ message: "Invalid credentials or your account is not active." }, 401);
+    if (!user || !user.passwordHash || !(await passwordVerify(password, user.passwordHash))) return json({ message: "Invalid credentials or your account is not active." }, 401);
     if (user.status !== "active") return json({ message: "Invalid credentials or your account is not active." }, 403);
     if (PORTALS[portal].requiresMfa) return json({ message: "Official portal sign-in requires the existing Resend email MFA workflow, which has not yet been migrated. No MFA bypass was applied.", code: "MFA_MIGRATION_REQUIRED" }, 503);
     const tokens = await createSession(user, env);
