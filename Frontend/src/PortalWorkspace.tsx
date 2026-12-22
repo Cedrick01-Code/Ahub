@@ -94,6 +94,7 @@ import { AIChat } from "./components/AIChat"
 import L from "leaflet"
 import "leaflet/dist/leaflet.css"
 import { operationsApi } from "./lib/operationsApi"
+import { AgricultureWeatherPanel } from "./portals/AgricultureWeatherPanel"
 
 interface Props {
   portal: string
@@ -1667,14 +1668,17 @@ function FarmerPortal({ announce }: { announce: (message: string) => void }) {
     : 0
 
   const weather = (
-    <WeatherPanel
-      forecast={weatherData?.forecast || []}
-      current={weatherData || undefined}
-      loading={weatherLoading}
-      error={weatherError}
-      onRefresh={() => void loadWeather()}
-      location={weatherData?.location?.resolvedName}
-    />
+    <>
+      <WeatherPanel
+        forecast={weatherData?.forecast || []}
+        current={weatherData || undefined}
+        loading={weatherLoading}
+        error={weatherError}
+        onRefresh={() => void loadWeather()}
+        location={weatherData?.location?.resolvedName}
+      />
+      <AgricultureWeatherPanel />
+    </>
   )
 
   const scrollToSection = (id: string) => {
