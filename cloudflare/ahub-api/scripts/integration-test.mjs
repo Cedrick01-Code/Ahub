@@ -3,6 +3,7 @@ import { writeFileSync, rmSync, existsSync } from "node:fs";
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
+import bcrypt from "bcryptjs";
 
 const base = "http://127.0.0.1:8787";
 const secret = "ci-" + "x".repeat(64);
@@ -33,9 +34,15 @@ try {
   assert.equal(importResponse.status, 200, "Migration endpoint must accept the configured token.");
   const importResult = await importResponse.json();
   assert.equal(importResult.archived, 1);
+  const suffix = randomUUID().replaceAll("-", "").slice(0, 10);
+  const importedPassword = "Imported-Account-Test-2026!";
+  const importedHash = await bcrypt.hash(importedPassword, 10);
+  const importedUser = await fetch(base + "/api/internal/migration/import", { method: "POST", headers: { "content-type": "application/json", "x-ahub-migration-token": migrationSecret }, body: JSON.stringify({ collection: "users", documents: [{ _id: `imported-${suffix}`, fullName: "Imported NSG Test", email: `imported-${suffix}@ahub.test`, phone: `+25076${suffix.slice(0,7)}`, passwordHash: importedHash, portal: "nsg", role: "nsg", status: "active" }] }) });
+  assert.equal(importedUser.status, 200);
+  const importedLogin = await req("/api/auth/login", "POST", { role: "nsg", email: `imported-${suffix}@ahub.test`, password: importedPassword });
+  assert.ok(importedLogin.token, "Imported MongoDB password hashes must remain valid.");
   const roles = await req("/api/auth/roles");
   assert.ok(roles.portals.some(x => x.key === "farmer"));
-  const suffix = randomUUID().replaceAll("-", "").slice(0, 10);
   const farmerEmail = `farmer-${suffix}@ahub.test`;
   const customerEmail = `customer-${suffix}@ahub.test`;
   const password = "Integration-Test-Password-2026!";
