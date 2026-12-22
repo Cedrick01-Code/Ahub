@@ -41,7 +41,7 @@ export function PushNotificationControl() {
       setMessage("Push notifications are not supported by this browser.");
       return;
     }
-    const publicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY;
+    const publicKey = "BHe18L276bgSYX135wSkoiavR0GpeB2YLWJBfYLOB7bZDqIZooRAQ58XxUtsNP5t8L2aGayjLXhw4loMDZvSi4c";
     if (!publicKey) {
       setMessage("Push notifications are not configured yet. Please try again later.");
       return;
