@@ -31,8 +31,10 @@ jobs:
       - run: npx wrangler deploy --dry-run
       - name: Smoke test deployed Worker
         run: |
-          curl --fail --silent --show-error https://ahub-api.ahub-api.workers.dev/health
+          curl --fail --silent --show-error https://ahub-api.ahub-api.workers.dev/health | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);if(!x.apiReady || x.database!=="connected")process.exit(1);console.log("D1 application API health passed")})'
           curl --fail --silent --show-error https://ahub-api.ahub-api.workers.dev/api/auth/roles | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);if(!x.portals?.length)process.exit(1);console.log("Public auth roles endpoint passed")})'
+          code=$(curl --silent --output /dev/null --write-out "%{http_code}" -X POST https://ahub-api.ahub-api.workers.dev/api/internal/migration/import -H "content-type: application/json" -d '{"collection":"smoke","documents":[]}')
+          test "$code" = "503"
 
   frontend:
     runs-on: ubuntu-latest
