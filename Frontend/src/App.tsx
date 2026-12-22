@@ -16,6 +16,7 @@ import { PublicRegister } from "./auth/PublicRegister"
 import { PortalQuickSignIn } from "./auth/PortalQuickSignIn"
 import { EmailAuthPage } from "./auth/EmailAuthPage"
 import { Navbar } from "./components/Navbar"
+import { InstallAppButton } from "./components/InstallAppButton"
 import { BackgroundSlideshow } from "./components/BackgroundSlideshow"
 import { ChatbotWidget } from "./components/ChatbotWidget"
 import { AIChat } from "./components/AIChat"
@@ -399,6 +400,7 @@ function PublicRoutes() {
           </div>
         </div>
       </BackgroundSlideshow>
+      <InstallAppButton />
       <ChatbotWidget
         position="bottom-right"
         title="AHub Assistant"
