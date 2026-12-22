@@ -53,6 +53,21 @@ export default {
     }
 
     try {
+      if (request.method === "POST" && url.pathname === "/api/operations/assistant/public") {
+        const body = await request.json().catch(() => ({}));
+        const prompt = String(body.message || body.prompt || "").trim();
+        if (!prompt) return json({ message: "Message is required." }, 400);
+        if (prompt.length > 4000) return json({ message: "Message is too long." }, 413);
+        if (!env.AI) return json({ message: "AI service is not configured." }, 503);
+        const result = await env.AI.run("@cf/meta/llama-3.1-8b-instruct", {
+          messages: [
+            { role: "system", content: "You are AHub, an agricultural education assistant for Rwanda. Give practical and safe farming guidance. Do not invent live weather, official prices or veterinary diagnoses." },
+            { role: "user", content: prompt }
+          ]
+        });
+        const answer = result.response || result.result?.response || "I could not generate a response.";
+        return json({ message: answer, reply: answer });
+      }
       if (url.pathname.startsWith("/api/auth/")) {
         const authResponse = await handleAuth(request, env, url.pathname);
         if (authResponse) {
