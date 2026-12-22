@@ -28,6 +28,53 @@ export async function handleData(request,env,user,path){
  const domain=domainMap[resource]||domainMap[key]||key;
  const body=method==="GET"?{}:await request.json().catch(()=>({}));
  const payload=dataObject(body);
+
+ if(match.group==="production_units"){
+  if(user.portal!=="farmer")return fail("Only farmer accounts can manage their production units.",403);
+  const unitId=id||null;
+  const unit=unitId?await env.DB.prepare("SELECT * FROM production_units WHERE id=? AND farmer_id=?").bind(unitId,user.id).first():null;
+  if(unitId&&!unit)return fail("Production unit not found.",404);
+  if(!resource){
+   if(method==="GET"){
+    const rows=await env.DB.prepare("SELECT * FROM production_units WHERE farmer_id=? ORDER BY created_at DESC").bind(user.id).all();
+    return json({data:(rows.results||[]).map(x=>({...x,location:parse(x.location_json),metadata:parse(x.metadata_json)}))});
+   }
+   if(method==="POST"){
+    if(!payload.name||!payload.unitType)return fail("Production unit name and type are required.");
+    const unitKey=uid(),time=stamp();
+    await env.DB.prepare("INSERT INTO production_units(id,farmer_id,name,unit_type,area,area_unit,location_json,status,metadata_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+     .bind(unitKey,user.id,String(payload.name).trim(),String(payload.unitType),Number(payload.area)||null,payload.areaUnit||null,JSON.stringify(payload.location||{}),payload.status||"active",JSON.stringify(payload.metadata||{}),time,time).run();
+    return json({data:{id:unitKey,farmerId:user.id,...payload,status:payload.status||"active",createdAt:time}},201);
+   }
+  }
+  if(unitId&&!action){
+   if(method==="GET")return json({data:{...unit,location:parse(unit.location_json),metadata:parse(unit.metadata_json)}});
+   if(method==="PATCH"||method==="PUT"){
+    const next={...parse(unit.metadata_json),...(payload.metadata||{})};
+    await env.DB.prepare("UPDATE production_units SET name=?,unit_type=?,area=?,area_unit=?,location_json=?,status=?,metadata_json=?,updated_at=? WHERE id=? AND farmer_id=?")
+     .bind(payload.name??unit.name,payload.unitType??unit.unit_type,payload.area===undefined?unit.area:(Number(payload.area)||null),payload.areaUnit??unit.area_unit,JSON.stringify(payload.location??parse(unit.location_json)),payload.status??unit.status,JSON.stringify(next),stamp(),unitId,user.id).run();
+    const fresh=await env.DB.prepare("SELECT * FROM production_units WHERE id=?").bind(unitId).first();return json({data:{...fresh,location:parse(fresh.location_json),metadata:parse(fresh.metadata_json)}});
+   }
+   if(method==="DELETE"){await env.DB.prepare("DELETE FROM production_units WHERE id=? AND farmer_id=?").bind(unitId,user.id).run();return json({deleted:true,id:unitId});}
+  }
+  if(unitId&&action){
+   if(action==="crop-monitoring"){
+    if(method==="GET"){const rows=await env.DB.prepare("SELECT * FROM crops WHERE production_unit_id=? ORDER BY planted_at DESC").bind(unitId).all();return json({data:(rows.results||[]).map(x=>({...x,metadata:parse(x.metadata_json)}))});}
+    if(method==="POST"){if(!payload.cropType)return fail("Crop type is required.");const key=uid();await env.DB.prepare("INSERT INTO crops(id,production_unit_id,crop_type,variety,planted_at,expected_harvest_at,quantity,unit,status,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(key,unitId,payload.cropType,payload.variety||null,payload.plantedAt||null,payload.expectedHarvestAt||null,Number(payload.quantity)||null,payload.unit||null,payload.status||"growing",JSON.stringify(payload)).run();return json({data:{id:key,productionUnitId:unitId,...payload}},201);}
+   }
+   if(action==="livestock-population"){
+    if(method==="GET"){const rows=await env.DB.prepare("SELECT * FROM livestock WHERE production_unit_id=? ORDER BY acquired_at DESC").bind(unitId).all();return json({data:(rows.results||[]).map(x=>({...x,metadata:parse(x.metadata_json)}))});}
+    if(method==="POST"){if(!payload.species)return fail("Livestock species is required.");const key=uid();await env.DB.prepare("INSERT INTO livestock(id,production_unit_id,species,breed,quantity,health_status,acquired_at,metadata_json) VALUES(?,?,?,?,?,?,?,?)").bind(key,unitId,payload.species,payload.breed||null,Math.max(1,Number(payload.quantity)||1),payload.healthStatus||"healthy",payload.acquiredAt||null,JSON.stringify(payload)).run();return json({data:{id:key,productionUnitId:unitId,...payload}},201);}
+   }
+   const valid=["activities","livestock-health","harvest","animal-production","expenses"];
+   if(valid.includes(action)){
+    if(method==="GET"){const rows=await env.DB.prepare("SELECT * FROM plot_activities WHERE plot_id=? AND farmer_id=? ORDER BY occurred_at DESC LIMIT 200").bind(unitId,user.id).all();return json({data:(rows.results||[]).filter(x=>parse(x.data_json).kind===action||action==="activities").map(x=>({...x,...parse(x.data_json)}))});}
+    if(method==="POST"){const key=uid(),time=payload.occurredAt||stamp();await env.DB.prepare("INSERT INTO plot_activities(id,plot_id,farmer_id,data_json,occurred_at) VALUES(?,?,?,?,?)").bind(key,unitId,user.id,JSON.stringify({...payload,kind:action}),time).run();return json({data:{id:key,plotId:unitId,...payload,kind:action,occurredAt:time}},201);}
+   }
+  }
+  return fail("Unsupported production unit operation.",405);
+ }
+
  if(match.group==="operations"&&resource==="weather"&&method==="GET"){
   const location=[user.sector,user.district,user.province].filter(Boolean).join(", ");
   if(!env.WEATHER_API_KEY)return json({message:"Weather service is not configured.",location,configured:false},503);
