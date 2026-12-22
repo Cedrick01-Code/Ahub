@@ -8,11 +8,15 @@ import bcrypt from "bcryptjs";
 const base = "http://127.0.0.1:8787";
 const secret = "ci-" + "x".repeat(64);
 const migrationSecret = "migration-ci-" + "m".repeat(64);
-writeFileSync(".dev.vars", `JWT_SECRET=${secret}\nMIGRATION_SECRET=${migrationSecret}\n`);
+writeFileSync(".dev.vars", `JWT_SECRET=${secret}\nMIGRATION_SECRET=${migrationSecret}\nENVIRONMENT=test\nEMAIL_TEST_MODE=true\n`);
 const migration = spawnSync("npx", ["wrangler", "d1", "migrations", "apply", "ahub-database", "--local"], { stdio: "inherit" });
 if (migration.status !== 0) throw new Error("Local D1 migrations failed.");
 const worker = spawn("npx", ["wrangler", "dev", "--local", "--ip", "127.0.0.1", "--port", "8787"], { stdio: "inherit" });
-const req = async (path, method = "GET", body, token) => {
+const runSql = (sql) => {
+  const result = spawnSync("npx", ["wrangler", "d1", "execute", "ahub-database", "--local", "--command", sql], { encoding: "utf8" });
+  if (result.status !== 0) throw new Error("Local D1 test setup failed: " + result.stderr);
+};
+\nconst req = async (path, method = "GET", body, token) => {
   const response = await fetch(base + path, {
     method,
     headers: { ...(body ? { "content-type": "application/json" } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
@@ -50,7 +54,7 @@ try {
     province: "Eastern Province", district: "Kayonza", sector: "Kayonza",
     regionScope: "Kayonza", parentRegionScope: "Kayonza"
   });
-  assert.equal(officerRequest.status, "pending_approval");
+  assert.equal(officerRequest.status, "pending_email_verification");\n  runSql(`UPDATE account_requests SET email_verified=1 WHERE id='${officerRequest.requestId}'`);
   const approved = await req("/api/auth/approve-request", "POST", { requestId: officerRequest.requestId, approved: true }, nsgToken);
   assert.equal(approved.status, "approved");
   const activated = await req("/api/auth/activate", "POST", { role: "sector", email: officerEmail, accessCode: approved.accessCode, password: "Sector-Officer-Test-2026!" });
@@ -65,7 +69,7 @@ try {
     password, province: "Eastern Province", district: "Kayonza", sector: "Kayonza",
     regionScope: "Kayonza", parentRegionScope: "Kayonza"
   });
-  assert.equal(farmerRegistration.status, "active");
+  assert.equal(farmerRegistration.status, "pending_email_verification");\n  runSql(`UPDATE users SET email_verified=1 WHERE id='${farmerRegistration.userId}'`);
   const farmerLogin = await req("/api/auth/login", "POST", { role: "farmer", email: farmerEmail, password });
   assert.ok(farmerLogin.token);
   const farmerToken = farmerLogin.token;
@@ -83,7 +87,7 @@ try {
     role: "customer", fullName: "AHub Integration Customer", email: customerEmail,
     phone: `+25079${suffix.slice(0,7)}`, password
   });
-  assert.equal(customerRegistration.status, "active");
+  assert.equal(customerRegistration.status, "pending_email_verification");\n  runSql(`UPDATE users SET email_verified=1 WHERE email='${customerEmail}'`);
   const customerLogin = await req("/api/auth/login", "POST", { role: "customer", email: customerEmail, password });
   assert.ok(customerLogin.token);
   const customerToken = customerLogin.token;
