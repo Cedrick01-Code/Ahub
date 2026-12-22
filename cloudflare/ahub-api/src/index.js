@@ -1,4 +1,5 @@
-import { handleAuth } from "./auth.js";
+import { handleAuth, authenticated } from "./auth.js";
+import { handleData } from "./data.js";
 
 const corsHeaders = {
   "access-control-allow-origin": "*",
@@ -58,6 +59,16 @@ export default {
           const headers = new Headers(authResponse.headers);
           for (const [key, value] of Object.entries(corsHeaders)) headers.set(key, value);
           return new Response(authResponse.body, { status: authResponse.status, headers });
+        }
+      }
+      if (url.pathname.startsWith("/api/")) {
+        const user = await authenticated(request, env);
+        if (!user) return json({ message: "A valid active session is required." }, 401);
+        const dataResponse = await handleData(request, env, user, url.pathname);
+        if (dataResponse) {
+          const headers = new Headers(dataResponse.headers);
+          for (const [key, value] of Object.entries(corsHeaders)) headers.set(key, value);
+          return new Response(dataResponse.body, { status: dataResponse.status, headers });
         }
       }
     } catch (error) {
