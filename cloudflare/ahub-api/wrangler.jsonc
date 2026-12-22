@@ -4,5 +4,19 @@
   "main": "src/index.js",
   "compatibility_date": "2026-12-17",
   "compatibility_flags": ["nodejs_compat"],
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ahub-database",
+      "database_id": "eaf0c7b0-1892-4494-8453-90cce3c46ec0",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "CACHE",
+      "id": "be8440e4420540d98ee868180df9537f"
+    }
+  ]
 }
