@@ -179,5 +179,106 @@ export async function handleAuth(request, env, pathname) {
       .bind(now(), user.session_id, user.id).run();
     return response({ message: "Signed out successfully." });
   }
+
+  if (method === "GET" && pathname === "/api/auth/email/status") {
+    return response({ configured: env.EMAIL_MFA_ENABLED === "true" && !!env.RESEND_API_KEY && !!env.EMAIL_FROM, provider: "resend", delivery: "email" });
+  }
+
+  if (method === "POST" && pathname === "/api/auth/users/suspend") {
+    // Compatibility endpoint for clients that submit userId in JSON.
+    const actor = await authenticated(request, env);
+    if (!actor) return bad("A valid active session is required.", 401);
+    const body = await jsonBody(request);
+    const userId = clean(body?.userId);
+    if (!userId) return bad("User ID is required.");
+    if (actor.id !== userId && actor.portal !== "nsg") return bad("Only NSG or the user can suspend this account.", 403);
+    const result = await env.DB.prepare("UPDATE users SET status='suspended',token_version=token_version+1,updated_at=? WHERE id=?").bind(now(), userId).run();
+    if (!result.meta?.changes) return bad("User not found.", 404);
+    await env.DB.prepare("UPDATE sessions SET status='revoked',revoked_at=? WHERE user_id=? AND status='active'").bind(now(), userId).run();
+    return response({ message: "User account suspended and all active sessions were invalidated.", userId, status: "suspended" });
+  }
+
+  if (method === "GET" && pathname === "/api/auth/requests") {
+    const actor = await authenticated(request, env);
+    if (!actor) return bad("A valid active session is required.", 401);
+    const records = actor.portal === "nsg"
+      ? await env.DB.prepare("SELECT id,full_name,email,phone,organization,position,province,district,sector,portal,role,region_scope,parent_region_scope,parent_portal,status,approver_name,rejection_reason,created_at,updated_at FROM account_requests ORDER BY created_at ASC").all()
+      : await env.DB.prepare("SELECT id,full_name,email,phone,organization,position,province,district,sector,portal,role,region_scope,parent_region_scope,parent_portal,status,approver_name,rejection_reason,created_at,updated_at FROM account_requests WHERE parent_portal=? AND parent_region_scope=? AND status IN ('pending_approval','approved') ORDER BY created_at ASC").bind(actor.portal, actor.region_scope || "").all();
+    const requests = (records.results || []).map(item => ({
+      ...item,
+      canApprove: item.parent_portal === actor.portal && item.status === "pending_approval" && (!item.parent_region_scope || item.parent_region_scope === actor.region_scope),
+      canIssueCode: item.parent_portal === actor.portal && item.status === "approved" && (!item.parent_region_scope || item.parent_region_scope === actor.region_scope)
+    }));
+    return response({ requests });
+  }
+
+  if (method === "POST" && pathname === "/api/auth/approve-request") {
+    const actor = await authenticated(request, env);
+    if (!actor) return bad("A valid active session is required.", 401);
+    const body = await jsonBody(request);
+    const requestId = clean(body?.requestId);
+    if (!requestId || typeof body?.approved !== "boolean") return bad("Request ID and approval decision are required.");
+    const item = await env.DB.prepare("SELECT * FROM account_requests WHERE id=?").bind(requestId).first();
+    if (!item) return bad("Account request not found.", 404);
+    if (actor.portal !== item.parent_portal) return bad("Only the assigned parent authority can process this request.", 403);
+    if (item.parent_region_scope && actor.region_scope !== item.parent_region_scope) return bad("This request is outside your assigned region.", 403);
+    if (item.status !== "pending_approval") return bad("This account request has already been processed.", 409);
+    if (!body.approved) {
+      const reason = clean(body.reason) || "Rejected by parent authority.";
+      await env.DB.prepare("UPDATE account_requests SET status='rejected',rejection_reason=?,approver_name=?,approver_user_id=?,updated_at=? WHERE id=? AND status='pending_approval'")
+        .bind(reason, actor.full_name, actor.id, now(), requestId).run();
+      return response({ message: "Account request rejected.", status: "rejected" });
+    }
+    const accessCode = "AHUB-" + Array.from(crypto.getRandomValues(new Uint8Array(4))).map(x => x.toString(16).padStart(2,"0")).join("").toUpperCase();
+    const accessCodeHash = await bcrypt.hash(accessCode, 10);
+    const expiresAt = new Date(Date.now() + 72 * 3600000).toISOString();
+    await env.DB.prepare("UPDATE account_requests SET status='approved',access_code_hash=?,access_code_expires_at=?,approver_name=?,approver_user_id=?,updated_at=? WHERE id=? AND status='pending_approval'")
+      .bind(accessCodeHash, expiresAt, actor.full_name, actor.id, now(), requestId).run();
+    return response({ message: "Request approved. Share the access code securely with the user.", status: "approved", accessCode, expiresAt });
+  }
+
+  const codeRoute = pathname.match(/^\\/api\\/auth\\/requests\\/([^/]+)\\/access-code$/);
+  if (method === "POST" && codeRoute) {
+    const actor = await authenticated(request, env);
+    if (!actor) return bad("A valid active session is required.", 401);
+    const item = await env.DB.prepare("SELECT * FROM account_requests WHERE id=?").bind(codeRoute[1]).first();
+    if (!item) return bad("Account request not found.", 404);
+    if (item.parent_portal !== actor.portal) return bad("Only the assigned parent authority can issue this code.", 403);
+    if (item.parent_region_scope && item.parent_region_scope !== actor.region_scope) return bad("This request is outside your assigned region.", 403);
+    if (item.status !== "approved") return bad("Only approved requests can receive an activation code.", 409);
+    const accessCode = "AHUB-" + Array.from(crypto.getRandomValues(new Uint8Array(4))).map(x => x.toString(16).padStart(2,"0")).join("").toUpperCase();
+    const expiresAt = new Date(Date.now() + 72 * 3600000).toISOString();
+    await env.DB.prepare("UPDATE account_requests SET access_code_hash=?,access_code_expires_at=?,approver_name=?,approver_user_id=?,updated_at=? WHERE id=?")
+      .bind(await bcrypt.hash(accessCode, 10), expiresAt, actor.full_name, actor.id, now(), item.id).run();
+    return response({ message: "New activation code issued. The previous code is invalid.", accessCode, expiresAt });
+  }
+
+  if (method === "POST" && pathname === "/api/auth/activate") {
+    const body = await jsonBody(request);
+    if (!body) return bad("A valid JSON request body is required.");
+    const portal = clean(body.role).toLowerCase();
+    const contact = clean(body.email || body.phone);
+    const accessCode = clean(body.accessCode);
+    const password = typeof body.password === "string" ? body.password : "";
+    if (!PORTALS[portal]) return bad("Portal role is required.");
+    if (!contact || !accessCode || password.length < 8) return bad("Email/phone, password (at least 8 characters), and access code are required.");
+    const item = await env.DB.prepare("SELECT * FROM account_requests WHERE portal=? AND status='approved' AND (email=? OR phone=?) ORDER BY created_at DESC LIMIT 1")
+      .bind(portal, contact.includes("@") ? contact.toLowerCase() : contact, contact).first();
+    if (!item) return bad("No approved request was found for this user.", 404);
+    if (!item.access_code_expires_at || new Date(item.access_code_expires_at).getTime() <= Date.now()) return bad("The access code has expired. Ask the parent authority for a new code.", 401);
+    if (!item.access_code_hash || !(await bcrypt.compare(accessCode, item.access_code_hash))) return bad("Invalid or expired access code.", 401);
+    const passwordHash = await bcrypt.hash(password, 10);
+    const existing = await env.DB.prepare("SELECT id FROM users WHERE portal=? AND (email=? OR phone=?) LIMIT 1").bind(portal,item.email,item.phone).first();
+    const userId = existing?.id || id(), timestamp = now();
+    if (existing) {
+      await env.DB.prepare("UPDATE users SET full_name=?,email=?,phone=?,password_hash=?,role=?,status='active',region_scope=?,organization=?,position=?,province=?,district=?,sector=?,mfa_enabled=?,token_version=token_version+1,updated_at=? WHERE id=?")
+        .bind(item.full_name,item.email,item.phone,passwordHash,portal,item.region_scope,item.organization,item.position,item.province,item.district,item.sector,PORTALS[portal].mfa ? 1 : 0,timestamp,userId).run();
+    } else {
+      await env.DB.prepare("INSERT INTO users (id,full_name,email,phone,password_hash,portal,role,status,region_scope,organization,position,province,district,sector,mfa_enabled,token_version,created_at,updated_at) VALUES (?,?,?,?,?,?,?,'active',?,?,?,?,?,?,?,?,?,?)")
+        .bind(userId,item.full_name,item.email,item.phone,passwordHash,portal,portal,item.region_scope,item.organization,item.position,item.province,item.district,item.sector,PORTALS[portal].mfa ? 1 : 0,0,timestamp,timestamp).run();
+    }
+    await env.DB.prepare("UPDATE account_requests SET status='activated',access_code_hash='',updated_at=? WHERE id=? AND status='approved'").bind(timestamp,item.id).run();
+    return response({ message: "Account activated. Sign in with your password and verify the email one-time code if required.", portal, user: { id:userId,fullName:item.full_name,email:item.email,portal,status:"active" } });
+  }
   return null;
 }
