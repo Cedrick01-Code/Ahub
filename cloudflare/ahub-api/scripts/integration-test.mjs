@@ -6,7 +6,8 @@ import { randomUUID } from "node:crypto";
 
 const base = "http://127.0.0.1:8787";
 const secret = "ci-" + "x".repeat(64);
-writeFileSync(".dev.vars", `JWT_SECRET=${secret}\n`);
+const migrationSecret = "migration-ci-" + "m".repeat(64);
+writeFileSync(".dev.vars", `JWT_SECRET=${secret}\nMIGRATION_SECRET=${migrationSecret}\n`);
 const migration = spawnSync("npx", ["wrangler", "d1", "migrations", "apply", "ahub-database", "--local"], { stdio: "inherit" });
 if (migration.status !== 0) throw new Error("Local D1 migrations failed.");
 const worker = spawn("npx", ["wrangler", "dev", "--local", "--ip", "127.0.0.1", "--port", "8787"], { stdio: "inherit" });
@@ -28,6 +29,10 @@ try {
     await delay(1000);
   }
   assert.equal(ready, true, "Worker did not become healthy.");
+  const importResponse = await fetch(base + "/api/internal/migration/import", { method: "POST", headers: { "content-type": "application/json", "x-ahub-migration-token": migrationSecret }, body: JSON.stringify({ collection: "integration_tests", documents: [{ _id: "ci-document", value: "preserved" }] }) });
+  assert.equal(importResponse.status, 200, "Migration endpoint must accept the configured token.");
+  const importResult = await importResponse.json();
+  assert.equal(importResult.archived, 1);
   const roles = await req("/api/auth/roles");
   assert.ok(roles.portals.some(x => x.key === "farmer"));
   const suffix = randomUUID().replaceAll("-", "").slice(0, 10);
