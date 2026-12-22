@@ -149,6 +149,19 @@ export default {
           } else if (collection === "securityincidents" && doc.title) {
             await env.DB.prepare("INSERT OR REPLACE INTO incidents(id,reporter_id,status,severity,data_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)").bind(id,doc.createdBy?String(doc.createdBy):null,String(doc.status||"open"),String(doc.severity||"medium"),JSON.stringify(doc),created,updated).run().catch(()=>{});
             mapped++;
+          } else if (collection === "fieldtasks" && doc.farmerId) {
+            await env.DB.prepare("INSERT OR REPLACE INTO field_tasks(id,farmer_id,sector_id,status,data_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)").bind(id,String(doc.farmerId),String(doc.sectorId||""),String(doc.status||"assigned"),JSON.stringify(doc),created,updated).run().catch(()=>{});
+            mapped++;
+          } else if (["plotactivities","cropmonitoringrecords","livestockhealthrecords","animalproductionrecords","harvestrecords"].includes(collection) && (doc.plotId || doc.productionUnitId) && doc.farmerId) {
+            const kind=collection.replace(/records$/,"").replace(/activities$/,"activity");
+            await env.DB.prepare("INSERT OR REPLACE INTO plot_activities(id,plot_id,farmer_id,data_json,occurred_at,created_at) VALUES(?,?,?,?,?,?)").bind(id,String(doc.plotId||doc.productionUnitId),String(doc.farmerId),JSON.stringify({...doc,kind}),doc.occurredAt?new Date(doc.occurredAt).toISOString():created,created).run().catch(()=>{});
+            mapped++;
+          } else if (collection === "livestockpopulationrecords" && (doc.productionUnitId || doc.plotId) && doc.farmerId && doc.species) {
+            await env.DB.prepare("INSERT OR REPLACE INTO livestock(id,production_unit_id,species,breed,quantity,health_status,acquired_at,metadata_json) VALUES(?,?,?,?,?,?,?,?)").bind(id,String(doc.productionUnitId||doc.plotId),String(doc.species),String(doc.breed||""),Number(doc.quantity||1),String(doc.healthStatus||"unknown"),doc.acquiredAt?new Date(doc.acquiredAt).toISOString():created,JSON.stringify(doc)).run().catch(()=>{});
+            mapped++;
+          } else if ((collection === "learningaudits" || collection === "auditevents") && doc.action) {
+            await env.DB.prepare("INSERT OR REPLACE INTO audit_logs(id,actor_id,action,resource_type,resource_id,details_json,ip_address,created_at) VALUES(?,?,?,?,?,?,?,?)").bind(id,doc.actorId?String(doc.actorId):null,String(doc.action),String(doc.resourceType||collection),doc.resourceId?String(doc.resourceId):null,JSON.stringify(doc.details||doc),String(doc.ipAddress||""),created).run().catch(()=>{});
+            mapped++;
           } else if (collection === "securitypolicies" && doc.key) {
             await env.DB.prepare("INSERT OR REPLACE INTO security_policies(key,value_json,updated_by,updated_at) VALUES(?,?,?,?)").bind(String(doc.key),JSON.stringify(doc.settings||doc),doc.updatedBy?String(doc.updatedBy):null,updated).run().catch(()=>{});
             mapped++;
