@@ -77,7 +77,7 @@ export async function handleData(request,env,user,path){
  if(match.group==="nsg"&&resource==="audit-logs"&&method==="GET"){
   const rows=await env.DB.prepare("SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 500").all();return json({data:rows.results||[]});
  }
- if(match.group==="governance"&&resource==="veterinary/cases"){
+ if((match.group==="governance"||match.group==="workflows")&&resource==="veterinary/cases"){
   if(method==="GET"&&!id){
    const sql=user.portal==="farmer"?"SELECT * FROM veterinary_cases WHERE farmer_id=? ORDER BY created_at DESC LIMIT 100":"SELECT * FROM veterinary_cases WHERE (?='rab' OR (?='province' AND province=?) OR (?='district' AND province=? AND district=?) OR (?='sector' AND province=? AND district=? AND sector=?)) ORDER BY created_at DESC LIMIT 200";
    const stmt=user.portal==="farmer"?env.DB.prepare(sql).bind(user.id):env.DB.prepare(sql).bind(user.portal,user.portal,user.province,user.portal,user.province,user.district,user.portal,user.province,user.district,user.sector);
@@ -121,8 +121,8 @@ export async function handleData(request,env,user,path){
    const rows=await env.DB.prepare("SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(user.id).all();return json({data:rows.results||[]});
   }
  }
- const table=domain;
- const safeTables=new Set(["plots","products","orders","favorites","issues","vet_visits","problems","visits","field_tasks","announcements","notifications","assistant_turns","learning_courses","learning_assignments","learning_submissions","learning_exams","learning_attempts","practice_reports","incidents","security_alerts","security_policies","security_backups","conversations","official_prices","demand_requests","veterinary_cases","vet_visit_requests","production_units"]);
+ const table=match.group==="sector"?"sector_"+resource:domain;
+ const safeTables=new Set(["plots","products","orders","favorites","issues","vet_visits","problems","visits","field_tasks","announcements","notifications","assistant_turns","learning_courses","learning_assignments","learning_submissions","learning_exams","learning_attempts","practice_reports","incidents","security_alerts","security_policies","security_backups","conversations","official_prices","demand_requests","veterinary_cases","vet_visit_requests","production_units","sector_overview","sector_farmers","sector_crop_plots","sector_livestock_units","sector_inspections","sector_reports"]);
  if(!safeTables.has(table))return fail("This AHub service is not available in the current migration.",503);
  const recordId=id||uid();
  if(method==="GET"){
