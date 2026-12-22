@@ -87,7 +87,6 @@ import {
   PlotEmptyState,
   type PlotData,
 } from "./portals/PlotRegistrationWizard"
-import { GuideMe } from "./portals/GuideMe"
 import { FarmerCourses } from "./portals/FarmerCourses"
 import { useNavigate, Link } from "react-router-dom"
 import { AIChat } from "./components/AIChat"
@@ -1809,17 +1808,6 @@ function FarmerPortal({ announce }: { announce: (message: string) => void }) {
               setShowPlotWizard(true)
             }}
             onDelete={handlePlotDelete}
-          />
-        </Panel>
-
-        <Panel title="Guide Me" sectionId="guide-me">
-          <GuideMe
-            onBack={() => {
-              document.getElementById("register-a-plot")?.scrollIntoView({
-                behavior: "smooth",
-                block: "start",
-              })
-            }}
           />
         </Panel>
 
@@ -4233,7 +4221,6 @@ function PortalNavigation({
     farmer: [
       { label: "Weather", id: "four-day-sector-forecast", icon: CloudSun },
       { label: "Plots", id: "register-a-plot", icon: MapPinned },
-      { label: "Guide Me", id: "guide-me", icon: Sparkles },
       {
         label: "Tasks",
         id: "daily-tasks-submit-completed-work",
@@ -4372,7 +4359,6 @@ function FarmerSidebar({
   const farmerItems = [
     { label: "Weather", href: "/farmer/weather", icon: CloudSun },
     { label: "Plots", href: "/farmer/plots", icon: MapPinned },
-    { label: "Guide Me", href: "/farmer/guide-me", icon: Sparkles },
     { label: "Tasks", href: "/farmer/tasks", icon: ClipboardCheck },
     { label: "Market", href: "/farmer/market", icon: Package },
     { label: "Orders", href: "/farmer/orders", icon: ShoppingCart },
