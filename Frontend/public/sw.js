@@ -75,6 +75,7 @@ async function syncQueuedLearningRequests() {
   authDb.close();
   const token = sessionData.token;
   const deviceKey = sessionData.key;
+  const apiBase = sessionData.apiBase || API_BASE;
   if (!token) return;
   const queueDb = await openWorkerDb("ahub-learning-outbox", 1, [["requests", "key"]]);
   const items = await new Promise((resolve, reject) => {
@@ -92,7 +93,7 @@ async function syncQueuedLearningRequests() {
         const decrypted = await crypto.subtle.decrypt({ name: "AES-GCM", iv: decode(item.bodyIv) }, deviceKey, decode(item.bodyCipher));
         requestBody = JSON.parse(new TextDecoder().decode(decrypted));
       }
-      const response = await fetch(API_BASE + "/api/learning" + item.path, {
+      const response = await fetch(apiBase + "/api/learning" + item.path, {
         method: item.method,
         headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": item.key },
         body: JSON.stringify(requestBody),
