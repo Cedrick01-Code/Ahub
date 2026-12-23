@@ -719,136 +719,47 @@ export function SectorLearningTools({
         </section>
       )}
 
-      {/* TAB 4: Exam Marking & Results Release */}
+      {/* Automatically marked exam results, scoped by authenticated officer region */}
       {activeTab === "exams" && (
-        <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm animate-in fade-in duration-150">
-          <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-100">
+        <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
             <div>
-              <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                <Award size={20} className="text-amber-700" />
-                <span>Exam Attempts Grading & Results Release Desk</span>
-              </h2>
-              <p className="mt-1 text-xs text-slate-500">
-                Grade written exam responses and release final results to
-                farmers across your sector.
-              </p>
+              <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900"><Award size={20} className="text-amber-700" /> Examination results and stage progress</h2>
+              <p className="mt-1 text-xs text-slate-500">{role === "sector" ? "Only farmers registered in your sector are shown." : role === "district" ? "Results are limited to farmers in your district." : role === "province" ? "Results are limited to farmers in your province." : "National examination results across all regions."} Objective answers are marked automatically by the AHub Worker.</p>
             </div>
+            <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800">{attempts.filter((item) => item.status === "graded").length} marked attempts</span>
           </div>
-
-          {/* Exam Attempts List */}
-          <div className="mt-6 space-y-4">
-            <h3 className="text-sm font-bold text-slate-900">
-              Submitted Exam Attempts (
-              {attempts.filter((a) => a.status === "submitted").length}):
-            </h3>
-
-            {attempts.filter((a) => a.status === "submitted").length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-200 p-6 text-center text-slate-500 text-xs">
-                No exam attempts currently waiting for marking.
-              </div>
-            ) : (
-              attempts
-                .filter((item) => item.status === "submitted")
-                .map((attempt) => (
-                  <article
-                    key={attempt.id}
-                    className="rounded-2xl border border-slate-200 p-4 bg-white space-y-3"
-                  >
-                    <div className="flex justify-between items-center">
-                      <b className="text-sm font-bold text-slate-900">
-                        {attempt.examTitle || "Farmer Exam Attempt"}
-                      </b>
-                      <span className="text-xs text-slate-500">
-                        {attempt.farmerName || attempt.farmerId}
-                      </span>
-                    </div>
-
-                    <div className="bg-slate-50 p-3 rounded-xl text-xs text-slate-700 whitespace-pre-wrap">
-                      {Object.values(attempt.answers || {}).join("\n") ||
-                        "No written answer provided."}
-                    </div>
-
-                    <div className="flex gap-2 items-center">
-                      <input
-                        type="number"
-                        min="0"
-                        className="w-32 rounded-xl border border-slate-200 p-2 text-xs"
-                        value={attemptScores[attempt.id] || ""}
-                        onChange={(e) =>
-                          setAttemptScores((current) => ({
-                            ...current,
-                            [attempt.id]: e.target.value,
-                          }))
-                        }
-                        placeholder="Enter Score"
-                      />
-                      <button
-                        onClick={() => void gradeAttempt(attempt)}
-                        className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 transition"
-                      >
-                        Save Attempt Mark
-                      </button>
-                    </div>
-                  </article>
-                ))
-            )}
-
-            <section className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4">
-              <h3 className="text-sm font-bold text-slate-900">Automatically marked farmer results in your sector</h3>
-              <div className="mt-3 space-y-2">
-                {attempts.filter((item) => item.status === "graded").map((attempt) => (
-                  <div key={attempt.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-100 bg-white p-3 text-xs">
-                    <div>
-                      <b>{attempt.farmerName || attempt.farmerId || "Farmer"}</b>
-                      <p className="text-slate-500">{attempt.examTitle} · {attempt.submittedAt ? new Date(attempt.submittedAt).toLocaleString() : "Submitted"}</p>
-                    </div>
-                    <span className="font-bold text-emerald-800">{Number(attempt.score || 0).toFixed(1)}% · {Number(attempt.score || 0) >= 70 ? "Passed" : "Not passed"}</span>
-                  </div>
-                ))}
-                {!attempts.some((item) => item.status === "graded") && <p className="text-xs text-slate-500">No automatically marked results are available for farmers in your sector yet.</p>}
-              </div>
-            </section>
-
-            {/* Results Release Buttons */}
-            <div className="mt-8 border-t border-slate-100 pt-5 space-y-3">
-              <h3 className="text-sm font-bold text-slate-900">
-                Release Published Exam Results:
-              </h3>
-              <p className="text-xs text-slate-500">
-                Releasing results notifies farmers of their final grades and
-                scores on their portal.
-              </p>
-
-              <div className="flex flex-wrap gap-3 pt-1">
-                {exams.filter(
-                  (exam) =>
-                    exam.status === "published" && !exam.resultsReleased,
-                ).length === 0 ? (
-                  <p className="text-xs text-slate-400 italic">
-                    No published exams waiting for result release.
-                  </p>
-                ) : (
-                  exams
-                    .filter(
-                      (exam) =>
-                        exam.status === "published" && !exam.resultsReleased,
-                    )
-                    .map((exam) => (
-                      <button
-                        key={exam._id}
-                        onClick={() => void releaseResults(exam)}
-                        className="inline-flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-950 hover:bg-emerald-100 shadow-xs transition"
-                      >
-                        <Sparkles size={15} className="text-emerald-700" />
-                        <span>Release Results: {exam.title}</span>
-                      </button>
-                    ))
-                )}
+          <div className="mt-4 space-y-2">
+            {attempts.filter((item) => item.status === "graded").map((attempt) => (
+              <article key={attempt.id} className="grid gap-2 rounded-2xl border border-slate-100 p-4 sm:grid-cols-[1.2fr_1fr_auto] sm:items-center">
+                <div>
+                  <b className="text-sm text-slate-900">{attempt.farmerName || "Farmer"}</b>
+                  <p className="text-xs text-slate-500">{attempt.examTitle} · {String(attempt.stage || "district").toUpperCase()} stage</p>
+                  <p className="text-xs text-slate-500">{[attempt.sector, attempt.district, attempt.province].filter(Boolean).join(" · ")}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-slate-600">{attempt.marksEarned ?? "—"} / {attempt.totalMarks ?? "—"} marks · {attempt.submittedAt ? new Date(attempt.submittedAt).toLocaleString() : "Submitted"}</p>
+                  {attempt.stagePercentage !== undefined && <p className="mt-1 text-xs text-slate-500">Cumulative stage: {Number(attempt.stagePercentage).toFixed(1)}%</p>}
+                </div>
+                <div className="text-left sm:text-right">
+                  <b className="text-sm text-emerald-800">{Number(attempt.percentage ?? attempt.score ?? 0).toFixed(1)}%</b>
+                  <p className="text-xs font-semibold">{Number(attempt.percentage ?? attempt.score ?? 0) >= 70 ? "Passed" : "Not passed"}{attempt.autoSubmitted ? " · Auto-submitted" : ""}</p>
+                </div>
+              </article>
+            ))}
+            {!attempts.some((item) => item.status === "graded") && <p className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">No marked examination results are available in this region yet.</p>}
+          </div>
+          {role !== "sector" && exams.length > 0 && (
+            <div className="mt-6 border-t border-slate-100 pt-4">
+              <h3 className="text-sm font-bold text-slate-900">Examinations managed at this stage</h3>
+              <div className="mt-2 space-y-2">
+                {exams.map((exam) => <div key={exam._id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 text-xs"><span className="font-semibold text-slate-800">{exam.title}</span><span className="text-slate-500">{String(exam.stage || role).toUpperCase()} · {exam.questionCount || 0} questions · {exam.status}</span></div>)}
               </div>
             </div>
-          </div>
+          )}
         </section>
       )}
+
     </div>
   )
 }
