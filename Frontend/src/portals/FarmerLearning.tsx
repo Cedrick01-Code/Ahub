@@ -786,7 +786,16 @@ export function FarmerLearning({ role, announce }: LearningProps) {
               Only released exams in their open window appear here.
             </p>
             {activeExam ? (
-              <div className="mt-4 rounded-xl bg-emerald-50 p-4">
+              <div
+                className="mt-4 rounded-xl bg-emerald-50 p-4 select-none"
+                onCopy={(event) => event.preventDefault()}
+                onCut={(event) => event.preventDefault()}
+                onContextMenu={(event) => event.preventDefault()}
+                onKeyDown={(event) => {
+                  if ((event.ctrlKey || event.metaKey) && ["c", "x", "p", "s"].includes(event.key.toLowerCase())) event.preventDefault()
+                }}
+                tabIndex={0}
+              >
                 <p className="text-xs font-semibold">
                   Attempt active · server deadline{" "}
                   {new Date(activeExam.deadlineAt).toLocaleTimeString()}
