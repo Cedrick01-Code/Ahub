@@ -7,6 +7,7 @@
     "nodejs_compat"
   ],
   "vars": {
+    "FIREBASE_PROJECT_ID": "ahub-e0257",
     "VAPID_PUBLIC_KEY": "BHe18L276bgSYX135wSkoiavR0GpeB2YLWJBfYLOB7bZDqIZooRAQ58XxUtsNP5t8L2aGayjLXhw4loMDZvSi4c",
     "VAPID_SUBJECT": "mailto:admin@ahub.rw"
   },
