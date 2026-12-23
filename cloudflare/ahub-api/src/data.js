@@ -666,7 +666,11 @@ export async function handleData(request,env,user,path){
  if(match.group==="operations"&&resource==="favorites"){
   if(user.portal!=="customer")return fail("Only customer accounts can manage favorites.",403);
   const productId=id;
-  if(method==="GET"){const rows=await env.DB.prepare("SELECT p.*,f.created_at AS favorited_at FROM favorites f JOIN products p ON p.id=f.product_id WHERE f.customer_id=? ORDER BY f.created_at DESC").bind(user.id).all();return json({data:rows.results||[]});}
+  if(method==="GET"){
+   const rows=await env.DB.prepare("SELECT p.*,f.created_at AS favorited_at,u.full_name AS farmer_name,u.sector,u.district,u.province FROM favorites f JOIN products p ON p.id=f.product_id JOIN users u ON u.id=p.farmer_id WHERE f.customer_id=? ORDER BY f.created_at DESC").bind(user.id).all();
+   const data=(rows.results||[]).map(x=>{const meta=parse(x.metadata_json),images=Array.isArray(meta.images)?meta.images:[];return {...meta,...x,_id:x.id,id:x.id,images,imageUrl:meta.imageUrl||images[0]?.url||"",farmerId:{_id:x.farmer_id,fullName:x.farmer_name||"Farmer",sector:x.sector||"",district:x.district||"",province:x.province||""}};});
+   return json({data});
+  }
   if(productId&&method==="PUT"){await env.DB.prepare("INSERT OR IGNORE INTO favorites(customer_id,product_id) SELECT ?,id FROM products WHERE id=? AND status IN ('active','available')").bind(user.id,productId).run();return json({data:{productId,saved:true}});}
   if(productId&&method==="DELETE"){await env.DB.prepare("DELETE FROM favorites WHERE customer_id=? AND product_id=?").bind(user.id,productId).run();return json({data:{productId,saved:false}});}
  }
