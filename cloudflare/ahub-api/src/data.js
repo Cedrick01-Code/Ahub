@@ -676,7 +676,7 @@ export async function handleData(request,env,user,path){
     const keys=source.map((q,i)=>({_id:String(q._id||q.id||("q"+i)),type:String(q.type||"single_choice"),answerKey:q.answerKey??q.correctAnswer??q.correctAnswers??null,marks:Math.max(0,Number(q.marks)||1)}));
     const questions=shuffle(source.map((q,i)=>{const base={_id:String(q._id||q.id||("q"+i)),prompt:String(q.prompt||q.question||""),type:String(q.type||"single_choice"),marks:Math.max(0,Number(q.marks)||1)};if(base.type==="matching"){const pairs=Array.isArray(q.pairs)?q.pairs:[];return {...base,leftItems:shuffle(pairs.map(x=>String(x.left||""))),options:shuffle(pairs.map(x=>String(x.right||"")))};}if(base.type==="ordering"){const items=shuffle(Array.isArray(q.items)?q.items:(q.options||[]));return {...base,items,options:items};}return {...base,options:config.shuffleOptions===false?(q.options||[]):shuffle(q.options||[])};}));
     const snapshot={answers:{},keys,questionSnapshot:questions,startedAt,deadlineAt,stage,passMark:70,examTitle:exam.title||config.title||"Examination",autoSubmitted:false};
-    await env.DB.prepare("INSERT INTO learning_attempts(id,user_id,exam_id,status,data_json,created_at,updated_at) VALUES(?,?,?,'in_progress',?,?,?)").bind(attemptId,user.id,id,JSON.stringify(snapshot),startedAt,startedAt).run();
+    await env.DB.prepare("INSERT INTO learning_attempts(id,user_id,exam_id,status,data_json,created_at,updated_at) VALUES(?,?,?,'in_progress',?,?,?)").bind(attemptId,user.id,exam.id,JSON.stringify(snapshot),startedAt,startedAt).run();
     return json({data:{id:attemptId,examId:id,status:"in_progress",questions,startedAt,deadlineAt,serverNow:startedAt,offlineAllowed:true}},201);
    }
   }
