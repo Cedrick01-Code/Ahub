@@ -23,7 +23,7 @@ The Worker uses bcrypt-compatible password hashes, signed JWTs, D1-backed sessio
 - Sector farmer lists, crop/livestock monitoring, inspections and reports
 - Conversations, messages, notifications and announcements
 - Gemini-first AI assistant with Workers AI fallback and conversation history
-- Weather forecasts and general GDD/ET0/water-balance indicators through Open-Meteo
+- Open-Meteo current forecasts plus WeatherAPI field agriculture and historical-weather endpoints (the latter require an eligible Business/Enterprise WeatherAPI subscription)
 
 Unsupported legacy collections are retained in `legacy_documents` so that no source records are silently discarded.
 
