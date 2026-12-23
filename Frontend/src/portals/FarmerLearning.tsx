@@ -32,7 +32,7 @@ import {
   type OutboxItem,
 } from "../lib/learningOutbox"
 import { SectorLearningTools } from "./SectorLearningTools"
-import { saveOfflineExam, getActiveOfflineExam, deleteOfflineExam } from "../lib/offlineExamStore"
+import { saveOfflineExam, getActiveOfflineExam, getPendingOfflineExamIds, deleteOfflineExam } from "../lib/offlineExamStore"
 
 type LearningProps = {
   role: "farmer" | "sector" | "district" | "province" | "rab"
@@ -110,8 +110,10 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
   const [outbox, setOutbox] = useState<OutboxItem[]>([])
   const [exams, setExams] = useState<LearningExam[]>([])
   const [examAttempts, setExamAttempts] = useState<LearningExamAttempt[]>([])
+  const [pendingOfflineExamIds, setPendingOfflineExamIds] = useState<string[]>([])
   const [activeExam, setActiveExam] = useState<{
     id: string
+    examId: string
     questions: LearningExam["questions"]
     deadlineAt: string
   } | null>(null)
@@ -276,7 +278,7 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
     if (role !== "farmer" || activeExam) return
     void getActiveOfflineExam(userId).then((saved) => {
       if (saved) {
-        setActiveExam({ id: saved.attemptId, questions: saved.questions, deadlineAt: saved.deadlineAt })
+        setActiveExam({ id: saved.attemptId, examId: saved.examId, questions: saved.questions, deadlineAt: saved.deadlineAt })
         setExamAnswers(saved.answers || {})
       }
     }).catch(() => {})
@@ -382,6 +384,7 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
       const result = await learningApi<{
         data: {
           id: string
+          examId: string
           status?: string
           percentage?: number
           score?: number
@@ -417,7 +420,7 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
     const nextAnswers = { ...examAnswers, [questionId]: value }
     setExamAnswers(nextAnswers)
     try {
-      await saveOfflineExam({ userId, attemptId: activeExam.id, examId: activeExam.id, questions: activeExam.questions, deadlineAt: activeExam.deadlineAt, answers: nextAnswers, updatedAt: new Date().toISOString(), status: "active" })
+      await saveOfflineExam({ userId, attemptId: activeExam.id, examId: activeExam.examId, questions: activeExam.questions, deadlineAt: activeExam.deadlineAt, answers: nextAnswers, updatedAt: new Date().toISOString(), status: "active" })
     } catch (error) {
       if (!navigator.onLine) {
         announce(error instanceof Error ? error.message : "Encrypted offline answer storage is unavailable.")
@@ -481,7 +484,7 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
       const snapshot = latest.activeExam
       if (!snapshot || snapshot.id !== attemptId || latest.userId !== userId || submitInFlight.current) return
       submitInFlight.current = true
-      void saveOfflineExam({ userId, attemptId, examId: attemptId, questions: snapshot.questions, deadlineAt: snapshot.deadlineAt, answers: latest.examAnswers, updatedAt: new Date().toISOString(), status: "submitted" }).catch(() => {}).then(async () => {
+      void saveOfflineExam({ userId, attemptId, examId: snapshot.examId, questions: snapshot.questions, deadlineAt: snapshot.deadlineAt, answers: latest.examAnswers, updatedAt: new Date().toISOString(), status: "submitted" }).catch(() => {}).then(async () => {
         const result = await learningApi<{ queued?: boolean }>(`/attempts/${attemptId}/submit`, "POST", { answers: latest.examAnswers, offlineCapturedAt: new Date().toISOString() })
         if (!result.queued) await deleteOfflineExam(attemptId)
       }).catch(() => { submitInFlight.current = false })
