@@ -377,11 +377,20 @@ export function FarmerLearning({ role, announce }: LearningProps) {
       const result = await learningApi<{
         data: {
           id: string
+          status?: string
+          percentage?: number
+          score?: number
           questions: LearningExam["questions"]
           answers?: Record<string, string | string[] | Record<string, string>>
           deadlineAt: string
         }
       }>(`/exams/${exam._id}/start`, "POST", {})
+      if (result.data.status === "graded") {
+        const history = await learningApi<{ data: LearningExamAttempt[] }>("/attempts")
+        setExamAttempts(history.data || [])
+        announce(`The examination deadline had passed. Your saved answers were automatically marked: ${Number(result.data.percentage ?? result.data.score ?? 0).toFixed(1)}%.`)
+        return
+      }
       setActiveExam(result.data)
       const restoredAnswers = result.data.answers || {}
       setExamAnswers(restoredAnswers)
