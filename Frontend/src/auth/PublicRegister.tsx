@@ -2,7 +2,7 @@ import React, { useState } from "react"
 import { ArrowRight } from "lucide-react"
 import { Navbar } from "../components/Navbar"
 import { ChatbotWidget } from "../components/ChatbotWidget"
-import { exchangeFirebaseToken, firebaseRegister, firebaseSendVerification } from "../lib/firebaseAuth"
+import { exchangeFirebaseToken, firebaseRegister } from "../lib/firebaseAuth"
 import {
   getDistrictsWithProvince,
   getProvinceForDistrict,
