@@ -97,6 +97,7 @@ export async function deleteOfflineExam(attemptId: string) {
   } finally { db.close() }
 }
 export async function getActiveOfflineExam(userId?: string) {
+  if (!userId) return undefined
   const db = await openDb()
   try {
     const values = await new Promise<StoredExam[]>((resolve, reject) => {
@@ -104,7 +105,7 @@ export async function getActiveOfflineExam(userId?: string) {
       request.onsuccess = () => resolve(request.result || [])
       request.onerror = () => reject(request.error)
     })
-    const active = values.filter((item) => item.status === "active" && (!userId || item.userId === userId)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    const active = values.filter((item) => item.status === "active" && item.userId === userId).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     return active[0] ? await decryptExam(db, active[0]) : undefined
   } finally { db.close() }
 }
