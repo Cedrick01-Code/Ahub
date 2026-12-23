@@ -33,6 +33,12 @@ export const queueLearningRequest = async (
     tx.onerror = () => reject(tx.error)
   })
   db.close()
+  if ("serviceWorker" in navigator) {
+    void navigator.serviceWorker.ready.then((registration) => {
+      const sync = (registration as ServiceWorkerRegistration & { sync?: { register: (tag: string) => Promise<void> } }).sync
+      return sync?.register("ahub-learning-sync")
+    }).catch(() => {})
+  }
 }
 
 export const readLearningOutbox = async (): Promise<OutboxItem[]> => {
