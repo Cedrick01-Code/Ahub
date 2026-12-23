@@ -469,7 +469,7 @@ var require_bcrypt = __commonJS({
           }
         };
         utfx2.decodeUTF8 = function(src, dst) {
-          var a, b, c, d, fail2 = /* @__PURE__ */ __name(function(b2) {
+          var a, b, c, d, fail3 = /* @__PURE__ */ __name(function(b2) {
             b2 = b2.slice(0, b2.indexOf(null));
             var err = Error(b2.toString());
             err.name = "TruncatedError";
@@ -480,11 +480,11 @@ var require_bcrypt = __commonJS({
             if ((a & 128) === 0)
               dst(a);
             else if ((a & 224) === 192)
-              (b = src()) === null && fail2([a, b]), dst((a & 31) << 6 | b & 63);
+              (b = src()) === null && fail3([a, b]), dst((a & 31) << 6 | b & 63);
             else if ((a & 240) === 224)
-              ((b = src()) === null || (c = src()) === null) && fail2([a, b, c]), dst((a & 15) << 12 | (b & 63) << 6 | c & 63);
+              ((b = src()) === null || (c = src()) === null) && fail3([a, b, c]), dst((a & 15) << 12 | (b & 63) << 6 | c & 63);
             else if ((a & 248) === 240)
-              ((b = src()) === null || (c = src()) === null || (d = src()) === null) && fail2([a, b, c, d]), dst((a & 7) << 18 | (b & 63) << 12 | (c & 63) << 6 | d & 63);
+              ((b = src()) === null || (c = src()) === null || (d = src()) === null) && fail3([a, b, c, d]), dst((a & 7) << 18 | (b & 63) << 12 | (c & 63) << 6 | d & 63);
             else throw RangeError("Illegal starting byte: " + a);
           }
         };
@@ -3183,7 +3183,299 @@ var SignJWT = class extends ProduceJWT {
   }
 };
 
+// node_modules/jose/dist/browser/jwks/local.js
+function getKtyFromAlg(alg) {
+  switch (typeof alg === "string" && alg.slice(0, 2)) {
+    case "RS":
+    case "PS":
+      return "RSA";
+    case "ES":
+      return "EC";
+    case "Ed":
+      return "OKP";
+    default:
+      throw new JOSENotSupported('Unsupported "alg" value for a JSON Web Key Set');
+  }
+}
+__name(getKtyFromAlg, "getKtyFromAlg");
+function isJWKSLike(jwks) {
+  return jwks && typeof jwks === "object" && Array.isArray(jwks.keys) && jwks.keys.every(isJWKLike);
+}
+__name(isJWKSLike, "isJWKSLike");
+function isJWKLike(key) {
+  return isObject(key);
+}
+__name(isJWKLike, "isJWKLike");
+function clone(obj) {
+  if (typeof structuredClone === "function") {
+    return structuredClone(obj);
+  }
+  return JSON.parse(JSON.stringify(obj));
+}
+__name(clone, "clone");
+var LocalJWKSet = class {
+  static {
+    __name(this, "LocalJWKSet");
+  }
+  constructor(jwks) {
+    this._cached = /* @__PURE__ */ new WeakMap();
+    if (!isJWKSLike(jwks)) {
+      throw new JWKSInvalid("JSON Web Key Set malformed");
+    }
+    this._jwks = clone(jwks);
+  }
+  async getKey(protectedHeader, token) {
+    const { alg, kid } = { ...protectedHeader, ...token?.header };
+    const kty = getKtyFromAlg(alg);
+    const candidates = this._jwks.keys.filter((jwk2) => {
+      let candidate = kty === jwk2.kty;
+      if (candidate && typeof kid === "string") {
+        candidate = kid === jwk2.kid;
+      }
+      if (candidate && typeof jwk2.alg === "string") {
+        candidate = alg === jwk2.alg;
+      }
+      if (candidate && typeof jwk2.use === "string") {
+        candidate = jwk2.use === "sig";
+      }
+      if (candidate && Array.isArray(jwk2.key_ops)) {
+        candidate = jwk2.key_ops.includes("verify");
+      }
+      if (candidate) {
+        switch (alg) {
+          case "ES256":
+            candidate = jwk2.crv === "P-256";
+            break;
+          case "ES256K":
+            candidate = jwk2.crv === "secp256k1";
+            break;
+          case "ES384":
+            candidate = jwk2.crv === "P-384";
+            break;
+          case "ES512":
+            candidate = jwk2.crv === "P-521";
+            break;
+          case "Ed25519":
+            candidate = jwk2.crv === "Ed25519";
+            break;
+          case "EdDSA":
+            candidate = jwk2.crv === "Ed25519" || jwk2.crv === "Ed448";
+            break;
+        }
+      }
+      return candidate;
+    });
+    const { 0: jwk, length } = candidates;
+    if (length === 0) {
+      throw new JWKSNoMatchingKey();
+    }
+    if (length !== 1) {
+      const error = new JWKSMultipleMatchingKeys();
+      const { _cached } = this;
+      error[Symbol.asyncIterator] = async function* () {
+        for (const jwk2 of candidates) {
+          try {
+            yield await importWithAlgCache(_cached, jwk2, alg);
+          } catch {
+          }
+        }
+      };
+      throw error;
+    }
+    return importWithAlgCache(this._cached, jwk, alg);
+  }
+};
+async function importWithAlgCache(cache, jwk, alg) {
+  const cached = cache.get(jwk) || cache.set(jwk, {}).get(jwk);
+  if (cached[alg] === void 0) {
+    const key = await importJWK({ ...jwk, ext: true }, alg);
+    if (key instanceof Uint8Array || key.type !== "public") {
+      throw new JWKSInvalid("JSON Web Key Set members must be public keys");
+    }
+    cached[alg] = key;
+  }
+  return cached[alg];
+}
+__name(importWithAlgCache, "importWithAlgCache");
+function createLocalJWKSet(jwks) {
+  const set = new LocalJWKSet(jwks);
+  const localJWKSet = /* @__PURE__ */ __name(async (protectedHeader, token) => set.getKey(protectedHeader, token), "localJWKSet");
+  Object.defineProperties(localJWKSet, {
+    jwks: {
+      value: /* @__PURE__ */ __name(() => clone(set._jwks), "value"),
+      enumerable: true,
+      configurable: false,
+      writable: false
+    }
+  });
+  return localJWKSet;
+}
+__name(createLocalJWKSet, "createLocalJWKSet");
+
+// node_modules/jose/dist/browser/runtime/fetch_jwks.js
+var fetchJwks = /* @__PURE__ */ __name(async (url, timeout, options) => {
+  let controller;
+  let id2;
+  let timedOut = false;
+  if (typeof AbortController === "function") {
+    controller = new AbortController();
+    id2 = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeout);
+  }
+  const response2 = await fetch(url.href, {
+    signal: controller ? controller.signal : void 0,
+    redirect: "manual",
+    headers: options.headers
+  }).catch((err) => {
+    if (timedOut)
+      throw new JWKSTimeout();
+    throw err;
+  });
+  if (id2 !== void 0)
+    clearTimeout(id2);
+  if (response2.status !== 200) {
+    throw new JOSEError("Expected 200 OK from the JSON Web Key Set HTTP response");
+  }
+  try {
+    return await response2.json();
+  } catch {
+    throw new JOSEError("Failed to parse the JSON Web Key Set HTTP response as JSON");
+  }
+}, "fetchJwks");
+var fetch_jwks_default = fetchJwks;
+
+// node_modules/jose/dist/browser/jwks/remote.js
+function isCloudflareWorkers() {
+  return typeof WebSocketPair !== "undefined" || typeof navigator !== "undefined" && true || typeof EdgeRuntime !== "undefined" && EdgeRuntime === "vercel";
+}
+__name(isCloudflareWorkers, "isCloudflareWorkers");
+var USER_AGENT;
+if (typeof navigator === "undefined" || !"Cloudflare-Workers"?.startsWith?.("Mozilla/5.0 ")) {
+  const NAME = "jose";
+  const VERSION = "v5.10.0";
+  USER_AGENT = `${NAME}/${VERSION}`;
+}
+var jwksCache = /* @__PURE__ */ Symbol();
+function isFreshJwksCache(input, cacheMaxAge) {
+  if (typeof input !== "object" || input === null) {
+    return false;
+  }
+  if (!("uat" in input) || typeof input.uat !== "number" || Date.now() - input.uat >= cacheMaxAge) {
+    return false;
+  }
+  if (!("jwks" in input) || !isObject(input.jwks) || !Array.isArray(input.jwks.keys) || !Array.prototype.every.call(input.jwks.keys, isObject)) {
+    return false;
+  }
+  return true;
+}
+__name(isFreshJwksCache, "isFreshJwksCache");
+var RemoteJWKSet = class {
+  static {
+    __name(this, "RemoteJWKSet");
+  }
+  constructor(url, options) {
+    if (!(url instanceof URL)) {
+      throw new TypeError("url must be an instance of URL");
+    }
+    this._url = new URL(url.href);
+    this._options = { agent: options?.agent, headers: options?.headers };
+    this._timeoutDuration = typeof options?.timeoutDuration === "number" ? options?.timeoutDuration : 5e3;
+    this._cooldownDuration = typeof options?.cooldownDuration === "number" ? options?.cooldownDuration : 3e4;
+    this._cacheMaxAge = typeof options?.cacheMaxAge === "number" ? options?.cacheMaxAge : 6e5;
+    if (options?.[jwksCache] !== void 0) {
+      this._cache = options?.[jwksCache];
+      if (isFreshJwksCache(options?.[jwksCache], this._cacheMaxAge)) {
+        this._jwksTimestamp = this._cache.uat;
+        this._local = createLocalJWKSet(this._cache.jwks);
+      }
+    }
+  }
+  coolingDown() {
+    return typeof this._jwksTimestamp === "number" ? Date.now() < this._jwksTimestamp + this._cooldownDuration : false;
+  }
+  fresh() {
+    return typeof this._jwksTimestamp === "number" ? Date.now() < this._jwksTimestamp + this._cacheMaxAge : false;
+  }
+  async getKey(protectedHeader, token) {
+    if (!this._local || !this.fresh()) {
+      await this.reload();
+    }
+    try {
+      return await this._local(protectedHeader, token);
+    } catch (err) {
+      if (err instanceof JWKSNoMatchingKey) {
+        if (this.coolingDown() === false) {
+          await this.reload();
+          return this._local(protectedHeader, token);
+        }
+      }
+      throw err;
+    }
+  }
+  async reload() {
+    if (this._pendingFetch && isCloudflareWorkers()) {
+      this._pendingFetch = void 0;
+    }
+    const headers = new Headers(this._options.headers);
+    if (USER_AGENT && !headers.has("User-Agent")) {
+      headers.set("User-Agent", USER_AGENT);
+      this._options.headers = Object.fromEntries(headers.entries());
+    }
+    this._pendingFetch || (this._pendingFetch = fetch_jwks_default(this._url, this._timeoutDuration, this._options).then((json4) => {
+      this._local = createLocalJWKSet(json4);
+      if (this._cache) {
+        this._cache.uat = Date.now();
+        this._cache.jwks = json4;
+      }
+      this._jwksTimestamp = Date.now();
+      this._pendingFetch = void 0;
+    }).catch((err) => {
+      this._pendingFetch = void 0;
+      throw err;
+    }));
+    await this._pendingFetch;
+  }
+};
+function createRemoteJWKSet(url, options) {
+  const set = new RemoteJWKSet(url, options);
+  const remoteJWKSet = /* @__PURE__ */ __name(async (protectedHeader, token) => set.getKey(protectedHeader, token), "remoteJWKSet");
+  Object.defineProperties(remoteJWKSet, {
+    coolingDown: {
+      get: /* @__PURE__ */ __name(() => set.coolingDown(), "get"),
+      enumerable: true,
+      configurable: false
+    },
+    fresh: {
+      get: /* @__PURE__ */ __name(() => set.fresh(), "get"),
+      enumerable: true,
+      configurable: false
+    },
+    reload: {
+      value: /* @__PURE__ */ __name(() => set.reload(), "value"),
+      enumerable: true,
+      configurable: false,
+      writable: false
+    },
+    reloading: {
+      get: /* @__PURE__ */ __name(() => !!set._pendingFetch, "get"),
+      enumerable: true,
+      configurable: false
+    },
+    jwks: {
+      value: /* @__PURE__ */ __name(() => set._local?.jwks(), "value"),
+      enumerable: true,
+      configurable: false,
+      writable: false
+    }
+  });
+  return remoteJWKSet;
+}
+__name(createRemoteJWKSet, "createRemoteJWKSet");
+
 // src/auth.js
+var firebaseJwks = createRemoteJWKSet(new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"));
 var PORTALS = {
   rab: { label: "RAB Admin", parent: "nsg", approval: false, mfa: false, official: true },
   province: { label: "Province Veterinary", parent: "rab", approval: false, mfa: false, official: true },
@@ -3211,6 +3503,36 @@ var jsonBody = /* @__PURE__ */ __name(async (request) => {
     return null;
   }
 }, "jsonBody");
+async function verifyFirebaseIdentity(idToken, env) {
+  const projectId = clean(env.FIREBASE_PROJECT_ID) || "ahub-e0257";
+  if (!idToken || typeof idToken !== "string" || idToken.length > 12e3) throw new Error("A valid Firebase ID token is required.");
+  const { payload } = await jwtVerify(idToken, firebaseJwks, {
+    issuer: "https://securetoken.google.com/" + projectId,
+    audience: projectId,
+    algorithms: ["RS256"],
+    clockTolerance: 5
+  });
+  if (!payload.sub || typeof payload.sub !== "string" || payload.sub.length > 128) throw new Error("Invalid Firebase account identity.");
+  if (typeof payload.email !== "string" || !payload.email_verified && payload.email_verified !== false) throw new Error("Firebase token does not contain a valid email.");
+  return { uid: payload.sub, email: payload.email.toLowerCase(), emailVerified: payload.email_verified === true };
+}
+__name(verifyFirebaseIdentity, "verifyFirebaseIdentity");
+async function sendWelcomeEmail(env, user) {
+  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) return false;
+  try {
+    await sendEmail(env, {
+      to: user.email,
+      subject: "Welcome to AHub",
+      text: "Hello " + user.full_name + ",\n\nYour AHub " + user.portal + " account has been created. Verify your email using the separate Firebase verification message before signing in.\n\nAHub \u2014 Rwanda agriculture and marketplace platform.",
+      html: "<p>Hello " + String(user.full_name).replace(/[&<>"]/g, "") + ",</p><p>Your AHub " + user.portal + " account has been created. Verify your email using the separate Firebase verification message before signing in.</p><p>AHub \u2014 Rwanda agriculture and marketplace platform.</p>"
+    });
+    return true;
+  } catch (error) {
+    console.error("AHub welcome email failed:", String(error?.message || error));
+    return false;
+  }
+}
+__name(sendWelcomeEmail, "sendWelcomeEmail");
 async function issueSession(user, request, env) {
   const sid = id();
   const persistentPortal = user.portal === "farmer" || user.portal === "customer";
@@ -3273,6 +3595,97 @@ async function handleAuth(request, env, pathname) {
   if (method === "GET" && pathname === "/api/auth/roles") {
     return response({ portals: Object.entries(PORTALS).map(([key, value]) => ({ key, label: value.label, requiresApproval: value.approval, requiresMfa: value.mfa, isOfficial: value.official })) });
   }
+  if (env.ENVIRONMENT !== "test" && method === "POST" && [
+    "/api/auth/register",
+    "/api/auth/activate",
+    "/api/auth/email/verify",
+    "/api/auth/email/resend-verification",
+    "/api/auth/password/forgot",
+    "/api/auth/password/reset"
+  ].includes(pathname)) {
+    return bad("This legacy authentication endpoint is retired. Use Firebase Authentication from the AHub sign-in and registration screens.", 410);
+  }
+  if (method === "POST" && pathname === "/api/auth/firebase/register") {
+    const body = await jsonBody(request);
+    if (!body) return bad("A valid JSON request body is required.");
+    let identity;
+    try {
+      identity = await verifyFirebaseIdentity(clean(body.idToken), env);
+    } catch (error) {
+      return bad(error.message || "Firebase identity could not be verified.", 401);
+    }
+    const profile = body.profile && typeof body.profile === "object" ? body.profile : {};
+    const portal = clean(profile.role).toLowerCase();
+    const fullName = clean(profile.fullName), phone = clean(profile.phone);
+    if (!PORTALS[portal] || portal === "nsg") return bad("Choose a supported public or official portal.");
+    if (!fullName || !phone || phone.length < 7 || phone.length > 24) return bad("Full name and a valid phone number are required.");
+    if (clean(profile.email).toLowerCase() && clean(profile.email).toLowerCase() !== identity.email) return bad("The Firebase email does not match the registration email.", 409);
+    if (["rab", "province", "district", "sector"].includes(portal) && !clean(profile.position)) return bad("Position / Role Title is required for official accounts.");
+    const province = clean(profile.province), district = clean(profile.district), sector = clean(profile.sector);
+    if (portal === "province" && !province) return bad("Select a province.");
+    if (portal === "district" && (!province || !district)) return bad("Select a province and district.");
+    if (portal === "sector" && (!province || !district || !sector)) return bad("Select a province, district and sector.");
+    if (portal === "farmer" && (!province || !district || !sector)) return bad("Select your province, district and sector.");
+    const byFirebase = await env.DB.prepare("SELECT * FROM users WHERE firebase_uid=? LIMIT 1").bind(identity.uid).first();
+    if (byFirebase && byFirebase.portal !== portal) return bad("This Firebase account is already linked to a different AHub portal.", 409);
+    const byEmail = await env.DB.prepare("SELECT * FROM users WHERE lower(email)=lower(?) AND portal=? LIMIT 1").bind(identity.email, portal).first();
+    if (byEmail && byEmail.firebase_uid && byEmail.firebase_uid !== identity.uid) return bad("This email is already linked to another Firebase identity.", 409);
+    const phoneOwner = await env.DB.prepare("SELECT id FROM users WHERE phone=? AND id!=? LIMIT 1").bind(phone, byEmail?.id || byFirebase?.id || "").first();
+    if (phoneOwner) return bad("This phone number is already used by another AHub account.", 409);
+    const timestamp = now(), userId = byFirebase?.id || byEmail?.id || id();
+    if (byFirebase || byEmail) {
+      await env.DB.prepare("UPDATE users SET firebase_uid=?,full_name=?,phone=?,email_verified=?,status=CASE WHEN status='pending_approval' THEN 'active' ELSE status END,updated_at=? WHERE id=?").bind(identity.uid, fullName, phone, identity.emailVerified ? 1 : 0, timestamp, userId).run();
+    } else {
+      const passwordHash = await import_bcryptjs.default.hash(Array.from(crypto.getRandomValues(new Uint8Array(32))).map((x) => x.toString(16).padStart(2, "0")).join(""), 10);
+      await env.DB.prepare("INSERT INTO users(id,firebase_uid,full_name,email,phone,password_hash,portal,role,status,region_scope,organization,position,province,district,sector,customer_type,mfa_enabled,email_verified,token_version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?, 'active',?,?,?,?,?,?,?,0,?,0,?,?)").bind(userId, identity.uid, fullName, identity.email, phone, passwordHash, portal, portal, clean(profile.regionScope), clean(profile.organization), clean(profile.position), province, district, sector, clean(profile.customerType), identity.emailVerified ? 1 : 0, timestamp, timestamp).run();
+    }
+    const user = await env.DB.prepare("SELECT id,full_name,email,portal FROM users WHERE id=?").bind(userId).first();
+    await sendWelcomeEmail(env, user);
+    return response({ message: identity.emailVerified ? "AHub account linked successfully." : "Account created. Verify the Firebase email message before signing in.", userId, portal, verificationRequired: !identity.emailVerified, emailVerified: identity.emailVerified }, 201);
+  }
+  if (method === "POST" && pathname === "/api/auth/firebase/login") {
+    const body = await jsonBody(request);
+    if (!body) return bad("A valid JSON request body is required.");
+    let identity;
+    try {
+      identity = await verifyFirebaseIdentity(clean(body.idToken), env);
+    } catch (error) {
+      return bad(error.message || "Firebase sign-in could not be verified.", 401);
+    }
+    if (!identity.emailVerified) return bad("Verify your email address using the Firebase verification link, then sign in again.", 403);
+    const portal = clean(body.portal).toLowerCase();
+    let user = await env.DB.prepare("SELECT * FROM users WHERE firebase_uid=? AND lower(email)=lower(?) AND portal=? LIMIT 1").bind(identity.uid, identity.email, portal).first();
+    if (!user) {
+      const legacy = await env.DB.prepare("SELECT * FROM users WHERE lower(email)=lower(?) AND portal=? AND (firebase_uid IS NULL OR firebase_uid='') LIMIT 1").bind(identity.email, portal).first();
+      if (legacy) {
+        await env.DB.prepare("UPDATE users SET firebase_uid=?,email_verified=1,updated_at=? WHERE id=? AND (firebase_uid IS NULL OR firebase_uid='')").bind(identity.uid, now(), legacy.id).run();
+        user = { ...legacy, firebase_uid: identity.uid, email_verified: 1 };
+      }
+    }
+    if (!user) return bad("Your Firebase account is not linked to this AHub portal. Complete registration first.", 404);
+    if (user.status !== "active") return bad("This AHub account is not active.", 403);
+    if (user.locked_until && new Date(user.locked_until).getTime() > Date.now()) return bad("This account is temporarily locked. Try again later.", 423);
+    await env.DB.prepare("UPDATE users SET email_verified=1,failed_login_attempts=0,locked_until=NULL,updated_at=? WHERE id=?").bind(now(), user.id).run();
+    const fresh = { ...user, email_verified: 1 };
+    return response(await issueSession(fresh, request, env));
+  }
+  if (method === "POST" && pathname === "/api/auth/firebase/password-reset") {
+    const body = await jsonBody(request);
+    if (!body) return bad("A valid JSON request body is required.");
+    let identity;
+    try {
+      identity = await verifyFirebaseIdentity(clean(body.idToken), env);
+    } catch (error) {
+      return bad(error.message || "Firebase identity could not be verified.", 401);
+    }
+    if (!identity.emailVerified) return bad("Verify your email before continuing.", 403);
+    const user = await env.DB.prepare("SELECT * FROM users WHERE firebase_uid=? AND lower(email)=lower(?) LIMIT 1").bind(identity.uid, identity.email).first();
+    if (!user) return bad("AHub account was not found.", 404);
+    await env.DB.prepare("UPDATE sessions SET status='revoked',revoked_at=? WHERE user_id=? AND status='active'").bind(now(), user.id).run();
+    await env.DB.prepare("UPDATE users SET email_verified=1,token_version=token_version+1,updated_at=? WHERE id=?").bind(now(), user.id).run();
+    const fresh = { ...user, token_version: Number(user.token_version || 0) + 1, email_verified: 1 };
+    return response(await issueSession(fresh, request, env));
+  }
   if (method === "POST" && pathname === "/api/auth/register") {
     const body = await jsonBody(request);
     if (!body) return bad("A valid JSON request body is required.");
@@ -3328,6 +3741,7 @@ async function handleAuth(request, env, pathname) {
     if (!user) return bad("Invalid credentials or your account is not active.", 401);
     if (user.locked_until && new Date(user.locked_until).getTime() > Date.now()) return bad("This account is temporarily locked. Try again later.", 423);
     if (user.status !== "active") return bad("This account is not active yet. Please complete its approval process.", 403);
+    if (portal !== "nsg" && Number(user.email_verified || 0) !== 1) return bad("Verify your email using the Firebase verification link before signing in.", 403);
     if (!await import_bcryptjs.default.compare(password, user.password_hash)) {
       const attempts = Number(user.failed_login_attempts || 0) + 1;
       const lockedUntil = attempts >= 5 ? new Date(Date.now() + 15 * 6e4).toISOString() : null;
@@ -3417,7 +3831,7 @@ async function handleAuth(request, env, pathname) {
     return response({ message: "Signed out successfully." });
   }
   if (method === "GET" && pathname === "/api/auth/email/status") {
-    return response({ configured: false, enabled: false, paused: true, provider: null, delivery: null });
+    return response({ configured: !!env.FIREBASE_PROJECT_ID, enabled: true, paused: false, provider: "firebase", transactionalEmailProvider: env.RESEND_API_KEY && env.EMAIL_FROM ? "resend" : "resend_sender_not_configured", mfaEnabled: false });
   }
   const suspendRoute = pathname.match(new RegExp("^/api/auth/users/([^/]+)/suspend$"));
   if (method === "POST" && suspendRoute) {
@@ -3586,18 +4000,441 @@ async function notifyUserDevices(env, userId, payload) {
 }
 __name(notifyUserDevices, "notifyUserDevices");
 
-// src/data.js
+// src/workflows.js
 var json = /* @__PURE__ */ __name((data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } }), "json");
 var fail = /* @__PURE__ */ __name((message2, status = 400) => json({ message: message2 }, status), "fail");
-var stamp = /* @__PURE__ */ __name(() => (/* @__PURE__ */ new Date()).toISOString(), "stamp");
 var uid = /* @__PURE__ */ __name(() => crypto.randomUUID(), "uid");
-var parse2 = /* @__PURE__ */ __name((s) => {
+var stamp = /* @__PURE__ */ __name(() => (/* @__PURE__ */ new Date()).toISOString(), "stamp");
+var parse2 = /* @__PURE__ */ __name((value) => {
+  try {
+    return JSON.parse(value || "{}");
+  } catch {
+    return {};
+  }
+}, "parse");
+var officers = ["sector", "district", "province", "rab"];
+function inScope(user, row) {
+  if (["rab", "nsg"].includes(user.portal)) return true;
+  if (user.portal === "province") return !!user.province && row.province === user.province;
+  if (user.portal === "district") return !!user.province && !!user.district && row.province === user.province && row.district === user.district;
+  if (user.portal === "sector") return !!user.province && !!user.district && !!user.sector && row.province === user.province && row.district === user.district && row.sector === user.sector;
+  return false;
+}
+__name(inScope, "inScope");
+async function notify(env, userId, type, title, message2, url) {
+  const id2 = uid(), time = stamp();
+  await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,?,?,?)").bind(id2, userId, type, JSON.stringify({ title, message: message2 }), time).run();
+  await notifyUserDevices(env, userId, { title, body: message2, url, tag: type + "-" + id2 });
+  const user = await env.DB.prepare("SELECT email,full_name FROM users WHERE id=?").bind(userId).first();
+  if (user?.email && env.RESEND_API_KEY && env.EMAIL_FROM) {
+    try {
+      const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { authorization: "Bearer " + env.RESEND_API_KEY, "content-type": "application/json" }, body: JSON.stringify({ from: env.EMAIL_FROM, to: [user.email], subject: title, text: "Hello " + user.full_name + ",\n\n" + message2 + "\n\nAHub \u2014 Rwanda agriculture and marketplace." }) });
+      if (!r.ok) console.error("Resend workflow notification failed", r.status, (await r.text()).slice(0, 160));
+    } catch (error) {
+      console.error("Resend workflow notification failed", String(error?.message || error));
+    }
+  }
+}
+__name(notify, "notify");
+async function handleWorkflow(request, env, user, resource, id2, action, payload) {
+  const method = request.method, now2 = stamp();
+  if (resource === "market/demand") {
+    if (method === "POST" && !id2 && user.portal === "customer") {
+      const title = String(payload.title || payload.productName || "").trim(), quantity = Number(payload.quantity);
+      if (!title || !(quantity > 0)) return fail("Product name and a positive quantity are required.");
+      const data = { ...payload, title, quantity, province: String(payload.province || user.province || ""), district: String(payload.district || user.district || ""), sector: String(payload.sector || user.sector || ""), customerName: user.full_name, customerType: user.customer_type || "" };
+      const key = uid();
+      await env.DB.prepare("INSERT INTO demand_requests(id,customer_id,status,data_json,created_at,updated_at) VALUES(?,?,'open',?,?,?)").bind(key, user.id, JSON.stringify(data), now2, now2).run();
+      const farmers = await env.DB.prepare("SELECT id FROM users WHERE portal='farmer' AND status='active' AND (?='' OR province=?) AND (?='' OR district=?) AND (?='' OR sector=?)").bind(data.province, data.province, data.district, data.district, data.sector, data.sector).all();
+      for (const farmer of farmers.results || []) await notify(env, farmer.id, "demand", "New customer demand", data.quantity + " " + (data.unit || "units") + " of " + title + " is requested in your area.", "/farmer/market");
+      return json({ data: { id: key, customerId: user.id, status: "open", ...data, offers: [], createdAt: now2 } }, 201);
+    }
+    if (method === "GET" && !id2) {
+      const rows = user.portal === "customer" ? await env.DB.prepare("SELECT * FROM demand_requests WHERE customer_id=? ORDER BY created_at DESC LIMIT 100").bind(user.id).all() : await env.DB.prepare("SELECT * FROM demand_requests WHERE status='open' ORDER BY created_at DESC LIMIT 300").all();
+      const data = [];
+      for (const row of rows.results || []) {
+        const d = parse2(row.data_json);
+        if (user.portal === "farmer" && (d.province && d.province !== user.province || d.district && d.district !== user.district || d.sector && d.sector !== user.sector)) continue;
+        const item = { ...d, id: row.id, customerId: row.customer_id, status: row.status, createdAt: row.created_at, updatedAt: row.updated_at };
+        if (user.portal === "customer") {
+          const offers = await env.DB.prepare("SELECT o.*,u.full_name AS farmer_name,u.province,u.district,u.sector FROM demand_offers o JOIN users u ON u.id=o.farmer_id WHERE o.request_id=? ORDER BY o.created_at DESC").bind(row.id).all();
+          item.offers = (offers.results || []).map((x) => ({ ...x, farmer: { id: x.farmer_id, fullName: x.farmer_name, province: x.province, district: x.district, sector: x.sector }, delivery: parse2(x.delivery_json) }));
+        } else item.myOffer = await env.DB.prepare("SELECT id,status FROM demand_offers WHERE request_id=? AND farmer_id=?").bind(row.id, user.id).first();
+        data.push(item);
+      }
+      return json({ data });
+    }
+    if (id2 && method === "GET") {
+      const row = await env.DB.prepare("SELECT * FROM demand_requests WHERE id=?").bind(id2).first();
+      if (!row) return fail("Demand request not found.", 404);
+      const d = parse2(row.data_json);
+      if (user.portal === "customer" && row.customer_id !== user.id) return fail("Demand request not found.", 404);
+      if (user.portal === "farmer" && (d.province && d.province !== user.province || d.district && d.district !== user.district || d.sector && d.sector !== user.sector)) return fail("Demand request not found.", 404);
+      const offers = await env.DB.prepare("SELECT o.*,u.full_name AS farmer_name,u.province,u.district,u.sector FROM demand_offers o JOIN users u ON u.id=o.farmer_id WHERE o.request_id=? ORDER BY o.created_at DESC").bind(id2).all();
+      return json({ data: { ...d, id: row.id, customerId: row.customer_id, status: row.status, offers: (offers.results || []).map((x) => ({ ...x, farmer: { id: x.farmer_id, fullName: x.farmer_name, province: x.province, district: x.district, sector: x.sector }, delivery: parse2(x.delivery_json) })) } });
+    }
+    if (id2 && action === "interest" && method === "POST" && user.portal === "farmer") {
+      const row = await env.DB.prepare("SELECT * FROM demand_requests WHERE id=? AND status='open'").bind(id2).first();
+      if (!row) return fail("Open demand request not found.", 404);
+      const d = parse2(row.data_json);
+      if (d.province && d.province !== user.province || d.district && d.district !== user.district || d.sector && d.sector !== user.sector) return fail("This request is outside your assigned region.", 403);
+      const existing = await env.DB.prepare("SELECT id FROM app_events WHERE domain='demand_interest' AND record_id=? AND actor_id=?").bind(id2, user.id).first();
+      if (!existing) await env.DB.prepare("INSERT INTO app_events(id,domain,record_id,actor_id,action,data_json) VALUES(?,'demand_interest',?,?,'interest',?)").bind(uid(), id2, user.id, JSON.stringify(payload)).run();
+      return json({ data: { requestId: id2, farmerId: user.id, interested: true } }, existing ? 200 : 201);
+    }
+    if (id2 && action === "offers" && method === "POST" && user.portal === "farmer") {
+      const row = await env.DB.prepare("SELECT * FROM demand_requests WHERE id=? AND status='open'").bind(id2).first();
+      if (!row) return fail("Open demand request not found.", 404);
+      const d = parse2(row.data_json);
+      if (d.province && d.province !== user.province || d.district && d.district !== user.district || d.sector && d.sector !== user.sector) return fail("This request is outside your assigned region.", 403);
+      const quantity = Number(payload.quantity ?? d.quantity), price = Number(payload.unitPrice ?? payload.price);
+      if (!(quantity > 0) || !(price >= 0) || Number(d.quantity) > 0 && quantity > Number(d.quantity)) return fail("Provide a valid offer quantity and price not exceeding the requested quantity.");
+      let product = null;
+      if (payload.productId) {
+        product = await env.DB.prepare("SELECT * FROM products WHERE id=? AND farmer_id=? AND status IN ('active','available')").bind(payload.productId, user.id).first();
+        if (!product || Number(product.quantity) < quantity) return fail("Your selected product is unavailable in the offered quantity.", 409);
+      }
+      const existing = await env.DB.prepare("SELECT id FROM demand_offers WHERE request_id=? AND farmer_id=? AND status='pending'").bind(id2, user.id).first();
+      if (existing) return fail("You already have a pending offer for this request.", 409);
+      const key = uid(), delivery = { method: payload.deliveryMethod || "pickup", location: payload.deliveryLocation || "", estimatedAt: payload.estimatedAt || null };
+      await env.DB.prepare("INSERT INTO demand_offers(id,request_id,farmer_id,product_id,quantity,unit_price,currency,status,note,delivery_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'pending',?,?,?,?)").bind(key, id2, user.id, product?.id || null, quantity, price, payload.currency || "RWF", String(payload.note || "").slice(0, 1e3), JSON.stringify(delivery), now2, now2).run();
+      await notify(env, row.customer_id, "demand_offer", "A farmer sent an offer", user.full_name + " offered " + quantity + " " + (d.unit || "units") + " of " + d.title + " at " + price + " " + (payload.currency || "RWF") + " per unit.", "/customer/market");
+      return json({ data: { id: key, requestId: id2, farmerId: user.id, productId: product?.id || null, quantity, unitPrice: price, currency: payload.currency || "RWF", status: "pending", note: payload.note || "", delivery, createdAt: now2 } }, 201);
+    }
+    const decision = String(action || "").match(/^offers\/([^/]+)\/(accept|reject|withdraw)$/);
+    if (id2 && decision && method === "POST") {
+      const offer = await env.DB.prepare("SELECT o.*,d.customer_id,d.status AS request_status,d.data_json AS request_json,p.title AS product_title FROM demand_offers o JOIN demand_requests d ON d.id=o.request_id LEFT JOIN products p ON p.id=o.product_id WHERE o.id=? AND o.request_id=?").bind(decision[1], id2).first();
+      if (!offer) return fail("Offer not found.", 404);
+      const choice = decision[2];
+      if (["accept", "reject"].includes(choice)) {
+        if (user.portal !== "customer" || offer.customer_id !== user.id) return fail("Only the requesting customer can respond to this offer.", 403);
+      } else if (user.portal !== "farmer" || offer.farmer_id !== user.id) return fail("Only the offering farmer can withdraw this offer.", 403);
+      if (offer.status !== "pending" || offer.request_status !== "open") return fail("This offer is no longer available.", 409);
+      if (choice !== "accept") {
+        await env.DB.prepare("UPDATE demand_offers SET status=?,updated_at=? WHERE id=? AND status='pending'").bind(choice === "reject" ? "rejected" : "withdrawn", now2, offer.id).run();
+        await notify(env, choice === "reject" ? offer.farmer_id : offer.customer_id, "demand_offer", "Offer " + choice + "ed", "An offer for " + parse2(offer.request_json).title + " was " + (choice === "reject" ? "declined" : "withdrawn") + ".", choice === "reject" ? "/farmer/market" : "/customer/market");
+        return json({ data: { offerId: offer.id, status: choice === "reject" ? "rejected" : "withdrawn" } });
+      }
+      const d = parse2(offer.request_json), orderId = uid(), itemId = uid(), total = Number(offer.quantity) * Number(offer.unit_price);
+      if (offer.product_id) {
+        const p = await env.DB.prepare("SELECT quantity,status FROM products WHERE id=? AND farmer_id=?").bind(offer.product_id, offer.farmer_id).first();
+        if (!p || !["active", "available"].includes(p.status) || Number(p.quantity) < Number(offer.quantity)) return fail("The offered product is no longer available.", 409);
+      }
+      const delivery = { deliveryMethod: parse2(offer.delivery_json).method || "pickup", deliveryAddress: { instructions: parse2(offer.delivery_json).location || "" }, paymentMethod: "cash_on_delivery", offerId: offer.id, events: [{ status: "requested", note: "Created from accepted demand offer", actorId: user.id, at: now2 }] };
+      const statements = [
+        env.DB.prepare("INSERT INTO orders(id,customer_id,farmer_id,status,total_amount,currency,delivery_json,created_at,updated_at) VALUES(?,?,?,'requested',?,?,?,?,?)").bind(orderId, offer.customer_id, offer.farmer_id, total, offer.currency, JSON.stringify(delivery), now2, now2),
+        env.DB.prepare("INSERT INTO order_items(id,order_id,product_id,title_snapshot,quantity,unit_price,line_total) VALUES(?,?,?,?,?,?,?)").bind(itemId, orderId, offer.product_id, d.title || offer.product_title || "Product", offer.quantity, offer.unit_price, total),
+        env.DB.prepare("UPDATE demand_offers SET status='accepted',updated_at=? WHERE id=? AND status='pending'").bind(now2, offer.id),
+        env.DB.prepare("UPDATE demand_requests SET status='fulfilled',updated_at=? WHERE id=? AND status='open'").bind(now2, id2),
+        env.DB.prepare("UPDATE demand_offers SET status='rejected',updated_at=? WHERE request_id=? AND id!=? AND status='pending'").bind(now2, id2, offer.id)
+      ];
+      if (offer.product_id) statements.push(env.DB.prepare("UPDATE products SET quantity=quantity-?,status=CASE WHEN quantity-?<=0 THEN 'soldout' ELSE status END,updated_at=? WHERE id=? AND quantity>=?").bind(offer.quantity, offer.quantity, now2, offer.product_id, offer.quantity));
+      await env.DB.batch(statements);
+      await notify(env, offer.farmer_id, "order", "Your offer was accepted", "The customer accepted your offer for " + (d.title || "the requested product") + ". A new order was created.", "/farmer/orders");
+      return json({ data: { id: orderId, orderId, status: "requested", customerId: offer.customer_id, farmerId: offer.farmer_id, totalAmount: total, currency: offer.currency, offerId: offer.id } }, 201);
+    }
+    if (id2 && action === "status" && method === "PATCH" && user.portal === "customer") {
+      const row = await env.DB.prepare("SELECT * FROM demand_requests WHERE id=? AND customer_id=?").bind(id2, user.id).first();
+      if (!row) return fail("Demand request not found.", 404);
+      const status = String(payload.status || "");
+      if (!["open", "closed", "cancelled"].includes(status)) return fail("Invalid demand status.");
+      await env.DB.prepare("UPDATE demand_requests SET status=?,updated_at=? WHERE id=?").bind(status, now2, id2).run();
+      return json({ data: { id: id2, status } });
+    }
+    return fail("Unsupported demand request action.", 405);
+  }
+  if (resource === "prices") {
+    if (method === "GET") {
+      const today = now2.slice(0, 10), rows = await env.DB.prepare("SELECT * FROM official_prices WHERE (status='published' AND effective_from<=? AND (effective_to IS NULL OR effective_to='' OR effective_to>=?)) OR (?='rab' AND status='draft') ORDER BY effective_from DESC LIMIT 500").bind(today, today, user.portal).all();
+      const items = (rows.results || []).filter((x) => ["rab", "nsg"].includes(user.portal) || (!x.province || x.province === user.province) && (!user.district || !x.district || x.district === user.district) && (!user.sector || !x.sector || x.sector === user.sector));
+      return json({ data: items.map((x) => ({ ...x, ...parse2(x.data_json) })) });
+    }
+    if (method === "POST" && user.portal === "rab") {
+      const name = String(payload.productName || payload.title || "").trim(), category = String(payload.category || "").trim(), unit = String(payload.unit || "").trim(), price = Number(payload.price), from = String(payload.effectiveFrom || "").slice(0, 10), to = payload.effectiveTo ? String(payload.effectiveTo).slice(0, 10) : null;
+      if (!name || !category || !unit || !(price >= 0) || !/^\d{4}-\d{2}-\d{2}$/.test(from)) return fail("Product, category, unit, non-negative price and a valid effective-from date are required.");
+      if (to && (!/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from)) return fail("Effective-to date must be on or after effective-from date.");
+      const province = String(payload.province || ""), district = String(payload.district || ""), sector = String(payload.sector || "");
+      if (district && !province || sector && !district) return fail("A sector requires a district and a district requires a province.");
+      const key = uid(), data = { ...payload, productName: name, category, unit, price, currency: payload.currency || "RWF", effectiveFrom: from, effectiveTo: to, province, district, sector, createdBy: user.id };
+      await env.DB.prepare("INSERT INTO official_prices(id,product_name,category,unit,price,currency,province,district,sector,effective_from,effective_to,status,created_by,created_at,updated_at,data_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,'draft',?,?,?,?)").bind(key, name, category, unit, price, data.currency, province, district, sector, from, to, user.id, now2, now2, JSON.stringify(data)).run();
+      await env.DB.prepare("INSERT INTO audit_logs(id,actor_id,action,resource_type,resource_id,details_json) VALUES(?,?,'official_price_published','official_price',?,?)").bind(uid(), user.id, key, JSON.stringify(data)).run();
+      return json({ data: { id: key, ...data, status: "draft", createdAt: now2, approvalRequired: true } }, 201);
+    }
+    if (id2 && method === "PATCH" && user.portal === "rab") {
+      const row = await env.DB.prepare("SELECT * FROM official_prices WHERE id=?").bind(id2).first();
+      if (!row) return fail("Price record not found.", 404);
+      const status = String(payload.status || "");
+      if (status === "published") {
+        if (row.status !== "draft" || row.created_by === user.id) return fail("A different RAB administrator must approve this draft price.", 403);
+        await env.DB.prepare("UPDATE official_prices SET status='published',approved_by=?,approved_at=?,updated_at=? WHERE id=? AND status='draft'").bind(user.id, now2, now2, id2).run();
+        await env.DB.prepare("INSERT INTO audit_logs(id,actor_id,action,resource_type,resource_id,details_json) VALUES(?,?,'official_price_approved','official_price',?,?)").bind(uid(), user.id, id2, JSON.stringify({ createdBy: row.created_by, approvedBy: user.id })).run();
+        return json({ data: { id: id2, status: "published", approvedBy: user.id, approvedAt: now2 } });
+      }
+      if (!["withdrawn", "expired"].includes(status)) return fail("Use published for approval or withdrawn/expired for lifecycle changes.");
+      await env.DB.prepare("UPDATE official_prices SET status=?,updated_at=? WHERE id=? AND status IN ('draft','published')").bind(status, now2, id2).run();
+      await env.DB.prepare("INSERT INTO audit_logs(id,actor_id,action,resource_type,resource_id,details_json) VALUES(?,?,'official_price_status_changed','official_price',?,?)").bind(uid(), user.id, id2, JSON.stringify({ status })).run();
+      return json({ data: { id: id2, status } });
+    }
+    return fail("Unsupported official price action.", 405);
+  }
+  if (resource === "deliveries") {
+    if (method === "GET" && !id2) {
+      const owner = user.portal === "farmer" ? "o.farmer_id" : "o.customer_id";
+      const rows = await env.DB.prepare("SELECT d.*,o.customer_id,o.farmer_id,o.status AS order_status FROM delivery_records d JOIN orders o ON o.id=d.order_id WHERE " + owner + "=? ORDER BY d.updated_at DESC LIMIT 200").bind(user.id).all();
+      return json({ data: (rows.results || []).map((x) => ({ ...x, events: parse2(x.events_json) })) });
+    }
+    if (id2 && method === "GET") {
+      const row = await env.DB.prepare("SELECT d.*,o.customer_id,o.farmer_id,o.status AS order_status FROM delivery_records d JOIN orders o ON o.id=d.order_id WHERE d.order_id=? AND (o.customer_id=? OR o.farmer_id=?)").bind(id2, user.id, user.id).first();
+      if (!row) return fail("Delivery record not found.", 404);
+      return json({ data: { ...row, events: parse2(row.events_json) } });
+    }
+    if (id2 && method === "POST" && user.portal === "farmer") {
+      const order = await env.DB.prepare("SELECT * FROM orders WHERE id=? AND farmer_id=?").bind(id2, user.id).first();
+      if (!order) return fail("Order not found.", 404);
+      if (!["confirmed", "processing", "ready", "out_for_delivery"].includes(order.status)) return fail("Accept the order before creating delivery tracking.", 409);
+      const existing = await env.DB.prepare("SELECT * FROM delivery_records WHERE order_id=?").bind(id2).first(), key = existing?.id || uid(), events = [...parse2(existing?.events_json || "[]"), { status: "preparing", actorId: user.id, at: now2, note: String(payload.note || "Delivery tracking started") }];
+      await env.DB.prepare("INSERT INTO delivery_records(id,order_id,created_by,status,carrier_name,tracking_code,estimated_at,events_json,created_at,updated_at) VALUES(?,?,?,'preparing',?,?,?,?,?,?) ON CONFLICT(order_id) DO UPDATE SET carrier_name=excluded.carrier_name,tracking_code=excluded.tracking_code,estimated_at=excluded.estimated_at,updated_at=excluded.updated_at").bind(key, id2, user.id, String(payload.carrierName || ""), String(payload.trackingCode || ""), payload.estimatedAt || null, JSON.stringify(events), now2, now2).run();
+      return json({ data: { id: key, orderId: id2, status: "preparing", carrierName: payload.carrierName || "", trackingCode: payload.trackingCode || "", estimatedAt: payload.estimatedAt || null, events } }, existing ? 200 : 201);
+    }
+    if (id2 && method === "PATCH") {
+      const row = await env.DB.prepare("SELECT d.*,o.customer_id,o.farmer_id FROM delivery_records d JOIN orders o ON o.id=d.order_id WHERE d.order_id=? AND (o.customer_id=? OR o.farmer_id=?)").bind(id2, user.id, user.id).first();
+      if (!row) return fail("Delivery record not found.", 404);
+      const next = String(payload.status || ""), farmerTransitions = { preparing: ["ready", "cancelled"], ready: ["dispatched", "out_for_delivery", "cancelled"], dispatched: ["out_for_delivery", "delivered"], out_for_delivery: ["delivered"] }, customerTransitions = { ready: ["collected"], delivered: ["collected"] };
+      const allowed = user.portal === "farmer" ? farmerTransitions[row.status] || [] : customerTransitions[row.status] || [];
+      if (!allowed.includes(next)) return fail("That delivery transition is not permitted from the current status.", 409);
+      const events = [...parse2(row.events_json), { status: next, actorId: user.id, at: now2, note: String(payload.note || "") }];
+      await env.DB.prepare("UPDATE delivery_records SET status=?,delivered_at=CASE WHEN ? IN ('delivered','collected') THEN ? ELSE delivered_at END,events_json=?,updated_at=? WHERE id=?").bind(next, next, now2, JSON.stringify(events), now2, row.id).run();
+      if (["ready", "dispatched", "out_for_delivery"].includes(next)) await env.DB.prepare("UPDATE orders SET status=?,updated_at=? WHERE id=?").bind(next, now2, id2).run();
+      if (["collected", "delivered"].includes(next)) await env.DB.prepare("UPDATE orders SET status='completed',updated_at=? WHERE id=?").bind(now2, id2).run();
+      const recipient = user.portal === "farmer" ? row.customer_id : row.farmer_id;
+      await notify(env, recipient, "delivery", "Delivery status updated", "Your delivery is now " + next + ".", user.portal === "farmer" ? "/customer/orders" : "/farmer/orders");
+      return json({ data: { orderId: id2, status: next, events } });
+    }
+    return fail("Unsupported delivery action.", 405);
+  }
+  if (resource === "veterinary/cases") {
+    const getCase = /* @__PURE__ */ __name(async () => env.DB.prepare("SELECT * FROM veterinary_cases WHERE id=?").bind(id2).first(), "getCase");
+    if (id2 && action === "history" && method === "GET") {
+      const row = await getCase();
+      if (!row || user.portal === "farmer" && row.farmer_id !== user.id || user.portal !== "farmer" && !inScope(user, row)) return fail("Case not found.", 404);
+      return json({ data: parse2(row.data_json).history || [] });
+    }
+    if (id2 && action === "assign" && method === "POST" && ["district", "province", "rab"].includes(user.portal)) {
+      const row = await getCase();
+      if (!row || !inScope(user, row)) return fail("Case not found.", 404);
+      const target = await env.DB.prepare("SELECT id,portal,province,district,sector FROM users WHERE id=? AND status='active'").bind(String(payload.officerId || "")).first();
+      if (!target) return fail("Active officer not found.", 404);
+      const expected = user.portal === "district" ? "sector" : user.portal === "province" ? "district" : "province";
+      if (target.portal !== expected || target.province !== row.province || expected !== "province" && target.district !== row.district || expected === "sector" && target.sector !== row.sector) return fail("Select an officer in the correct jurisdiction.", 403);
+      const d = parse2(row.data_json), history = [...d.history || [], { action: "assigned", actorId: user.id, officerId: target.id, at: now2, note: String(payload.note || "") }];
+      await env.DB.prepare("UPDATE veterinary_cases SET assigned_officer_id=?,status='assigned',data_json=?,updated_at=? WHERE id=?").bind(target.id, JSON.stringify({ ...d, history }), now2, id2).run();
+      await notify(env, target.id, "veterinary_case", "Veterinary case assigned", "A case has been assigned to you.", "/reported-problems");
+      return json({ data: { id: id2, assignedOfficerId: target.id, status: "assigned" } });
+    }
+    if (id2 && action === "escalate" && method === "POST" && officers.includes(user.portal)) {
+      const row = await getCase();
+      if (!row || !inScope(user, row)) return fail("Case not found.", 404);
+      const next = { sector: "district", district: "province", province: "rab" }[user.portal];
+      if (!next) return fail("This case cannot be escalated further.", 403);
+      const d = parse2(row.data_json), history = [...d.history || [], { action: "escalated", from: user.portal, to: next, actorId: user.id, at: now2, note: String(payload.note || "") }];
+      await env.DB.prepare("UPDATE veterinary_cases SET status='escalated',data_json=?,updated_at=? WHERE id=?").bind(JSON.stringify({ ...d, escalatedTo: next, history }), now2, id2).run();
+      const targets = next === "rab" ? await env.DB.prepare("SELECT id FROM users WHERE portal='rab' AND status='active'").all() : await env.DB.prepare("SELECT id FROM users WHERE portal=? AND status='active' AND province=? AND (?='' OR district=?)").bind(next, row.province, next === "province" ? "" : row.district, next === "province" ? "" : row.district).all();
+      for (const target of targets.results || []) await notify(env, target.id, "veterinary_escalation", "Veterinary case escalated", "A veterinary case requires your review.", "/reported-problems");
+      return json({ data: { id: id2, status: "escalated", escalatedTo: next } });
+    }
+    if (id2 && action === "close" && method === "POST" && ["district", "province", "rab"].includes(user.portal)) {
+      const row = await getCase();
+      if (!row || !inScope(user, row)) return fail("Case not found.", 404);
+      const d = parse2(row.data_json), history = [...d.history || [], { action: "closed", actorId: user.id, at: now2, note: String(payload.note || "") }];
+      await env.DB.prepare("UPDATE veterinary_cases SET status='closed',data_json=?,updated_at=? WHERE id=?").bind(JSON.stringify({ ...d, closureNote: String(payload.note || ""), history }), now2, id2).run();
+      await notify(env, row.farmer_id, "veterinary_case", "Veterinary case closed", "Your veterinary case has been closed.", "/farmer/issues");
+      return json({ data: { id: id2, status: "closed" } });
+    }
+    if (id2 && action === "reopen" && method === "POST" && ["district", "province", "rab"].includes(user.portal)) {
+      const row = await getCase();
+      if (!row || !inScope(user, row)) return fail("Case not found.", 404);
+      const d = parse2(row.data_json), history = [...d.history || [], { action: "reopened", actorId: user.id, at: now2, note: String(payload.note || "") }];
+      await env.DB.prepare("UPDATE veterinary_cases SET status='open',data_json=?,updated_at=? WHERE id=?").bind(JSON.stringify({ ...d, history }), now2, id2).run();
+      return json({ data: { id: id2, status: "open" } });
+    }
+    return null;
+  }
+  if (resource === "veterinary/campaigns") {
+    if (method === "GET") {
+      const rows = await env.DB.prepare("SELECT * FROM app_records WHERE domain='vaccination_campaigns' AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 300").all();
+      return json({ data: (rows.results || []).filter((x) => inScope(user, { province: x.province, district: x.district, sector: x.sector })).map((x) => ({ id: x.id, ...parse2(x.data_json), status: x.status, createdAt: x.created_at })) });
+    }
+    if (method === "POST" && officers.includes(user.portal)) {
+      const title = String(payload.title || "").trim(), start = String(payload.startDate || ""), end = String(payload.endDate || "");
+      if (!title || !start || !end || end < start) return fail("Campaign title and valid start/end dates are required.");
+      const province = String(payload.province || user.province || ""), district = String(payload.district || user.district || ""), sector = String(payload.sector || user.sector || "");
+      if (user.portal === "sector" && (province !== user.province || district !== user.district || sector !== user.sector) || user.portal === "district" && (province !== user.province || district !== user.district) || user.portal === "province" && province !== user.province) return fail("Campaign target is outside your assigned jurisdiction.", 403);
+      const key = uid(), data = { ...payload, title, startDate: start, endDate: end, province, district, sector, createdBy: user.id };
+      await env.DB.prepare("INSERT INTO app_records(id,domain,owner_id,province,district,sector,status,data_json,created_at,updated_at) VALUES(?,'vaccination_campaigns',?,?,?,?, 'planned',?,?,?)").bind(key, user.id, province, district, sector, JSON.stringify(data), now2, now2).run();
+      const farmers = await env.DB.prepare("SELECT id FROM users WHERE portal='farmer' AND status='active' AND (?='' OR province=?) AND (?='' OR district=?) AND (?='' OR sector=?)").bind(province, province, district, district, sector, sector).all();
+      for (const f of farmers.results || []) await notify(env, f.id, "vaccination_campaign", "Vaccination campaign", title + " \u2014 " + start + " to " + end, "/farmer/updates");
+      return json({ data: { id: key, ...data, status: "planned" } }, 201);
+    }
+    if (id2 && method === "PATCH" && officers.includes(user.portal)) {
+      const row = await env.DB.prepare("SELECT * FROM app_records WHERE id=? AND domain='vaccination_campaigns' AND deleted_at IS NULL").bind(id2).first();
+      if (!row || !inScope(user, { province: row.province, district: row.district, sector: row.sector })) return fail("Campaign not found.", 404);
+      const status = String(payload.status || row.status);
+      if (!["planned", "active", "completed", "cancelled"].includes(status)) return fail("Invalid campaign status.");
+      const data = { ...parse2(row.data_json), ...payload };
+      await env.DB.prepare("UPDATE app_records SET status=?,data_json=?,updated_at=? WHERE id=?").bind(status, JSON.stringify(data), now2, id2).run();
+      return json({ data: { id: id2, ...data, status } });
+    }
+    return fail("Unsupported campaign action.", 405);
+  }
+  if (resource === "admin/regions") {
+    if (method === "GET" && ["rab", "nsg", "province", "district"].includes(user.portal)) {
+      const rows = await env.DB.prepare("SELECT * FROM app_records WHERE domain='admin_regions' AND deleted_at IS NULL ORDER BY created_at").all();
+      return json({ data: (rows.results || []).filter((x) => inScope(user, { province: x.province, district: x.district, sector: x.sector })).map((x) => ({ id: x.id, ...parse2(x.data_json), status: x.status })) });
+    }
+    if (method === "POST" && user.portal === "rab") {
+      const level = String(payload.level || "").toLowerCase(), name = String(payload.name || "").trim(), province = String(payload.province || ""), district = String(payload.district || ""), sector = String(payload.sector || "");
+      if (!["province", "district", "sector"].includes(level) || !name || level === "district" && !province || level === "sector" && (!province || !district)) return fail("Provide a valid region level, name and parent region.");
+      const duplicate = await env.DB.prepare("SELECT id FROM app_records WHERE domain='admin_regions' AND deleted_at IS NULL AND json_extract(data_json,'$.level')=? AND lower(json_extract(data_json,'$.name'))=lower(?) AND province=? AND district=?").bind(level, name, province, district).first();
+      if (duplicate) return fail("That region already exists.", 409);
+      const key = uid(), data = { ...payload, level, name, province, district, sector };
+      await env.DB.prepare("INSERT INTO app_records(id,domain,owner_id,province,district,sector,status,data_json,created_at,updated_at) VALUES(?,'admin_regions',?,?,?,?, 'active',?,?,?)").bind(key, user.id, province, district, sector, JSON.stringify(data), now2, now2).run();
+      return json({ data: { id: key, ...data, status: "active" } }, 201);
+    }
+    if (id2 && method === "PATCH" && user.portal === "rab") {
+      const row = await env.DB.prepare("SELECT * FROM app_records WHERE id=? AND domain='admin_regions'").bind(id2).first();
+      if (!row) return fail("Region not found.", 404);
+      const status = String(payload.status || row.status);
+      if (!["active", "inactive"].includes(status)) return fail("Invalid region status.");
+      await env.DB.prepare("UPDATE app_records SET status=?,updated_at=? WHERE id=?").bind(status, now2, id2).run();
+      return json({ data: { id: id2, status } });
+    }
+    return fail("Unsupported region action.", 405);
+  }
+  if (resource === "admin/officers") {
+    if (method === "GET" && ["rab", "nsg", "province", "district"].includes(user.portal)) {
+      const rows = await env.DB.prepare("SELECT id,full_name AS fullName,email,phone,portal,role,status,province,district,sector,position FROM users WHERE portal IN ('sector','district','province','rab') ORDER BY portal,province,district,sector").all();
+      return json({ data: (rows.results || []).filter((x) => ["rab", "nsg"].includes(user.portal) || inScope(user, { province: x.province, district: x.district, sector: x.sector })) });
+    }
+    if (id2 && method === "PATCH" && user.portal === "rab") {
+      const row = await env.DB.prepare("SELECT * FROM users WHERE id=? AND portal IN ('sector','district','province')").bind(id2).first();
+      if (!row) return fail("Officer not found.", 404);
+      const province = String(payload.province ?? row.province), district = String(payload.district ?? row.district), sector = String(payload.sector ?? row.sector);
+      if (row.portal === "province" && !province || row.portal === "district" && (!province || !district) || row.portal === "sector" && (!province || !district || !sector)) return fail("Officer assignment requires a complete region.");
+      await env.DB.prepare("UPDATE users SET province=?,district=?,sector=?,region_scope=?,updated_at=? WHERE id=?").bind(province, district, sector, sector || district || province, now2, id2).run();
+      return json({ data: { id: id2, province, district, sector } });
+    }
+    return fail("Unsupported officer action.", 405);
+  }
+  if (resource === "admin/catalog") {
+    if (method === "GET") {
+      const rows = await env.DB.prepare("SELECT * FROM app_records WHERE domain='agricultural_catalog' AND deleted_at IS NULL ORDER BY created_at DESC").all();
+      return json({ data: (rows.results || []).map((x) => ({ id: x.id, ...parse2(x.data_json), status: x.status })) });
+    }
+    if (method === "POST" && user.portal === "rab") {
+      const name = String(payload.name || payload.title || "").trim(), kind = String(payload.kind || "").trim();
+      if (!name || !kind) return fail("Catalog item name and type are required.");
+      const key = uid(), data = { ...payload, name, kind };
+      await env.DB.prepare("INSERT INTO app_records(id,domain,owner_id,status,data_json,created_at,updated_at) VALUES(?,'agricultural_catalog',?,'active',?,?,?)").bind(key, user.id, JSON.stringify(data), now2, now2).run();
+      return json({ data: { id: key, ...data, status: "active" } }, 201);
+    }
+    if (id2 && method === "PATCH" && user.portal === "rab") {
+      const row = await env.DB.prepare("SELECT * FROM app_records WHERE id=? AND domain='agricultural_catalog'").bind(id2).first();
+      if (!row) return fail("Catalog item not found.", 404);
+      const data = { ...parse2(row.data_json), ...payload };
+      await env.DB.prepare("UPDATE app_records SET data_json=?,status=?,updated_at=? WHERE id=?").bind(JSON.stringify(data), payload.status || row.status, now2, id2).run();
+      return json({ data: { id: id2, ...data } });
+    }
+    return fail("Unsupported catalog action.", 405);
+  }
+  if (resource === "admin/reports" && method === "GET") {
+    if (!["rab", "province", "district", "sector", "farmer", "customer", "nsg"].includes(user.portal)) return fail("This portal cannot export these reports.", 403);
+    const type = String(new URL(request.url).searchParams.get("type") || "production"), format = String(new URL(request.url).searchParams.get("format") || "json");
+    let rows = [];
+    if (type === "farmers") {
+      const r = await env.DB.prepare("SELECT id,full_name,email,phone,province,district,sector,status,created_at FROM users WHERE portal='farmer' ORDER BY created_at DESC LIMIT 10000").all();
+      rows = r.results || [];
+    } else if (type === "production") {
+      const r = await env.DB.prepare("SELECT p.id,p.farmer_id,p.name,p.unit_type,p.area,p.area_unit,p.status,p.created_at,u.full_name AS farmer,u.province,u.district,u.sector FROM production_units p JOIN users u ON u.id=p.farmer_id ORDER BY p.created_at DESC LIMIT 10000").all();
+      rows = r.results || [];
+    } else if (type === "marketplace") {
+      const r = await env.DB.prepare("SELECT o.id,o.customer_id,o.farmer_id,o.status,o.total_amount,o.currency,o.created_at,c.full_name AS customer,f.full_name AS farmer,oi.title_snapshot AS product,oi.quantity,oi.unit_price,oi.line_total FROM orders o LEFT JOIN users c ON c.id=o.customer_id LEFT JOIN users f ON f.id=o.farmer_id LEFT JOIN order_items oi ON oi.order_id=o.id ORDER BY o.created_at DESC LIMIT 10000").all();
+      rows = r.results || [];
+    } else if (type === "veterinary") {
+      const r = await env.DB.prepare("SELECT v.id,v.status,v.severity,v.province,v.district,v.sector,v.created_at,u.full_name AS farmer,v.data_json FROM veterinary_cases v JOIN users u ON u.id=v.farmer_id ORDER BY v.created_at DESC LIMIT 10000").all();
+      rows = (r.results || []).map((x) => ({ ...x, ...parse2(x.data_json), data_json: void 0 }));
+    } else if (type === "prices") {
+      const r = await env.DB.prepare("SELECT id,product_name,category,unit,price,currency,province,district,sector,effective_from,effective_to,status,created_by,approved_by,approved_at,created_at FROM official_prices ORDER BY created_at DESC LIMIT 10000").all();
+      rows = r.results || [];
+    } else if (type === "incidents" && user.portal === "nsg") {
+      const r = await env.DB.prepare("SELECT id,reporter_id,status,severity,created_at,updated_at,data_json FROM incidents ORDER BY created_at DESC LIMIT 10000").all();
+      rows = (r.results || []).map((x) => ({ ...x, ...parse2(x.data_json), data_json: void 0 }));
+    } else return fail("Choose a supported report type for this portal.", 400);
+    rows = rows.filter((row) => user.portal === "rab" || user.portal === "nsg" || user.portal === "farmer" && type === "production" && row.farmer_id === user.id || user.portal === "farmer" && type === "marketplace" && (row.farmer_id === user.id || row.customer_id === user.id) || user.portal === "farmer" && type === "veterinary" && row.farmer_id === user.id || user.portal === "customer" && type === "marketplace" && row.customer_id === user.id || !["farmer", "customer"].includes(user.portal) && inScope(user, row));
+    if (format === "csv") {
+      const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
+      const cell = /* @__PURE__ */ __name((value) => {
+        const text = Array.isArray(value) || value && typeof value === "object" ? JSON.stringify(value) : String(value ?? "");
+        return '"' + text.replace(/"/g, '""') + '"';
+      }, "cell");
+      const csv = [columns.map(cell).join(","), ...rows.map((row) => columns.map((key) => cell(row[key])).join(","))].join("\r\n");
+      return new Response(csv, { status: 200, headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="ahub-' + type + '-report.csv"', "cache-control": "no-store" } });
+    }
+    return json({ data: rows, total: rows.length, reportType: type, generatedAt: now2 });
+  }
+  if (resource === "admin/programs") {
+    if (method === "GET") {
+      const rows = await env.DB.prepare("SELECT * FROM app_records WHERE domain='agricultural_programs' AND deleted_at IS NULL ORDER BY created_at DESC").all();
+      return json({ data: (rows.results || []).filter((x) => inScope(user, { province: x.province, district: x.district, sector: x.sector })).map((x) => ({ id: x.id, ...parse2(x.data_json), status: x.status })) });
+    }
+    if (method === "POST" && user.portal === "rab") {
+      const title = String(payload.title || "").trim();
+      if (!title) return fail("Program title is required.");
+      const key = uid(), data = { ...payload, title };
+      await env.DB.prepare("INSERT INTO app_records(id,domain,owner_id,province,district,sector,status,data_json,created_at,updated_at) VALUES(?,'agricultural_programs',?,?,?,?, 'draft',?,?,?)").bind(key, user.id, String(payload.province || ""), String(payload.district || ""), String(payload.sector || ""), JSON.stringify(data), now2, now2).run();
+      return json({ data: { id: key, ...data, status: "draft" } }, 201);
+    }
+    if (id2 && method === "PATCH" && user.portal === "rab") {
+      const row = await env.DB.prepare("SELECT * FROM app_records WHERE id=? AND domain='agricultural_programs'").bind(id2).first();
+      if (!row) return fail("Program not found.", 404);
+      const data = { ...parse2(row.data_json), ...payload }, status = String(payload.status || row.status);
+      if (!["draft", "published", "completed", "cancelled"].includes(status)) return fail("Invalid program status.");
+      await env.DB.prepare("UPDATE app_records SET data_json=?,status=?,updated_at=? WHERE id=?").bind(JSON.stringify(data), status, now2, id2).run();
+      if (status === "published") {
+        const targets = await env.DB.prepare("SELECT id FROM users WHERE status='active' AND (?='' OR province=?) AND (?='' OR district=?) AND (?='' OR sector=?)").bind(row.province, row.province, row.district, row.district, row.sector, row.sector).all();
+        for (const target of targets.results || []) await notify(env, target.id, "agricultural_program", "New agricultural program", String(data.title || "A new program is available."), "/farmer/updates");
+      }
+      return json({ data: { id: id2, ...data, status } });
+    }
+    return fail("Unsupported program action.", 405);
+  }
+  return null;
+}
+__name(handleWorkflow, "handleWorkflow");
+
+// src/data.js
+var json2 = /* @__PURE__ */ __name((data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } }), "json");
+var fail2 = /* @__PURE__ */ __name((message2, status = 400) => json2({ message: message2 }, status), "fail");
+var stamp2 = /* @__PURE__ */ __name(() => (/* @__PURE__ */ new Date()).toISOString(), "stamp");
+var uid2 = /* @__PURE__ */ __name(() => crypto.randomUUID(), "uid");
+var parse3 = /* @__PURE__ */ __name((s) => {
   try {
     return JSON.parse(s || "{}");
   } catch {
     return {};
   }
 }, "parse");
+async function sendWorkflowEmail(env, db, userId, subject, message2) {
+  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) return;
+  const recipient = await db.prepare("SELECT email,full_name FROM users WHERE id=?").bind(userId).first();
+  if (!recipient?.email) return;
+  try {
+    const result = await fetch("https://api.resend.com/emails", { method: "POST", headers: { authorization: "Bearer " + env.RESEND_API_KEY, "content-type": "application/json" }, body: JSON.stringify({ from: env.EMAIL_FROM, to: [recipient.email], subject, text: "Hello " + recipient.full_name + ",\\n\\n" + message2 + "\\n\\nAHub \u2014 Rwanda agriculture and marketplace." }) });
+    if (!result.ok) console.error("AHub Resend workflow notification failed:", result.status, (await result.text()).slice(0, 200));
+  } catch (error) {
+    console.error("AHub Resend workflow email failed:", String(error?.message || error));
+  }
+}
+__name(sendWorkflowEmail, "sendWorkflowEmail");
 var assistantSystemPrompt = `You are AHub, the helpful AI assistant built into Rwanda's AHub agriculture, livestock, marketplace and public veterinary-support platform.
 Answer the user's actual question directly, including general questions when relevant; do not force every question into farming.
 For agriculture and livestock, give practical, locally relevant guidance for Rwanda. Use metric units and RWF when relevant. Explain steps, timing, risks and assumptions clearly.
@@ -3665,7 +4502,7 @@ async function generateAHubAssistantResponse(env, messages) {
 }
 __name(generateAHubAssistantResponse, "generateAHubAssistantResponse");
 var officer = ["sector", "district", "province", "rab"];
-function inScope(user, row) {
+function inScope2(user, row) {
   if (user.portal === "nsg" || user.portal === "rab") return true;
   if (user.portal === "farmer" || user.portal === "customer") return row.owner_id === user.id || row.farmer_id === user.id || row.customer_id === user.id;
   if (user.portal === "province") return !!user.province && String(user.province) === String(row.province || "");
@@ -3673,7 +4510,7 @@ function inScope(user, row) {
   if (user.portal === "sector") return !!user.province && !!user.district && !!user.sector && String(user.province) === String(row.province || "") && String(user.district) === String(row.district || "") && String(user.sector) === String(row.sector || "");
   return false;
 }
-__name(inScope, "inScope");
+__name(inScope2, "inScope");
 function regionScope(user, alias = "") {
   if (user.portal === "rab" || user.portal === "nsg") return { sql: "1=1", params: [] };
   const fields = user.portal === "province" ? ["province"] : user.portal === "district" ? ["province", "district"] : user.portal === "sector" ? ["province", "district", "sector"] : [];
@@ -3684,7 +4521,7 @@ __name(regionScope, "regionScope");
 function announcementVisibleTo(user, row) {
   if (row.author_id === user.id) return true;
   if (row.status !== "published") return false;
-  const audience = parse2(row.audience_json);
+  const audience = parse3(row.audience_json);
   const portals = Array.isArray(audience.portals) ? audience.portals : ["farmer"];
   if (!portals.includes(user.portal)) return false;
   for (const key of ["province", "district", "sector"]) {
@@ -3694,7 +4531,7 @@ function announcementVisibleTo(user, row) {
 }
 __name(announcementVisibleTo, "announcementVisibleTo");
 function serializeOrder(row, messages = []) {
-  const delivery = parse2(row.delivery_json), productMeta = parse2(row.product_metadata);
+  const delivery = parse3(row.delivery_json), productMeta = parse3(row.product_metadata);
   const address = delivery.deliveryAddress;
   const deliveryAddress = address && typeof address === "object" ? address : address ? { instructions: String(address) } : {};
   const images = Array.isArray(productMeta.images) ? productMeta.images : [];
@@ -3714,7 +4551,7 @@ var routes = [
   [/^\/api\/sector\/(overview|farmers|crop-plots|livestock-units|inspections|reports)(?:\/([^/]+))?(?:\/(.*))?$/, "sector", ["sector", "district", "province", "rab", "farmer"]],
   [/^\/api\/learning\/(courses|assignments|notifications|submissions|exams|attempts|practice-reports|review-queue)(?:\/([^/]+))?(?:\/(.*))?$/, "learning", ["farmer", "sector", "rab"]],
   [/^\/api\/nsg\/(overview|users|events|incidents|audit-logs|sessions|alerts|policies|authentication|system-health|backups|reports)(?:\/([^/]+))?(?:\/(.*))?$/, "nsg", ["nsg"]],
-  [/^\/api\/workflows\/(market\/demand|contacts|conversations|veterinary\/cases|veterinary\/visits|prices|audit\/events)(?:\/([^/]+))?(?:\/(.*))?$/, "workflows", ["farmer", "customer", "sector", "district", "province", "rab", "nsg"]]
+  [/^\/api\/workflows\/(market\/demand|contacts|conversations|veterinary\/cases|veterinary\/visits|veterinary\/campaigns|prices|deliveries|admin\/regions|admin\/officers|admin\/catalog|admin\/programs|admin\/reports|audit\/events)(?:\/([^/]+))?(?:\/(.*))?$/, "workflows", ["farmer", "customer", "sector", "district", "province", "rab", "nsg"]]
 ];
 var domainMap = { plots: "plots", products: "products", orders: "orders", favorites: "favorites", issues: "issues", "vet-visits": "vet_visits", problems: "problems", visits: "visits", tasks: "field_tasks", announcements: "announcements", notifications: "notifications", "push-subscriptions": "push_subscriptions", assistant: "assistant_turns", courses: "learning_courses", assignments: "learning_assignments", submissions: "learning_submissions", exams: "learning_exams", attempts: "learning_attempts", "practice-reports": "practice_reports", incidents: "incidents", alerts: "security_alerts", policies: "security_policies", backups: "security_backups", conversations: "conversations", contacts: "users", prices: "official_prices", "market/demand": "demand_requests", "veterinary/cases": "veterinary_cases", "veterinary/visits": "vet_visit_requests", "audit/events": "audit_logs" };
 function dataObject(body) {
@@ -3725,7 +4562,7 @@ async function handleData(request, env, user, path) {
   const url = new URL(request.url), method = request.method;
   const match = routes.map(([re, group, allowed]) => ({ m: path.match(re), group, allowed })).find((x) => x.m);
   if (!match) return null;
-  if (!match.allowed.includes(user.portal)) return fail("This portal cannot access this resource.", 403);
+  if (!match.allowed.includes(user.portal)) return fail2("This portal cannot access this resource.", 403);
   const [, resource, id2, action] = match.m;
   const key = resource.replaceAll("-", "_");
   const domain = domainMap[resource] || domainMap[key] || key;
@@ -3753,75 +4590,83 @@ async function handleData(request, env, user, path) {
     } else body = await request.json().catch(() => ({}));
   }
   const payload = dataObject(body);
+  if (match.group === "workflows" && ["market/demand", "prices", "deliveries", "veterinary/cases", "veterinary/campaigns", "admin/regions", "admin/officers", "admin/catalog", "admin/programs", "admin/reports"].includes(resource)) {
+    const handled = await handleWorkflow(request, env, user, resource, id2, action, payload);
+    if (handled) return handled;
+  }
+  if (match.group === "workflows" && ["market/demand", "prices", "deliveries", "veterinary/cases", "veterinary/campaigns", "admin/regions", "admin/officers", "admin/catalog", "admin/programs"].includes(resource)) {
+    const handled = await handleWorkflow(request, env, user, resource, id2, action, payload);
+    if (handled) return handled;
+  }
   if (match.group === "production_units") {
-    if (user.portal !== "farmer") return fail("Only farmer accounts can manage their production units.", 403);
+    if (user.portal !== "farmer") return fail2("Only farmer accounts can manage their production units.", 403);
     const unitId = id2 || null;
     const unit = unitId ? await env.DB.prepare("SELECT * FROM production_units WHERE id=? AND farmer_id=?").bind(unitId, user.id).first() : null;
-    if (unitId && !unit) return fail("Production unit not found.", 404);
+    if (unitId && !unit) return fail2("Production unit not found.", 404);
     if (!unitId) {
       if (method === "GET") {
         const rows = await env.DB.prepare("SELECT * FROM production_units WHERE farmer_id=? ORDER BY created_at DESC").bind(user.id).all();
-        return json({ data: (rows.results || []).map((x) => ({ ...x, location: parse2(x.location_json), metadata: parse2(x.metadata_json) })) });
+        return json2({ data: (rows.results || []).map((x) => ({ ...x, location: parse3(x.location_json), metadata: parse3(x.metadata_json) })) });
       }
       if (method === "POST") {
-        if (!payload.name || !payload.unitType) return fail("Production unit name and type are required.");
-        const unitKey = uid(), time = stamp();
+        if (!payload.name || !payload.unitType) return fail2("Production unit name and type are required.");
+        const unitKey = uid2(), time = stamp2();
         await env.DB.prepare("INSERT INTO production_units(id,farmer_id,name,unit_type,area,area_unit,location_json,status,metadata_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(unitKey, user.id, String(payload.name).trim(), String(payload.unitType), Number(payload.area) || null, payload.areaUnit || null, JSON.stringify(payload.location || {}), payload.status || "active", JSON.stringify(payload.metadata || {}), time, time).run();
-        return json({ data: { id: unitKey, farmerId: user.id, ...payload, status: payload.status || "active", createdAt: time } }, 201);
+        return json2({ data: { id: unitKey, farmerId: user.id, ...payload, status: payload.status || "active", createdAt: time } }, 201);
       }
     }
     if (unitId && !action) {
-      if (method === "GET") return json({ data: { ...unit, location: parse2(unit.location_json), metadata: parse2(unit.metadata_json) } });
+      if (method === "GET") return json2({ data: { ...unit, location: parse3(unit.location_json), metadata: parse3(unit.metadata_json) } });
       if (method === "PATCH" || method === "PUT") {
-        const next = { ...parse2(unit.metadata_json), ...payload.metadata || {} };
-        await env.DB.prepare("UPDATE production_units SET name=?,unit_type=?,area=?,area_unit=?,location_json=?,status=?,metadata_json=?,updated_at=? WHERE id=? AND farmer_id=?").bind(payload.name ?? unit.name, payload.unitType ?? unit.unit_type, payload.area === void 0 ? unit.area : Number(payload.area) || null, payload.areaUnit ?? unit.area_unit, JSON.stringify(payload.location ?? parse2(unit.location_json)), payload.status ?? unit.status, JSON.stringify(next), stamp(), unitId, user.id).run();
+        const next = { ...parse3(unit.metadata_json), ...payload.metadata || {} };
+        await env.DB.prepare("UPDATE production_units SET name=?,unit_type=?,area=?,area_unit=?,location_json=?,status=?,metadata_json=?,updated_at=? WHERE id=? AND farmer_id=?").bind(payload.name ?? unit.name, payload.unitType ?? unit.unit_type, payload.area === void 0 ? unit.area : Number(payload.area) || null, payload.areaUnit ?? unit.area_unit, JSON.stringify(payload.location ?? parse3(unit.location_json)), payload.status ?? unit.status, JSON.stringify(next), stamp2(), unitId, user.id).run();
         const fresh = await env.DB.prepare("SELECT * FROM production_units WHERE id=?").bind(unitId).first();
-        return json({ data: { ...fresh, location: parse2(fresh.location_json), metadata: parse2(fresh.metadata_json) } });
+        return json2({ data: { ...fresh, location: parse3(fresh.location_json), metadata: parse3(fresh.metadata_json) } });
       }
       if (method === "DELETE") {
         await env.DB.prepare("DELETE FROM production_units WHERE id=? AND farmer_id=?").bind(unitId, user.id).run();
-        return json({ deleted: true, id: unitId });
+        return json2({ deleted: true, id: unitId });
       }
     }
     if (unitId && action) {
       if (action === "crop-monitoring") {
         if (method === "GET") {
           const rows = await env.DB.prepare("SELECT * FROM crops WHERE production_unit_id=? ORDER BY planted_at DESC").bind(unitId).all();
-          return json({ data: (rows.results || []).map((x) => ({ ...x, metadata: parse2(x.metadata_json) })) });
+          return json2({ data: (rows.results || []).map((x) => ({ ...x, metadata: parse3(x.metadata_json) })) });
         }
         if (method === "POST") {
-          if (!payload.cropType) return fail("Crop type is required.");
-          const key2 = uid();
+          if (!payload.cropType) return fail2("Crop type is required.");
+          const key2 = uid2();
           await env.DB.prepare("INSERT INTO crops(id,production_unit_id,crop_type,variety,planted_at,expected_harvest_at,quantity,unit,status,metadata_json) VALUES(?,?,?,?,?,?,?,?,?,?)").bind(key2, unitId, payload.cropType, payload.variety || null, payload.plantedAt || null, payload.expectedHarvestAt || null, Number(payload.quantity) || null, payload.unit || null, payload.status || "growing", JSON.stringify(payload)).run();
-          return json({ data: { id: key2, productionUnitId: unitId, ...payload } }, 201);
+          return json2({ data: { id: key2, productionUnitId: unitId, ...payload } }, 201);
         }
       }
       if (action === "livestock-population") {
         if (method === "GET") {
           const rows = await env.DB.prepare("SELECT * FROM livestock WHERE production_unit_id=? ORDER BY acquired_at DESC").bind(unitId).all();
-          return json({ data: (rows.results || []).map((x) => ({ ...x, metadata: parse2(x.metadata_json) })) });
+          return json2({ data: (rows.results || []).map((x) => ({ ...x, metadata: parse3(x.metadata_json) })) });
         }
         if (method === "POST") {
-          if (!payload.species) return fail("Livestock species is required.");
-          const key2 = uid();
+          if (!payload.species) return fail2("Livestock species is required.");
+          const key2 = uid2();
           await env.DB.prepare("INSERT INTO livestock(id,production_unit_id,species,breed,quantity,health_status,acquired_at,metadata_json) VALUES(?,?,?,?,?,?,?,?)").bind(key2, unitId, payload.species, payload.breed || null, Math.max(1, Number(payload.quantity) || 1), payload.healthStatus || "healthy", payload.acquiredAt || null, JSON.stringify(payload)).run();
-          return json({ data: { id: key2, productionUnitId: unitId, ...payload } }, 201);
+          return json2({ data: { id: key2, productionUnitId: unitId, ...payload } }, 201);
         }
       }
       const valid = ["activities", "livestock-health", "harvest", "animal-production", "expenses"];
       if (valid.includes(action)) {
         if (method === "GET") {
           const rows = await env.DB.prepare("SELECT * FROM plot_activities WHERE plot_id=? AND farmer_id=? ORDER BY occurred_at DESC LIMIT 200").bind(unitId, user.id).all();
-          return json({ data: (rows.results || []).filter((x) => parse2(x.data_json).kind === action || action === "activities").map((x) => ({ ...x, ...parse2(x.data_json) })) });
+          return json2({ data: (rows.results || []).filter((x) => parse3(x.data_json).kind === action || action === "activities").map((x) => ({ ...x, ...parse3(x.data_json) })) });
         }
         if (method === "POST") {
-          const key2 = uid(), time = payload.occurredAt || stamp();
+          const key2 = uid2(), time = payload.occurredAt || stamp2();
           await env.DB.prepare("INSERT INTO plot_activities(id,plot_id,farmer_id,data_json,occurred_at) VALUES(?,?,?,?,?)").bind(key2, unitId, user.id, JSON.stringify({ ...payload, kind: action }), time).run();
-          return json({ data: { id: key2, plotId: unitId, ...payload, kind: action, occurredAt: time } }, 201);
+          return json2({ data: { id: key2, plotId: unitId, ...payload, kind: action, occurredAt: time } }, 201);
         }
       }
     }
-    return fail("Unsupported production unit operation.", 405);
+    return fail2("Unsupported production unit operation.", 405);
   }
   if (match.group === "operations" && resource === "weather" && method === "GET") {
     const requestedSector = ["district", "province", "rab"].includes(user.portal) ? String(url.searchParams.get("sector") || "").trim() : "";
@@ -3849,7 +4694,7 @@ async function handleData(request, env, user, path) {
         break;
       }
     }
-    if (!place) return fail("Could not resolve a weather location in your Rwanda region. Check the sector, district and province on your account.", 404);
+    if (!place) return fail2("Could not resolve a weather location in your Rwanda region. Check the sector, district and province on your account.", 404);
     const forecastUrl = new URL("https://api.open-meteo.com/v1/forecast");
     forecastUrl.searchParams.set("latitude", String(place.latitude));
     forecastUrl.searchParams.set("longitude", String(place.longitude));
@@ -3858,7 +4703,7 @@ async function handleData(request, env, user, path) {
     forecastUrl.searchParams.set("current", "temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m");
     forecastUrl.searchParams.set("daily", "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,et0_fao_evapotranspiration,wind_speed_10m_max,relative_humidity_2m_mean");
     const forecastResponse = await fetch(forecastUrl.toString(), { cf: { cacheTtl: 900 } });
-    if (!forecastResponse.ok) return fail("Weather forecast is temporarily unavailable.", 502);
+    if (!forecastResponse.ok) return fail2("Weather forecast is temporarily unavailable.", 502);
     const raw = await forecastResponse.json();
     const current = raw.current || {};
     const daily = raw.daily || {};
@@ -3873,7 +4718,7 @@ async function handleData(request, env, user, path) {
       const diseaseRisk = humidity >= 85 && precip >= 1 && max >= 18 && min <= 30 ? "elevated" : humidity >= 75 && precip > 0 ? "moderate" : "low";
       return { date, day: (/* @__PURE__ */ new Date(date + "T12:00:00+02:00")).toLocaleDateString("en", { weekday: "short", timeZone: "Africa/Kigali" }), temperatureMax: max, temperatureMin: min, precipitationProbability: rain, precipitation: precip, et0, windSpeedMax: wind, humidityMean: humidity, weatherCode: daily.weather_code?.[index], condition: describe(daily.weather_code?.[index]), gddBase10C: Number(gdd.toFixed(1)), climateWaterBalanceMm: Number((precip - et0).toFixed(1)), sprayWindow: rain < 20 && wind < 15 ? "potential" : "avoid", diseaseRisk };
     });
-    return json({ data: {
+    return json2({ data: {
       location: { name: place.name, admin1: place.admin1, admin2: place.admin2, country: place.country, latitude: place.latitude, longitude: place.longitude, resolvedName: [place.name, place.admin2, place.admin1].filter(Boolean).join(", ") },
       current: { ...current, condition: describe(current.weather_code) },
       currentTemp: current.temperature_2m,
@@ -3889,17 +4734,17 @@ async function handleData(request, env, user, path) {
   if (match.group === "operations" && resource === "assistant") {
     if (method === "GET" && action === "history") {
       const rows = await env.DB.prepare("SELECT id,role,content,conversation_id,created_at AS createdAt FROM assistant_turns WHERE user_id=? ORDER BY created_at ASC LIMIT 200").bind(user.id).all();
-      return json(rows.results || []);
+      return json2(rows.results || []);
     }
     if (method === "DELETE" && action === "history") {
       await env.DB.prepare("DELETE FROM assistant_turns WHERE user_id=?").bind(user.id).run();
-      return json({ deleted: true });
+      return json2({ deleted: true });
     }
     if (method === "POST" && !action) {
       const prompt = String(payload.message || payload.prompt || payload.question || "").trim();
-      if (!prompt) return fail("Message is required.");
-      if (prompt.length > 8e3) return fail("Please keep each question under 8,000 characters.", 413);
-      const conversationId = String(payload.conversationId || uid()).slice(0, 100);
+      if (!prompt) return fail2("Message is required.");
+      if (prompt.length > 8e3) return fail2("Please keep each question under 8,000 characters.", 413);
+      const conversationId = String(payload.conversationId || uid2()).slice(0, 100);
       const history = await env.DB.prepare("SELECT role,content FROM assistant_turns WHERE user_id=? AND conversation_id=? ORDER BY created_at DESC LIMIT 15").bind(user.id, conversationId).all();
       const messages = [...(history.results || []).reverse().map((x) => ({ role: x.role, content: x.content })), { role: "user", content: prompt }];
       let generated;
@@ -3907,14 +4752,14 @@ async function handleData(request, env, user, path) {
         generated = await generateAHubAssistantResponse(env, messages);
       } catch (error) {
         console.error("AHub assistant generation failed:", String(error?.message || error));
-        return fail("AHub AI is temporarily busy. Your question has not been lost; please wait a moment and try again.", 503);
+        return fail2("AHub AI is temporarily busy. Your question has not been lost; please wait a moment and try again.", 503);
       }
       const text = generated.text;
       await env.DB.batch([
-        env.DB.prepare("INSERT INTO assistant_turns(id,user_id,role,content,conversation_id) VALUES(?,?,'user',?,?)").bind(uid(), user.id, prompt, conversationId),
-        env.DB.prepare("INSERT INTO assistant_turns(id,user_id,role,content,conversation_id) VALUES(?,?,'assistant',?,?)").bind(uid(), user.id, text, conversationId)
+        env.DB.prepare("INSERT INTO assistant_turns(id,user_id,role,content,conversation_id) VALUES(?,?,'user',?,?)").bind(uid2(), user.id, prompt, conversationId),
+        env.DB.prepare("INSERT INTO assistant_turns(id,user_id,role,content,conversation_id) VALUES(?,?,'assistant',?,?)").bind(uid2(), user.id, text, conversationId)
       ]);
-      return json({ message: text, reply: text, conversationId, provider: generated.provider });
+      return json2({ message: text, reply: text, conversationId, provider: generated.provider });
     }
   }
   if (match.group === "nsg" && resource === "overview" && method === "GET") {
@@ -3922,132 +4767,273 @@ async function handleData(request, env, user, path) {
       env.DB.prepare("SELECT COUNT(*) n FROM users").first(),
       env.DB.prepare("SELECT COUNT(*) n FROM veterinary_cases").first(),
       env.DB.prepare("SELECT COUNT(*) n FROM incidents WHERE status!='resolved'").first(),
-      env.DB.prepare("SELECT COUNT(*) n FROM sessions WHERE status='active' AND expires_at>?").bind(stamp()).first()
+      env.DB.prepare("SELECT COUNT(*) n FROM sessions WHERE status='active' AND expires_at>?").bind(stamp2()).first()
     ]);
-    return json({ users: users?.n || 0, openCases: cases?.n || 0, openIncidents: incidents?.n || 0, activeSessions: sessions?.n || 0 });
+    return json2({ users: users?.n || 0, openCases: cases?.n || 0, openIncidents: incidents?.n || 0, activeSessions: sessions?.n || 0 });
   }
   if (match.group === "nsg" && resource === "users") {
     if (method === "GET") {
       const rows = await env.DB.prepare("SELECT id,full_name AS fullName,email,phone,portal,role,status,region_scope AS regionScope,province,district,sector,created_at AS createdAt FROM users ORDER BY created_at DESC LIMIT 500").all();
-      return json({ data: rows.results || [] });
+      return json2({ data: rows.results || [] });
     }
     if (method === "PATCH" && id2 && action === "status") {
       const status = String(payload.status || "");
-      if (!["active", "suspended", "rejected"].includes(status)) return fail("Invalid account status.");
-      await env.DB.prepare("UPDATE users SET status=?,token_version=token_version+1,updated_at=? WHERE id=?").bind(status, stamp(), id2).run();
-      if (status !== "active") await env.DB.prepare("UPDATE sessions SET status='revoked',revoked_at=? WHERE user_id=? AND status='active'").bind(stamp(), id2).run();
-      return json({ id: id2, status });
+      if (!["active", "suspended", "rejected"].includes(status)) return fail2("Invalid account status.");
+      await env.DB.prepare("UPDATE users SET status=?,token_version=token_version+1,updated_at=? WHERE id=?").bind(status, stamp2(), id2).run();
+      if (status !== "active") await env.DB.prepare("UPDATE sessions SET status='revoked',revoked_at=? WHERE user_id=? AND status='active'").bind(stamp2(), id2).run();
+      return json2({ id: id2, status });
     }
   }
   if (match.group === "nsg" && resource === "sessions") {
     if (method === "GET") {
       const rows = await env.DB.prepare("SELECT s.id AS sessionId,s.user_id AS userId,s.status,s.expires_at AS expiresAt,u.email,u.full_name AS fullName,u.portal FROM sessions s JOIN users u ON u.id=s.user_id ORDER BY s.created_at DESC LIMIT 500").all();
-      return json({ data: rows.results || [] });
+      return json2({ data: rows.results || [] });
     }
     if (method === "POST" && id2 && action === "revoke") {
-      await env.DB.prepare("UPDATE sessions SET status='revoked',revoked_at=? WHERE id=?").bind(stamp(), id2).run();
-      return json({ revoked: true });
+      await env.DB.prepare("UPDATE sessions SET status='revoked',revoked_at=? WHERE id=?").bind(stamp2(), id2).run();
+      return json2({ revoked: true });
     }
   }
   if (match.group === "nsg" && resource === "audit-logs" && method === "GET") {
     const rows = await env.DB.prepare("SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 500").all();
-    return json({ data: rows.results || [] });
+    return json2({ data: rows.results || [] });
   }
   if ((match.group === "governance" || match.group === "workflows") && resource === "veterinary/cases") {
     if (method === "GET" && !id2) {
       const sql = user.portal === "farmer" ? "SELECT * FROM veterinary_cases WHERE farmer_id=? ORDER BY created_at DESC LIMIT 100" : "SELECT * FROM veterinary_cases WHERE (?='rab' OR (?='province' AND province=?) OR (?='district' AND province=? AND district=?) OR (?='sector' AND province=? AND district=? AND sector=?)) ORDER BY created_at DESC LIMIT 200";
       const stmt = user.portal === "farmer" ? env.DB.prepare(sql).bind(user.id) : env.DB.prepare(sql).bind(user.portal, user.portal, user.province, user.portal, user.province, user.district, user.portal, user.province, user.district, user.sector);
       const rows = await stmt.all();
-      return json({ data: (rows.results || []).map((x) => ({ ...x, ...parse2(x.data_json) })) });
+      return json2({ data: (rows.results || []).map((x) => ({ ...x, ...parse3(x.data_json) })) });
     }
     if (method === "POST" && !id2) {
-      if (user.portal !== "farmer") return fail("Only farmers can open a veterinary case.", 403);
-      if (!payload.title || !payload.description) return fail("Title and description are required.");
-      const caseId = uid(), time = stamp();
+      if (user.portal !== "farmer") return fail2("Only farmers can open a veterinary case.", 403);
+      if (!payload.title || !payload.description) return fail2("Title and description are required.");
+      const caseId = uid2(), time = stamp2();
       await env.DB.prepare("INSERT INTO veterinary_cases(id,farmer_id,production_unit_id,province,district,sector,status,severity,data_json,created_at,updated_at) VALUES(?,?,?,?,?,?,'open',?,?,?,?)").bind(caseId, user.id, payload.productionUnitId || null, user.province || "", user.district || "", user.sector || "", payload.severity || "normal", JSON.stringify({ ...payload, history: [{ action: "created", actorId: user.id, at: time }] }), time, time).run();
-      return json({ data: { id: caseId, ...payload, status: "open", farmerId: user.id } }, 201);
+      return json2({ data: { id: caseId, ...payload, status: "open", farmerId: user.id } }, 201);
     }
     if (method === "PATCH" && id2) {
-      if (!officer.includes(user.portal)) return fail("Only veterinary officers can update cases.", 403);
+      if (!officer.includes(user.portal)) return fail2("Only veterinary officers can update cases.", 403);
       const current = await env.DB.prepare("SELECT * FROM veterinary_cases WHERE id=?").bind(id2).first();
-      if (!current || !inScope(user, current)) return fail("Case not found.", 404);
-      const data = parse2(current.data_json), next = { ...data, ...payload, history: [...data.history || [], { action: "updated", actorId: user.id, at: stamp(), note: payload.note || "" }] };
-      await env.DB.prepare("UPDATE veterinary_cases SET status=?,assigned_officer_id=?,data_json=?,updated_at=? WHERE id=?").bind(payload.status || current.status, payload.assignedOfficerId || current.assigned_officer_id, JSON.stringify(next), stamp(), id2).run();
-      return json({ data: { ...current, ...next, status: payload.status || current.status } });
+      if (!current || !inScope2(user, current)) return fail2("Case not found.", 404);
+      const data = parse3(current.data_json), next = { ...data, ...payload, history: [...data.history || [], { action: "updated", actorId: user.id, at: stamp2(), note: payload.note || "" }] };
+      await env.DB.prepare("UPDATE veterinary_cases SET status=?,assigned_officer_id=?,data_json=?,updated_at=? WHERE id=?").bind(payload.status || current.status, payload.assignedOfficerId || current.assigned_officer_id, JSON.stringify(next), stamp2(), id2).run();
+      return json2({ data: { ...current, ...next, status: payload.status || current.status } });
     }
   }
   if (match.group === "learning" && resource === "courses" && method === "GET" && !id2) {
     const rows = await env.DB.prepare("SELECT * FROM learning_courses WHERE status='published' OR owner_id=? ORDER BY created_at DESC").bind(user.id).all();
-    return json({ data: (rows.results || []).map((x) => ({ ...x, ...parse2(x.data_json) })) });
+    return json2({ data: (rows.results || []).map((x) => ({ ...x, ...parse3(x.data_json) })) });
   }
   if (match.group === "learning" && resource === "courses" && method === "POST") {
-    if (user.portal !== "sector") return fail("Only sector officers can create courses.", 403);
-    const courseId = uid(), time = stamp();
+    if (user.portal !== "sector") return fail2("Only sector officers can create courses.", 403);
+    const courseId = uid2(), time = stamp2();
     await env.DB.prepare("INSERT INTO learning_courses(id,owner_id,owner_sector_id,title,code,status,data_json,created_at,updated_at) VALUES(?,?,?,?,?,'draft',?,?,?)").bind(courseId, user.id, user.sector || user.region_scope, payload.title || "Untitled course", payload.code || courseId, JSON.stringify(payload), time, time).run();
-    return json({ data: { id: courseId, ...payload, status: "draft" } }, 201);
+    return json2({ data: { id: courseId, ...payload, status: "draft" } }, 201);
   }
   if (method === "GET") {
     if (domain === "notifications") {
       const rows = await env.DB.prepare("SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(user.id).all();
-      return json({ data: rows.results || [] });
+      return json2({ data: rows.results || [] });
     }
   }
   if (match.group === "workflows" && resource === "market/demand") {
+    const parseRequest = /* @__PURE__ */ __name((row) => ({ ...row, ...parse3(row.data_json), id: row.id, customerId: row.customer_id, status: row.status, createdAt: row.created_at, updatedAt: row.updated_at }), "parseRequest");
     if (method === "POST" && !id2 && user.portal === "customer") {
-      if (!String(payload.title || "").trim()) return fail("Demand title is required.");
-      const key2 = uid(), time = stamp();
-      await env.DB.prepare("INSERT INTO demand_requests(id,customer_id,status,data_json,created_at,updated_at) VALUES(?,?,'open',?,?,?)").bind(key2, user.id, JSON.stringify(payload), time, time).run();
-      return json({ data: { id: key2, customerId: user.id, status: "open", ...payload, createdAt: time } }, 201);
+      const title = String(payload.title || payload.productName || "").trim(), quantity = Number(payload.quantity);
+      if (!title || !(quantity > 0)) return fail2("Product name and a positive quantity are required.");
+      const requestData = { ...payload, title, quantity, province: String(payload.province || user.province || ""), district: String(payload.district || user.district || ""), sector: String(payload.sector || user.sector || ""), customerName: user.full_name, customerType: user.customer_type || "" };
+      const key2 = uid2(), time = stamp2();
+      await env.DB.prepare("INSERT INTO demand_requests(id,customer_id,status,data_json,created_at,updated_at) VALUES(?,?,'open',?,?,?)").bind(key2, user.id, JSON.stringify(requestData), time, time).run();
+      const farmers = await env.DB.prepare("SELECT id FROM users WHERE portal='farmer' AND status='active' AND (?='' OR province=?) AND (?='' OR district=?) AND (?='' OR sector=?)").bind(requestData.province, requestData.province, requestData.district, requestData.district, requestData.sector, requestData.sector).all();
+      for (const farmer of farmers.results || []) {
+        await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,'demand',?,?)").bind(uid2(), farmer.id, JSON.stringify({ requestId: key2, title: "New customer demand", message: "A customer is requesting " + quantity + " " + (payload.unit || "units") + " of " + title }), time).run();
+        await notifyUserDevices(env, farmer.id, { title: "New customer demand", body: "A customer is requesting " + title, url: "/farmer/market", tag: "demand-" + key2 });
+      }
+      return json2({ data: { id: key2, customerId: user.id, status: "open", ...requestData, offers: [], createdAt: time } }, 201);
     }
     if (method === "GET" && !id2) {
-      const rows = user.portal === "customer" ? await env.DB.prepare("SELECT * FROM demand_requests WHERE customer_id=? ORDER BY created_at DESC").bind(user.id).all() : await env.DB.prepare("SELECT * FROM demand_requests WHERE status='open' ORDER BY created_at DESC LIMIT 200").all();
-      return json({ data: (rows.results || []).map((x) => ({ ...x, ...parse2(x.data_json) })) });
+      const rows = user.portal === "customer" ? await env.DB.prepare("SELECT * FROM demand_requests WHERE customer_id=? ORDER BY created_at DESC LIMIT 100").bind(user.id).all() : await env.DB.prepare("SELECT d.* FROM demand_requests d JOIN users c ON c.id=d.customer_id WHERE d.status='open' AND (json_extract(d.data_json,'$.province') IS NULL OR json_extract(d.data_json,'$.province')='' OR json_extract(d.data_json,'$.province')=?) AND (json_extract(d.data_json,'$.district') IS NULL OR json_extract(d.data_json,'$.district')='' OR json_extract(d.data_json,'$.district')=?) AND (json_extract(d.data_json,'$.sector') IS NULL OR json_extract(d.data_json,'$.sector')='' OR json_extract(d.data_json,'$.sector')=?) ORDER BY d.created_at DESC LIMIT 200").bind(user.province || "", user.district || "", user.sector || "").all();
+      const items = [];
+      for (const row of rows.results || []) {
+        const item = parseRequest(row);
+        if (user.portal === "customer") {
+          const offers = await env.DB.prepare("SELECT o.*,u.full_name AS farmer_name,u.district,u.sector FROM demand_offers o JOIN users u ON u.id=o.farmer_id WHERE o.request_id=? ORDER BY o.created_at DESC").bind(row.id).all();
+          item.offers = (offers.results || []).map((x) => ({ ...x, farmer: { id: x.farmer_id, fullName: x.farmer_name, district: x.district, sector: x.sector }, delivery: parse3(x.delivery_json) }));
+        } else {
+          const mine = await env.DB.prepare("SELECT id,status FROM demand_offers WHERE request_id=? AND farmer_id=?").bind(row.id, user.id).first();
+          item.myOffer = mine || null;
+        }
+        items.push(item);
+      }
+      return json2({ data: items });
+    }
+    if (id2 && method === "GET") {
+      const row = await env.DB.prepare("SELECT * FROM demand_requests WHERE id=?").bind(id2).first();
+      if (!row) return fail2("Demand request not found.", 404);
+      const item = parseRequest(row);
+      if (user.portal === "customer" && row.customer_id !== user.id) return fail2("Demand request not found.", 404);
+      if (user.portal === "farmer" && (item.province && item.province !== user.province || item.district && item.district !== user.district || item.sector && item.sector !== user.sector)) return fail2("Demand request not found.", 404);
+      const offers = await env.DB.prepare("SELECT o.*,u.full_name AS farmer_name,u.district,u.sector FROM demand_offers o JOIN users u ON u.id=o.farmer_id WHERE o.request_id=? ORDER BY o.created_at DESC").bind(id2).all();
+      return json2({ data: { ...item, offers: (offers.results || []).map((x) => ({ ...x, farmer: { id: x.farmer_id, fullName: x.farmer_name, district: x.district, sector: x.sector }, delivery: parse3(x.delivery_json) })) } });
     }
     if (id2 && action === "interest" && method === "POST" && user.portal === "farmer") {
       const row = await env.DB.prepare("SELECT * FROM demand_requests WHERE id=? AND status='open'").bind(id2).first();
-      if (!row) return fail("Open demand request not found.", 404);
-      await env.DB.prepare("INSERT INTO app_events(id,domain,record_id,actor_id,action,data_json) VALUES(?,'demand_interest',?,?,'interest',?)").bind(uid(), id2, user.id, JSON.stringify(payload)).run();
-      return json({ data: { requestId: id2, farmerId: user.id, interested: true } }, 201);
+      if (!row) return fail2("Open demand request not found.", 404);
+      const demand = parse3(row.data_json);
+      if (demand.province && demand.province !== user.province || demand.district && demand.district !== user.district || demand.sector && demand.sector !== user.sector) return fail2("This demand is outside your assigned market region.", 403);
+      const exists = await env.DB.prepare("SELECT id FROM app_events WHERE domain='demand_interest' AND record_id=? AND actor_id=?").bind(id2, user.id).first();
+      if (!exists) await env.DB.prepare("INSERT INTO app_events(id,domain,record_id,actor_id,action,data_json) VALUES(?,'demand_interest',?,?,'interest',?)").bind(uid2(), id2, user.id, JSON.stringify(payload)).run();
+      return json2({ data: { requestId: id2, farmerId: user.id, interested: true } }, exists ? 200 : 201);
+    }
+    if (id2 && action === "offers" && method === "POST" && user.portal === "farmer") {
+      const row = await env.DB.prepare("SELECT * FROM demand_requests WHERE id=? AND status='open'").bind(id2).first();
+      if (!row) return fail2("Open demand request not found.", 404);
+      const demand = parse3(row.data_json);
+      if (demand.province && demand.province !== user.province || demand.district && demand.district !== user.district || demand.sector && demand.sector !== user.sector) return fail2("This demand is outside your assigned market region.", 403);
+      const quantity = Number(payload.quantity ?? demand.quantity), unitPrice = Number(payload.unitPrice ?? payload.price);
+      if (!(quantity > 0) || !(unitPrice >= 0)) return fail2("Offer quantity and a valid unit price are required.");
+      if (Number(demand.quantity) > 0 && quantity > Number(demand.quantity)) return fail2("Offer quantity cannot exceed the requested quantity.");
+      let product = null;
+      if (payload.productId) {
+        product = await env.DB.prepare("SELECT * FROM products WHERE id=? AND farmer_id=? AND status IN ('active','available')").bind(payload.productId, user.id).first();
+        if (!product) return fail2("Choose one of your active products.", 404);
+        if (quantity > Number(product.quantity)) return fail2("Your available product quantity is too low.", 409);
+      }
+      const prior = await env.DB.prepare("SELECT id FROM demand_offers WHERE request_id=? AND farmer_id=? AND status='pending'").bind(id2, user.id).first();
+      if (prior) return fail2("You already have a pending offer for this request.", 409);
+      const offerId = uid2(), time = stamp2(), delivery = { method: payload.deliveryMethod || "pickup", location: payload.deliveryLocation || "", estimatedAt: payload.estimatedAt || null };
+      await env.DB.prepare("INSERT INTO demand_offers(id,request_id,farmer_id,product_id,quantity,unit_price,currency,status,note,delivery_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'pending',?,?,?,?)").bind(offerId, id2, user.id, product?.id || null, quantity, unitPrice, payload.currency || "RWF", String(payload.note || "").slice(0, 1e3), JSON.stringify(delivery), time, time).run();
+      await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,'demand_offer',?,?)").bind(uid2(), row.customer_id, JSON.stringify({ requestId: id2, offerId, title: "A farmer sent an offer", message: user.full_name + " offered " + quantity + " " + (demand.unit || "units") + " of " + demand.title + " at " + unitPrice + " " + (payload.currency || "RWF") + " per unit." }), time).run();
+      await notifyUserDevices(env, row.customer_id, { title: "New farmer offer", body: user.full_name + " sent an offer for " + demand.title, url: "/customer/market", tag: "offer-" + offerId });
+      await sendWorkflowEmail(env, env.DB, row.customer_id, "A farmer sent an offer for your request", "A farmer sent you an offer for " + demand.title + ". Open AHub to review the quantity, price and delivery terms.");
+      return json2({ data: { id: offerId, requestId: id2, farmerId: user.id, productId: product?.id || null, quantity, unitPrice, currency: payload.currency || "RWF", status: "pending", note: payload.note || "", delivery, createdAt: time } }, 201);
+    }
+    const offerAction = String(action || "").match(/^offers\/([^/]+)\/(accept|reject|withdraw)$/);
+    if (id2 && offerAction && method === "POST") {
+      const offerId = offerAction[1], decision = offerAction[2];
+      const offer = await env.DB.prepare("SELECT o.*,d.customer_id,d.status AS request_status,d.data_json AS request_json,p.title AS product_title,p.unit AS product_unit,p.metadata_json AS product_metadata FROM demand_offers o JOIN demand_requests d ON d.id=o.request_id LEFT JOIN products p ON p.id=o.product_id WHERE o.id=? AND o.request_id=?").bind(offerId, id2).first();
+      if (!offer) return fail2("Offer not found.", 404);
+      if (decision === "accept" || decision === "reject") {
+        if (user.portal !== "customer" || offer.customer_id !== user.id) return fail2("Only the requesting customer can respond to this offer.", 403);
+      } else if (user.portal !== "farmer" || offer.farmer_id !== user.id) return fail2("Only the offering farmer can withdraw this offer.", 403);
+      if (offer.status !== "pending" || offer.request_status !== "open") return fail2("This offer is no longer available.", 409);
+      if (decision === "reject" || decision === "withdraw") {
+        await env.DB.prepare("UPDATE demand_offers SET status=?,updated_at=? WHERE id=? AND status='pending'").bind(decision === "reject" ? "rejected" : "withdrawn", stamp2(), offerId).run();
+        const recipient = decision === "reject" ? offer.farmer_id : offer.customer_id;
+        await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,'demand_offer',?,?)").bind(uid2(), recipient, JSON.stringify({ requestId: id2, offerId, title: "Demand offer " + (decision === "reject" ? "declined" : "withdrawn"), message: "The offer for " + parse3(offer.request_json).title + " was " + (decision === "reject" ? "declined" : "withdrawn") + "." }), stamp2()).run();
+        await notifyUserDevices(env, recipient, { title: "Demand offer updated", body: "An offer was " + decision, url: decision === "reject" ? "/farmer/market" : "/customer/market", tag: "offer-update-" + offerId });
+        return json2({ data: { offerId, status: decision === "reject" ? "rejected" : "withdrawn" } });
+      }
+      const demand = parse3(offer.request_json), orderId = uid2(), itemId = uid2(), time = stamp2(), delivery = { deliveryMethod: parse3(offer.delivery_json).method || "pickup", deliveryAddress: { instructions: parse3(offer.delivery_json).location || "" }, paymentMethod: "cash_on_delivery", events: [{ status: "requested", note: "Created from accepted customer demand offer", actorId: user.id, at: time }], offerId };
+      if (offer.product_id) {
+        const product = await env.DB.prepare("SELECT quantity,status FROM products WHERE id=? AND farmer_id=?").bind(offer.product_id, offer.farmer_id).first();
+        if (!product || product.status === "deleted" || Number(product.quantity) < Number(offer.quantity)) return fail2("The offered product is no longer available in the requested quantity.", 409);
+      }
+      const total = Number(offer.quantity) * Number(offer.unit_price);
+      const statements = [
+        env.DB.prepare("INSERT INTO orders(id,customer_id,farmer_id,status,total_amount,currency,delivery_json,created_at,updated_at) VALUES(?,?,?,'requested',?,?,?, ?,?)").bind(orderId, offer.customer_id, offer.farmer_id, total, offer.currency, JSON.stringify(delivery), time, time),
+        env.DB.prepare("INSERT INTO order_items(id,order_id,product_id,title_snapshot,quantity,unit_price,line_total) VALUES(?,?,?,?,?,?,?)").bind(itemId, orderId, offer.product_id, offer.product_title || demand.title, offer.quantity, offer.unit_price, total),
+        env.DB.prepare("UPDATE demand_offers SET status='accepted',updated_at=? WHERE id=? AND status='pending'").bind(time, offerId),
+        env.DB.prepare("UPDATE demand_requests SET status='fulfilled',updated_at=? WHERE id=? AND status='open'").bind(time, id2),
+        env.DB.prepare("UPDATE demand_offers SET status='rejected',updated_at=? WHERE request_id=? AND id!=? AND status='pending'").bind(time, id2, offerId),
+        env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,'order',?,?)").bind(uid2(), offer.farmer_id, JSON.stringify({ orderId, title: "Customer accepted your offer", message: "Your offer for " + demand.title + " was accepted. Prepare the order." }), time)
+      ];
+      if (offer.product_id) statements.push(env.DB.prepare("UPDATE products SET quantity=quantity-?,status=CASE WHEN quantity-?<=0 THEN 'soldout' ELSE status END,updated_at=? WHERE id=? AND quantity>=?").bind(offer.quantity, offer.quantity, time, offer.product_id, offer.quantity));
+      await env.DB.batch(statements);
+      await notifyUserDevices(env, offer.farmer_id, { title: "Offer accepted", body: "Your offer for " + demand.title + " became an order.", url: "/farmer/orders", tag: "offer-accepted-" + offerId });
+      await sendWorkflowEmail(env, env.DB, offer.farmer_id, "Your AHub offer was accepted", "The customer accepted your offer for " + demand.title + ". The new order is waiting in your Farmer workspace.");
+      return json2({ data: { orderId, id: orderId, status: "requested", customerId: offer.customer_id, farmerId: offer.farmer_id, totalAmount: total, currency: offer.currency, offerId } }, 201);
     }
     if (id2 && action === "status" && method === "PATCH" && user.portal === "customer") {
       const row = await env.DB.prepare("SELECT * FROM demand_requests WHERE id=? AND customer_id=?").bind(id2, user.id).first();
-      if (!row) return fail("Demand request not found.", 404);
+      if (!row) return fail2("Demand request not found.", 404);
       const status = String(payload.status || "");
-      if (!["open", "closed", "fulfilled", "cancelled"].includes(status)) return fail("Invalid demand status.");
-      await env.DB.prepare("UPDATE demand_requests SET status=?,updated_at=? WHERE id=?").bind(status, stamp(), id2).run();
-      return json({ data: { id: id2, status } });
+      if (!["open", "closed", "cancelled"].includes(status)) return fail2("Invalid demand status.");
+      await env.DB.prepare("UPDATE demand_requests SET status=?,updated_at=? WHERE id=?").bind(status, stamp2(), id2).run();
+      return json2({ data: { id: id2, status } });
     }
   }
   if (match.group === "workflows" && resource === "prices") {
     if (method === "GET") {
-      const rows = await env.DB.prepare("SELECT * FROM app_records WHERE domain='official_prices' AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 300").all();
-      return json({ data: (rows.results || []).map((x) => ({ id: x.id, ...parse2(x.data_json), status: x.status })) });
+      const today = stamp2().slice(0, 10), rows = await env.DB.prepare("SELECT * FROM official_prices WHERE status='published' AND effective_from<=? AND (effective_to IS NULL OR effective_to='' OR effective_to>=?) ORDER BY effective_from DESC LIMIT 500").bind(today, today).all();
+      const globalScope = ["rab", "nsg"].includes(user.portal);
+      const filtered = (rows.results || []).filter((x) => globalScope || (!x.province || x.province === user.province) && (!user.district || !x.district || x.district === user.district) && (!user.sector || !x.sector || x.sector === user.sector));
+      return json2({ data: filtered.map((x) => ({ ...x, ...parse3(x.data_json) })) });
     }
     if (method === "POST" && user.portal === "rab") {
-      const key2 = uid(), time = stamp();
-      await env.DB.prepare("INSERT INTO app_records(id,domain,owner_id,status,data_json,created_at,updated_at) VALUES(?,'official_prices',?,'published',?,?,?)").bind(key2, user.id, JSON.stringify(payload), time, time).run();
-      return json({ data: { id: key2, ...payload, status: "published" } }, 201);
+      const productName = String(payload.productName || payload.title || "").trim(), category = String(payload.category || "").trim(), unit = String(payload.unit || "").trim(), price = Number(payload.price), effectiveFrom = String(payload.effectiveFrom || "").slice(0, 10), effectiveTo = payload.effectiveTo ? String(payload.effectiveTo).slice(0, 10) : null;
+      if (!productName || !category || !unit || !(price >= 0) || !/^\d{4}-\d{2}-\d{2}$/.test(effectiveFrom)) return fail2("Product, category, unit, non-negative price and a valid effective-from date are required.");
+      if (effectiveTo && (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveTo) || effectiveTo < effectiveFrom)) return fail2("Effective-to date must be on or after effective-from date.");
+      const province = String(payload.province || ""), district = String(payload.district || ""), sector = String(payload.sector || "");
+      if (district && !province || sector && !district) return fail2("A sector requires a district, and a district requires a province.");
+      const key2 = uid2(), time = stamp2(), data = { ...payload, productName, category, unit, price, currency: payload.currency || "RWF", effectiveFrom, effectiveTo, province, district, sector, createdBy: user.id };
+      await env.DB.prepare("INSERT INTO official_prices(id,product_name,category,unit,price,currency,province,district,sector,effective_from,effective_to,status,created_by,created_at,updated_at,data_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,'published',?,?,?,?)").bind(key2, productName, category, unit, price, data.currency, province, district, sector, effectiveFrom, effectiveTo, user.id, time, time, JSON.stringify(data)).run();
+      await env.DB.prepare("INSERT INTO audit_logs(id,actor_id,action,resource_type,resource_id,details_json) VALUES(?,?,'official_price_published','official_price',?,?)").bind(uid2(), user.id, key2, JSON.stringify(data)).run();
+      return json2({ data: { id: key2, ...data, status: "published", createdAt: time } }, 201);
     }
     if (id2 && method === "PATCH" && user.portal === "rab") {
-      const row = await env.DB.prepare("SELECT * FROM app_records WHERE id=? AND domain='official_prices'").bind(id2).first();
-      if (!row) return fail("Price record not found.", 404);
-      const next = { ...parse2(row.data_json), ...payload };
-      await env.DB.prepare("UPDATE app_records SET data_json=?,updated_at=? WHERE id=?").bind(JSON.stringify(next), stamp(), id2).run();
-      return json({ data: { id: id2, ...next } });
+      const row = await env.DB.prepare("SELECT * FROM official_prices WHERE id=?").bind(id2).first();
+      if (!row) return fail2("Price record not found.", 404);
+      const status = String(payload.status || "");
+      if (!["withdrawn", "expired"].includes(status)) return fail2("Published prices are immutable. Create a new price record to change a price; only withdrawal or expiry is allowed.");
+      await env.DB.prepare("UPDATE official_prices SET status=?,updated_at=? WHERE id=?").bind(status, stamp2(), id2).run();
+      await env.DB.prepare("INSERT INTO audit_logs(id,actor_id,action,resource_type,resource_id,details_json) VALUES(?,?,'official_price_status_changed','official_price',?,?)").bind(uid2(), user.id, id2, JSON.stringify({ status })).run();
+      return json2({ data: { id: id2, status } });
+    }
+  }
+  if (match.group === "workflows" && resource === "deliveries") {
+    if (method === "GET" && !id2) {
+      const owner = user.portal === "farmer" ? "o.farmer_id" : "o.customer_id";
+      const rows = await env.DB.prepare("SELECT d.*,o.customer_id,o.farmer_id,o.status AS order_status FROM delivery_records d JOIN orders o ON o.id=d.order_id WHERE " + owner + "=? ORDER BY d.updated_at DESC LIMIT 200").bind(user.id).all();
+      return json2({ data: (rows.results || []).map((x) => ({ ...x, events: parse3(x.events_json) })) });
+    }
+    if (id2 && method === "GET") {
+      const row = await env.DB.prepare("SELECT d.*,o.customer_id,o.farmer_id,o.status AS order_status FROM delivery_records d JOIN orders o ON o.id=d.order_id WHERE d.order_id=? AND (o.customer_id=? OR o.farmer_id=?)").bind(id2, user.id, user.id).first();
+      if (!row) return fail2("Delivery record not found.", 404);
+      return json2({ data: { ...row, events: parse3(row.events_json) } });
+    }
+    if (id2 && method === "POST" && user.portal === "farmer") {
+      const order = await env.DB.prepare("SELECT * FROM orders WHERE id=? AND farmer_id=?").bind(id2, user.id).first();
+      if (!order) return fail2("Order not found.", 404);
+      if (!["confirmed", "processing", "ready", "out_for_delivery"].includes(order.status)) return fail2("The farmer must accept the order before creating delivery tracking.", 409);
+      const existing = await env.DB.prepare("SELECT * FROM delivery_records WHERE order_id=?").bind(id2).first();
+      const time = stamp2(), key2 = existing?.id || uid2(), event = { status: "preparing", note: String(payload.note || "Delivery tracking started"), at: time, actorId: user.id };
+      const events = [...parse3(existing?.events_json || "[]"), event];
+      await env.DB.prepare("INSERT INTO delivery_records(id,order_id,created_by,status,carrier_name,tracking_code,estimated_at,events_json,created_at,updated_at) VALUES(?,?,?,'preparing',?,?,?,?,?,?) ON CONFLICT(order_id) DO UPDATE SET carrier_name=excluded.carrier_name,tracking_code=excluded.tracking_code,estimated_at=excluded.estimated_at,updated_at=excluded.updated_at").bind(key2, id2, user.id, String(payload.carrierName || ""), String(payload.trackingCode || ""), payload.estimatedAt || null, JSON.stringify(events), time, time).run();
+      return json2({ data: { id: key2, orderId: id2, status: "preparing", carrierName: payload.carrierName || "", trackingCode: payload.trackingCode || "", estimatedAt: payload.estimatedAt || null, events } }, existing ? 200 : 201);
+    }
+    if (id2 && method === "PATCH") {
+      const row = await env.DB.prepare("SELECT d.*,o.customer_id,o.farmer_id,o.status AS order_status FROM delivery_records d JOIN orders o ON o.id=d.order_id WHERE d.order_id=? AND (o.customer_id=? OR o.farmer_id=?)").bind(id2, user.id, user.id).first();
+      if (!row) return fail2("Delivery record not found.", 404);
+      const next = String(payload.status || "");
+      const farmerTransitions = { preparing: ["ready", "cancelled"], ready: ["dispatched", "out_for_delivery", "cancelled"], dispatched: ["out_for_delivery", "delivered"], out_for_delivery: ["delivered"] };
+      const customerTransitions = { ready: ["collected"], delivered: ["collected"] };
+      const allowed = user.portal === "farmer" ? farmerTransitions[row.status] || [] : customerTransitions[row.status] || [];
+      if (!allowed.includes(next)) return fail2("That delivery transition is not permitted from the current status.", 409);
+      const time = stamp2(), events = [...parse3(row.events_json), { status: next, note: String(payload.note || ""), at: time, actorId: user.id }];
+      await env.DB.prepare("UPDATE delivery_records SET status=?,delivered_at=CASE WHEN ? IN ('delivered','collected') THEN ? ELSE delivered_at END,events_json=?,updated_at=? WHERE id=?").bind(next, next, time, JSON.stringify(events), time, row.id).run();
+      if (next === "ready" || next === "dispatched" || next === "out_for_delivery") await env.DB.prepare("UPDATE orders SET status=?,updated_at=? WHERE id=?").bind(next === "ready" ? "ready" : next, time, id2).run();
+      if (next === "collected" || next === "delivered") await env.DB.prepare("UPDATE orders SET status='completed',updated_at=? WHERE id=?").bind(time, id2).run();
+      const recipient = user.portal === "farmer" ? row.customer_id : row.farmer_id;
+      await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,'delivery',?,?)").bind(uid2(), recipient, JSON.stringify({ orderId: id2, title: "Delivery status updated", message: "Your delivery status is now " + next }), time).run();
+      await notifyUserDevices(env, recipient, { title: "Delivery status updated", body: "Your delivery is now " + next, url: recipient === row.customer_id ? "/customer/orders" : "/farmer/orders", tag: "delivery-" + id2 });
+      await sendWorkflowEmail(env, env.DB, recipient, "AHub delivery status: " + next, "The delivery for your order is now " + next + ".");
+      return json2({ data: { orderId: id2, status: next, events } });
     }
   }
   if (match.group === "workflows" && resource === "audit/events" && method === "GET") {
-    if (!["nsg", "rab"].includes(user.portal)) return fail("Only NSG and RAB can view audit events.", 403);
+    if (!["nsg", "rab"].includes(user.portal)) return fail2("Only NSG and RAB can view audit events.", 403);
     const rows = await env.DB.prepare("SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 500").all();
-    return json({ data: rows.results || [] });
+    return json2({ data: rows.results || [] });
   }
   if (match.group === "nsg" && resource === "authentication" && method === "GET") {
-    return json({ data: { emailMfaEnabled: false, emailVerificationEnabled: false, paused: true, provider: null, nsgMfaRequired: false, sessionDays: { farmer: 365, customer: 365, official: 7 }, failedLoginLimit: 5, lockoutMinutes: 15 } });
+    return json2({ data: { emailMfaEnabled: false, emailVerificationEnabled: true, emailVerificationProvider: "firebase", transactionalEmailProvider: env.RESEND_API_KEY && env.EMAIL_FROM ? "resend" : "sender_address_required", paused: false, nsgMfaRequired: false, hierarchyApprovalEnabled: false, sessionDays: { farmer: 365, customer: 365, official: 7 }, failedLoginLimit: 5, lockoutMinutes: 15 } });
   }
   if (match.group === "nsg" && resource === "system-health" && method === "GET") {
     const db = await env.DB.prepare("SELECT 1 AS ok").first();
     const users = await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
-    return json({ data: { worker: "online", database: db?.ok === 1 ? "connected" : "disconnected", users: users?.n || 0, checkedAt: stamp() } });
+    return json2({ data: { worker: "online", database: db?.ok === 1 ? "connected" : "disconnected", users: users?.n || 0, checkedAt: stamp2() } });
   }
   if (match.group === "nsg" && resource === "reports" && method === "GET") {
     const [users, farms, products, orders, cases, incidents] = await Promise.all([
@@ -4058,22 +5044,22 @@ async function handleData(request, env, user, path) {
       env.DB.prepare("SELECT COUNT(*) n FROM veterinary_cases").first(),
       env.DB.prepare("SELECT COUNT(*) n FROM incidents").first()
     ]);
-    return json({ data: { users: users?.n || 0, productionUnits: farms?.n || 0, products: products?.n || 0, orders: orders?.n || 0, veterinaryCases: cases?.n || 0, incidents: incidents?.n || 0, generatedAt: stamp() } });
+    return json2({ data: { users: users?.n || 0, productionUnits: farms?.n || 0, products: products?.n || 0, orders: orders?.n || 0, veterinaryCases: cases?.n || 0, incidents: incidents?.n || 0, generatedAt: stamp2() } });
   }
   if (match.group === "nsg" && resource === "backups") {
     if (method === "GET") {
       const rows = await env.DB.prepare("SELECT * FROM app_records WHERE domain='security_backups' AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 100").all();
-      return json({ data: (rows.results || []).map((x) => ({ id: x.id, ...parse2(x.data_json), createdAt: x.created_at, status: x.status })) });
+      return json2({ data: (rows.results || []).map((x) => ({ id: x.id, ...parse3(x.data_json), createdAt: x.created_at, status: x.status })) });
     }
     if (method === "POST") {
-      const key2 = uid(), time = stamp();
+      const key2 = uid2(), time = stamp2();
       await env.DB.prepare("INSERT INTO app_records(id,domain,owner_id,status,data_json,created_at,updated_at) VALUES(?,'security_backups',?,'requested',?,?,?)").bind(key2, user.id, JSON.stringify({ type: payload.type || "metadata", note: payload.note || "", message: "Backup request recorded; database export is handled by Cloudflare D1 backup services." }), time, time).run();
-      return json({ data: { id: key2, status: "requested", createdAt: time } }, 201);
+      return json2({ data: { id: key2, status: "requested", createdAt: time } }, 201);
     }
   }
   if (match.group === "learning" && resource === "notifications" && method === "GET" && user.portal === "farmer") {
     const rows = await env.DB.prepare("SELECT * FROM learning_notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(user.id).all();
-    return json({ data: (rows.results || []).map((x) => ({ ...x, ...parse2(x.data_json) })) });
+    return json2({ data: (rows.results || []).map((x) => ({ ...x, ...parse3(x.data_json) })) });
   }
   if (match.group === "sector") {
     if (resource === "overview" && method === "GET") {
@@ -4085,243 +5071,243 @@ async function handleData(request, env, user, path) {
         env.DB.prepare("SELECT COUNT(*) AS n FROM products p JOIN users u ON u.id=p.farmer_id WHERE " + usersScope.sql + " AND p.status IN ('active','available')").bind(...usersScope.params).first(),
         env.DB.prepare("SELECT COUNT(*) AS n FROM orders o JOIN users u ON u.id=o.farmer_id WHERE " + usersScope.sql + " AND o.status NOT IN ('completed','cancelled')").bind(...usersScope.params).first()
       ]);
-      return json({ data: { farmers: farmers?.n || 0, productionUnits: units?.n || 0, openVeterinaryCases: cases?.n || 0, activeProducts: products?.n || 0, openOrders: orders?.n || 0, province: user.province || null, district: user.district || null, sector: user.sector || null, scope: user.portal } });
+      return json2({ data: { farmers: farmers?.n || 0, productionUnits: units?.n || 0, openVeterinaryCases: cases?.n || 0, activeProducts: products?.n || 0, openOrders: orders?.n || 0, province: user.province || null, district: user.district || null, sector: user.sector || null, scope: user.portal } });
     }
     if (resource === "farmers" && method === "GET" && !id2) {
       const scoped = regionScope(user);
       const rows = await env.DB.prepare("SELECT id,full_name AS fullName,email,phone,province,district,sector,organization FROM users WHERE portal='farmer' AND status='active' AND " + scoped.sql + " ORDER BY full_name LIMIT 1000").bind(...scoped.params).all();
-      return json({ data: rows.results || [] });
+      return json2({ data: rows.results || [] });
     }
     if (resource === "farmers" && id2 && action === "production-units" && method === "GET") {
       const scoped = regionScope(user);
       const farmer = await env.DB.prepare("SELECT id FROM users WHERE id=? AND portal='farmer' AND " + scoped.sql).bind(id2, ...scoped.params).first();
-      if (!farmer) return fail("Farmer not found in your jurisdiction.", 404);
+      if (!farmer) return fail2("Farmer not found in your jurisdiction.", 404);
       const rows = await env.DB.prepare("SELECT * FROM production_units WHERE farmer_id=? ORDER BY created_at DESC").bind(id2).all();
-      return json({ data: rows.results || [] });
+      return json2({ data: rows.results || [] });
     }
     if (resource === "crop-plots" && method === "GET") {
       const scoped = regionScope(user, "u.");
       const rows = await env.DB.prepare("SELECT c.*,p.name AS unit_name,p.farmer_id,u.full_name AS farmer_name FROM crops c JOIN production_units p ON p.id=c.production_unit_id JOIN users u ON u.id=p.farmer_id WHERE " + scoped.sql + " ORDER BY c.planted_at DESC LIMIT 1000").bind(...scoped.params).all();
-      return json({ data: rows.results || [] });
+      return json2({ data: rows.results || [] });
     }
     if (resource === "livestock-units" && method === "GET") {
       const scoped = regionScope(user, "u.");
       const rows = await env.DB.prepare("SELECT l.*,p.name AS unit_name,p.farmer_id,u.full_name AS farmer_name FROM livestock l JOIN production_units p ON p.id=l.production_unit_id JOIN users u ON u.id=p.farmer_id WHERE " + scoped.sql + " ORDER BY l.acquired_at DESC LIMIT 1000").bind(...scoped.params).all();
-      return json({ data: rows.results || [] });
+      return json2({ data: rows.results || [] });
     }
     if (resource === "reports" && method === "GET" && action === "crops") {
       const row = await env.DB.prepare("SELECT COUNT(*) AS total,COUNT(DISTINCT p.farmer_id) AS farmers FROM crops c JOIN production_units p ON p.id=c.production_unit_id JOIN users u ON u.id=p.farmer_id WHERE u.province=? AND u.district=? AND u.sector=?").bind(user.province || "", user.district || "", user.sector || "").first();
-      return json({ data: row || { total: 0, farmers: 0 } });
+      return json2({ data: row || { total: 0, farmers: 0 } });
     }
     if (resource === "reports" && method === "GET" && action === "livestock") {
       const row = await env.DB.prepare("SELECT COUNT(*) AS groups,COALESCE(SUM(l.quantity),0) AS animals FROM livestock l JOIN production_units p ON p.id=l.production_unit_id JOIN users u ON u.id=p.farmer_id WHERE u.province=? AND u.district=? AND u.sector=?").bind(user.province || "", user.district || "", user.sector || "").first();
-      return json({ data: row || { groups: 0, animals: 0 } });
+      return json2({ data: row || { groups: 0, animals: 0 } });
     }
     if (resource === "inspections") {
       if (method === "GET") {
         const rows = await env.DB.prepare("SELECT * FROM app_records WHERE domain='sector_inspections' AND province=? AND district=? AND sector=? AND deleted_at IS NULL ORDER BY created_at DESC").bind(user.province || "", user.district || "", user.sector || "").all();
-        return json({ data: (rows.results || []).map((x) => ({ id: x.id, ...parse2(x.data_json), status: x.status })) });
+        return json2({ data: (rows.results || []).map((x) => ({ id: x.id, ...parse3(x.data_json), status: x.status })) });
       }
       if (method === "POST" && ["sector", "district", "province", "rab"].includes(user.portal)) {
-        const key2 = uid(), time = stamp();
+        const key2 = uid2(), time = stamp2();
         await env.DB.prepare("INSERT INTO app_records(id,domain,owner_id,province,district,sector,status,data_json,created_at,updated_at) VALUES(?,'sector_inspections',?,?,?,?,?,?,?,?)").bind(key2, user.id, user.province || "", user.district || "", user.sector || "", payload.status || "scheduled", JSON.stringify(payload), time, time).run();
-        return json({ data: { id: key2, ...payload } }, 201);
+        return json2({ data: { id: key2, ...payload } }, 201);
       }
       if (id2 && method === "PATCH") {
         const row = await env.DB.prepare("SELECT * FROM app_records WHERE id=? AND domain='sector_inspections'").bind(id2).first();
-        if (!row || !inScope(user, row)) return fail("Inspection not found.", 404);
-        const next = { ...parse2(row.data_json), ...payload };
-        await env.DB.prepare("UPDATE app_records SET status=?,data_json=?,updated_at=? WHERE id=?").bind(payload.status || row.status, JSON.stringify(next), stamp(), id2).run();
-        return json({ data: { id: id2, ...next } });
+        if (!row || !inScope2(user, row)) return fail2("Inspection not found.", 404);
+        const next = { ...parse3(row.data_json), ...payload };
+        await env.DB.prepare("UPDATE app_records SET status=?,data_json=?,updated_at=? WHERE id=?").bind(payload.status || row.status, JSON.stringify(next), stamp2(), id2).run();
+        return json2({ data: { id: id2, ...next } });
       }
     }
   }
   if ((match.group === "governance" || match.group === "workflows") && resource === "veterinary/cases" && id2 && action === "visits" && method === "POST" && user.portal === "farmer") {
     const row = await env.DB.prepare("SELECT * FROM veterinary_cases WHERE id=? AND farmer_id=?").bind(id2, user.id).first();
-    if (!row) return fail("Veterinary case not found.", 404);
-    const visitId = uid(), time = stamp();
+    if (!row) return fail2("Veterinary case not found.", 404);
+    const visitId = uid2(), time = stamp2();
     await env.DB.prepare("INSERT INTO vet_visit_requests(id,case_id,farmer_id,status,data_json,created_at,updated_at) VALUES(?,?,?,'pending',?,?,?)").bind(visitId, id2, user.id, JSON.stringify(payload), time, time).run();
-    return json({ data: { id: visitId, caseId: id2, farmerId: user.id, status: "pending", ...payload } }, 201);
+    return json2({ data: { id: visitId, caseId: id2, farmerId: user.id, status: "pending", ...payload } }, 201);
   }
   if (match.group === "workflows" && resource === "veterinary/visits") {
     if (method === "GET") {
       const rows = user.portal === "farmer" ? await env.DB.prepare("SELECT * FROM vet_visit_requests WHERE farmer_id=? ORDER BY created_at DESC").bind(user.id).all() : await env.DB.prepare("SELECT v.* FROM vet_visit_requests v JOIN veterinary_cases c ON c.id=v.case_id WHERE c.province=? AND c.district=? AND c.sector=? ORDER BY v.created_at DESC").bind(user.province || "", user.district || "", user.sector || "").all();
-      return json({ data: (rows.results || []).map((x) => ({ ...x, ...parse2(x.data_json) })) });
+      return json2({ data: (rows.results || []).map((x) => ({ ...x, ...parse3(x.data_json) })) });
     }
     if (id2 && method === "PATCH" && ["sector", "district", "province", "rab"].includes(user.portal)) {
       const row = await env.DB.prepare("SELECT v.*,c.province,c.district,c.sector FROM vet_visit_requests v JOIN veterinary_cases c ON c.id=v.case_id WHERE v.id=?").bind(id2).first();
-      if (!row || !inScope(user, row)) return fail("Visit request not found.", 404);
-      const next = { ...parse2(row.data_json), ...payload };
-      await env.DB.prepare("UPDATE vet_visit_requests SET status=?,officer_id=?,data_json=?,updated_at=? WHERE id=?").bind(payload.status || row.status, user.id, JSON.stringify(next), stamp(), id2).run();
-      return json({ data: { id: id2, status: payload.status || row.status, ...next } });
+      if (!row || !inScope2(user, row)) return fail2("Visit request not found.", 404);
+      const next = { ...parse3(row.data_json), ...payload };
+      await env.DB.prepare("UPDATE vet_visit_requests SET status=?,officer_id=?,data_json=?,updated_at=? WHERE id=?").bind(payload.status || row.status, user.id, JSON.stringify(next), stamp2(), id2).run();
+      return json2({ data: { id: id2, status: payload.status || row.status, ...next } });
     }
   }
   if (match.group === "governance" && resource === "audit-events" && method === "GET") {
     const rows = await env.DB.prepare("SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 500").all();
-    return json({ data: rows.results || [] });
+    return json2({ data: rows.results || [] });
   }
   if (match.group === "learning") {
     if (resource === "courses") {
       if (method === "GET" && !id2) {
         const rows = await env.DB.prepare("SELECT * FROM learning_courses WHERE status='published' OR owner_id=? ORDER BY created_at DESC LIMIT 200").bind(user.id).all();
-        return json({ data: (rows.results || []).map((x) => ({ ...x, ...parse2(x.data_json) })) });
+        return json2({ data: (rows.results || []).map((x) => ({ ...x, ...parse3(x.data_json) })) });
       }
       if (id2 && method === "GET") {
         const row = await env.DB.prepare("SELECT * FROM learning_courses WHERE id=?").bind(id2).first();
-        if (!row) return fail("Course not found.", 404);
-        if (row.status !== "published" && row.owner_id !== user.id && user.portal !== "rab") return fail("Course not found.", 404);
-        return json({ data: { ...row, ...parse2(row.data_json) } });
+        if (!row) return fail2("Course not found.", 404);
+        if (row.status !== "published" && row.owner_id !== user.id && user.portal !== "rab") return fail2("Course not found.", 404);
+        return json2({ data: { ...row, ...parse3(row.data_json) } });
       }
       if (method === "POST" && !id2 && user.portal === "sector") {
-        if (!payload.title) return fail("Course title is required.");
-        const courseId = uid(), time = stamp();
+        if (!payload.title) return fail2("Course title is required.");
+        const courseId = uid2(), time = stamp2();
         await env.DB.prepare("INSERT INTO learning_courses(id,owner_id,owner_sector_id,title,code,status,data_json,created_at,updated_at) VALUES(?,?,?,?,?,'draft',?,?,?)").bind(courseId, user.id, user.sector || user.region_scope, payload.title, payload.code || courseId, JSON.stringify(payload), time, time).run();
-        return json({ data: { id: courseId, ...payload, status: "draft" } }, 201);
+        return json2({ data: { id: courseId, ...payload, status: "draft" } }, 201);
       }
       if (id2 && method === "PATCH" && user.portal === "sector") {
         const row = await env.DB.prepare("SELECT * FROM learning_courses WHERE id=? AND owner_id=?").bind(id2, user.id).first();
-        if (!row) return fail("Course not found.", 404);
-        const next = { ...parse2(row.data_json), ...payload };
-        await env.DB.prepare("UPDATE learning_courses SET title=?,code=?,data_json=?,updated_at=? WHERE id=?").bind(payload.title ?? row.title, payload.code ?? row.code, JSON.stringify(next), stamp(), id2).run();
-        return json({ data: { id: id2, ...next } });
+        if (!row) return fail2("Course not found.", 404);
+        const next = { ...parse3(row.data_json), ...payload };
+        await env.DB.prepare("UPDATE learning_courses SET title=?,code=?,data_json=?,updated_at=? WHERE id=?").bind(payload.title ?? row.title, payload.code ?? row.code, JSON.stringify(next), stamp2(), id2).run();
+        return json2({ data: { id: id2, ...next } });
       }
       if (id2 && action === "submit-review" && method === "POST" && user.portal === "sector") {
-        const result = await env.DB.prepare("UPDATE learning_courses SET status='pending_review',updated_at=? WHERE id=? AND owner_id=?").bind(stamp(), id2, user.id).run();
-        if (!result.meta?.changes) return fail("Course not found.", 404);
-        return json({ data: { id: id2, status: "pending_review" } });
+        const result = await env.DB.prepare("UPDATE learning_courses SET status='pending_review',updated_at=? WHERE id=? AND owner_id=?").bind(stamp2(), id2, user.id).run();
+        if (!result.meta?.changes) return fail2("Course not found.", 404);
+        return json2({ data: { id: id2, status: "pending_review" } });
       }
       if (id2 && action === "review" && method === "POST" && user.portal === "rab") {
         const status = payload.decision === "approved" ? "published" : "rejected";
-        const result = await env.DB.prepare("UPDATE learning_courses SET status=?,updated_at=? WHERE id=? AND status='pending_review'").bind(status, stamp(), id2).run();
-        if (!result.meta?.changes) return fail("Course review request not found.", 404);
-        return json({ data: { id: id2, status, reviewNote: payload.note || "" } });
+        const result = await env.DB.prepare("UPDATE learning_courses SET status=?,updated_at=? WHERE id=? AND status='pending_review'").bind(status, stamp2(), id2).run();
+        if (!result.meta?.changes) return fail2("Course review request not found.", 404);
+        return json2({ data: { id: id2, status, reviewNote: payload.note || "" } });
       }
     }
     if (resource === "review-queue" && method === "GET" && user.portal === "rab") {
       const rows = await env.DB.prepare("SELECT * FROM learning_courses WHERE status='pending_review' ORDER BY updated_at ASC").all();
-      return json({ data: (rows.results || []).map((x) => ({ ...x, ...parse2(x.data_json) })) });
+      return json2({ data: (rows.results || []).map((x) => ({ ...x, ...parse3(x.data_json) })) });
     }
     if (resource === "assignments") {
       if (method === "POST" && !id2 && user.portal === "sector") {
-        if (!payload.title) return fail("Assignment title is required.");
-        const key2 = uid(), time = stamp();
+        if (!payload.title) return fail2("Assignment title is required.");
+        const key2 = uid2(), time = stamp2();
         await env.DB.prepare("INSERT INTO learning_assignments(id,owner_id,status,data_json,created_at,updated_at) VALUES(?,?,'published',?,?,?)").bind(key2, user.id, JSON.stringify(payload), time, time).run();
-        return json({ data: { id: key2, ...payload, status: "published" } }, 201);
+        return json2({ data: { id: key2, ...payload, status: "published" } }, 201);
       }
       if (method === "GET" && !id2) {
         const rows = await env.DB.prepare("SELECT * FROM learning_assignments ORDER BY created_at DESC LIMIT 200").all();
-        const list = (rows.results || []).filter((x) => user.portal === "sector" ? x.owner_id === user.id : (parse2(x.data_json).farmerIds || []).includes(user.id) || parse2(x.data_json).audience === "all");
-        return json({ data: list.map((x) => ({ ...x, ...parse2(x.data_json) })) });
+        const list = (rows.results || []).filter((x) => user.portal === "sector" ? x.owner_id === user.id : (parse3(x.data_json).farmerIds || []).includes(user.id) || parse3(x.data_json).audience === "all");
+        return json2({ data: list.map((x) => ({ ...x, ...parse3(x.data_json) })) });
       }
       if (id2 && action === "open" && method === "POST" && user.portal === "farmer") {
         const row = await env.DB.prepare("SELECT * FROM learning_assignments WHERE id=?").bind(id2).first();
-        if (!row) return fail("Assignment not found.", 404);
-        return json({ data: { ...row, ...parse2(row.data_json) } });
+        if (!row) return fail2("Assignment not found.", 404);
+        return json2({ data: { ...row, ...parse3(row.data_json) } });
       }
       if (id2 && action === "submissions" && method === "POST" && user.portal === "farmer") {
         const assignment = await env.DB.prepare("SELECT id FROM learning_assignments WHERE id=?").bind(id2).first();
-        if (!assignment) return fail("Assignment not found.", 404);
-        const key2 = uid(), time = stamp();
+        if (!assignment) return fail2("Assignment not found.", 404);
+        const key2 = uid2(), time = stamp2();
         await env.DB.prepare("INSERT INTO learning_submissions(id,user_id,assignment_id,status,data_json,created_at,updated_at) VALUES(?,?,?,'submitted',?,?,?)").bind(key2, user.id, id2, JSON.stringify(payload), time, time).run();
-        return json({ data: { id: key2, assignmentId: id2, userId: user.id, status: "submitted", ...payload } }, 201);
+        return json2({ data: { id: key2, assignmentId: id2, userId: user.id, status: "submitted", ...payload } }, 201);
       }
     }
     if (resource === "submissions") {
       if (method === "GET") {
         const rows = user.portal === "farmer" ? await env.DB.prepare("SELECT * FROM learning_submissions WHERE user_id=? ORDER BY created_at DESC").bind(user.id).all() : await env.DB.prepare("SELECT s.* FROM learning_submissions s JOIN learning_assignments a ON a.id=s.assignment_id WHERE a.owner_id=? ORDER BY s.created_at DESC").bind(user.id).all();
-        return json({ data: (rows.results || []).map((x) => ({ ...x, ...parse2(x.data_json) })) });
+        return json2({ data: (rows.results || []).map((x) => ({ ...x, ...parse3(x.data_json) })) });
       }
       if (id2 && method === "PATCH" && user.portal === "sector") {
         const row = await env.DB.prepare("SELECT s.* FROM learning_submissions s JOIN learning_assignments a ON a.id=s.assignment_id WHERE s.id=? AND a.owner_id=?").bind(id2, user.id).first();
-        if (!row) return fail("Submission not found.", 404);
-        const next = { ...parse2(row.data_json), ...payload };
-        await env.DB.prepare("UPDATE learning_submissions SET status=?,data_json=?,updated_at=? WHERE id=?").bind(payload.status || "graded", JSON.stringify(next), stamp(), id2).run();
-        return json({ data: { id: id2, ...next, status: payload.status || "graded" } });
+        if (!row) return fail2("Submission not found.", 404);
+        const next = { ...parse3(row.data_json), ...payload };
+        await env.DB.prepare("UPDATE learning_submissions SET status=?,data_json=?,updated_at=? WHERE id=?").bind(payload.status || "graded", JSON.stringify(next), stamp2(), id2).run();
+        return json2({ data: { id: id2, ...next, status: payload.status || "graded" } });
       }
     }
     if (resource === "exams") {
       if (method === "GET" && !id2) {
         const rows = await env.DB.prepare("SELECT * FROM learning_exams WHERE status='published' OR owner_id=? ORDER BY created_at DESC").bind(user.id).all();
-        return json({ data: (rows.results || []).map((x) => ({ ...x, ...parse2(x.data_json) })) });
+        return json2({ data: (rows.results || []).map((x) => ({ ...x, ...parse3(x.data_json) })) });
       }
       if (method === "POST" && !id2 && user.portal === "sector") {
-        const key2 = uid(), time = stamp();
+        const key2 = uid2(), time = stamp2();
         await env.DB.prepare("INSERT INTO learning_exams(id,owner_id,status,data_json,created_at,updated_at) VALUES(?,?,'draft',?,?,?)").bind(key2, user.id, JSON.stringify(payload), time, time).run();
-        return json({ data: { id: key2, ...payload, status: "draft" } }, 201);
+        return json2({ data: { id: key2, ...payload, status: "draft" } }, 201);
       }
       if (id2 && action === "submit-review" && method === "POST" && user.portal === "sector") {
-        const result = await env.DB.prepare("UPDATE learning_exams SET status='pending_review',updated_at=? WHERE id=? AND owner_id=?").bind(stamp(), id2, user.id).run();
-        if (!result.meta?.changes) return fail("Exam not found.", 404);
-        return json({ data: { id: id2, status: "pending_review" } });
+        const result = await env.DB.prepare("UPDATE learning_exams SET status='pending_review',updated_at=? WHERE id=? AND owner_id=?").bind(stamp2(), id2, user.id).run();
+        if (!result.meta?.changes) return fail2("Exam not found.", 404);
+        return json2({ data: { id: id2, status: "pending_review" } });
       }
       if (id2 && action === "review" && method === "POST" && user.portal === "rab") {
         const status = payload.decision === "approved" ? "published" : "rejected";
-        const result = await env.DB.prepare("UPDATE learning_exams SET status=?,updated_at=? WHERE id=? AND status='pending_review'").bind(status, stamp(), id2).run();
-        if (!result.meta?.changes) return fail("Exam review request not found.", 404);
-        return json({ data: { id: id2, status } });
+        const result = await env.DB.prepare("UPDATE learning_exams SET status=?,updated_at=? WHERE id=? AND status='pending_review'").bind(status, stamp2(), id2).run();
+        if (!result.meta?.changes) return fail2("Exam review request not found.", 404);
+        return json2({ data: { id: id2, status } });
       }
       if (id2 && action === "start" && method === "POST" && user.portal === "farmer") {
         const exam = await env.DB.prepare("SELECT * FROM learning_exams WHERE id=? AND status='published'").bind(id2).first();
-        if (!exam) return fail("Published exam not found.", 404);
-        const attemptId = uid(), time = stamp();
+        if (!exam) return fail2("Published exam not found.", 404);
+        const attemptId = uid2(), time = stamp2();
         await env.DB.prepare("INSERT INTO learning_attempts(id,user_id,exam_id,status,data_json,created_at,updated_at) VALUES(?,?,?,'in_progress','{}',?,?)").bind(attemptId, user.id, id2, time, time).run();
-        return json({ data: { id: attemptId, examId: id2, status: "in_progress" } }, 201);
+        return json2({ data: { id: attemptId, examId: id2, status: "in_progress" } }, 201);
       }
     }
     if (resource === "attempts") {
       if (method === "GET") {
         const rows = user.portal === "farmer" ? await env.DB.prepare("SELECT * FROM learning_attempts WHERE user_id=? ORDER BY created_at DESC").bind(user.id).all() : await env.DB.prepare("SELECT t.* FROM learning_attempts t JOIN learning_exams e ON e.id=t.exam_id WHERE e.owner_id=? ORDER BY t.created_at DESC").bind(user.id).all();
-        return json({ data: (rows.results || []).map((x) => ({ ...x, ...parse2(x.data_json) })) });
+        return json2({ data: (rows.results || []).map((x) => ({ ...x, ...parse3(x.data_json) })) });
       }
       if (id2 && action === "answers" && method === "PUT" && user.portal === "farmer") {
         const row = await env.DB.prepare("SELECT * FROM learning_attempts WHERE id=? AND user_id=? AND status='in_progress'").bind(id2, user.id).first();
-        if (!row) return fail("Active attempt not found.", 404);
-        const next = { ...parse2(row.data_json), answers: payload.answers ?? payload };
-        await env.DB.prepare("UPDATE learning_attempts SET data_json=?,updated_at=? WHERE id=?").bind(JSON.stringify(next), stamp(), id2).run();
-        return json({ data: { id: id2, ...next, status: "in_progress" } });
+        if (!row) return fail2("Active attempt not found.", 404);
+        const next = { ...parse3(row.data_json), answers: payload.answers ?? payload };
+        await env.DB.prepare("UPDATE learning_attempts SET data_json=?,updated_at=? WHERE id=?").bind(JSON.stringify(next), stamp2(), id2).run();
+        return json2({ data: { id: id2, ...next, status: "in_progress" } });
       }
       if (id2 && action === "submit" && method === "POST" && user.portal === "farmer") {
-        const result = await env.DB.prepare("UPDATE learning_attempts SET status='submitted',updated_at=? WHERE id=? AND user_id=? AND status='in_progress'").bind(stamp(), id2, user.id).run();
-        if (!result.meta?.changes) return fail("Active attempt not found.", 404);
-        return json({ data: { id: id2, status: "submitted" } });
+        const result = await env.DB.prepare("UPDATE learning_attempts SET status='submitted',updated_at=? WHERE id=? AND user_id=? AND status='in_progress'").bind(stamp2(), id2, user.id).run();
+        if (!result.meta?.changes) return fail2("Active attempt not found.", 404);
+        return json2({ data: { id: id2, status: "submitted" } });
       }
       if (id2 && action === "grade" && method === "PATCH" && user.portal === "sector") {
         const row = await env.DB.prepare("SELECT t.* FROM learning_attempts t JOIN learning_exams e ON e.id=t.exam_id WHERE t.id=? AND e.owner_id=?").bind(id2, user.id).first();
-        if (!row) return fail("Attempt not found.", 404);
-        const next = { ...parse2(row.data_json), grade: payload.grade, feedback: payload.feedback || "" };
-        await env.DB.prepare("UPDATE learning_attempts SET status='graded',data_json=?,updated_at=? WHERE id=?").bind(JSON.stringify(next), stamp(), id2).run();
-        return json({ data: { id: id2, ...next, status: "graded" } });
+        if (!row) return fail2("Attempt not found.", 404);
+        const next = { ...parse3(row.data_json), grade: payload.grade, feedback: payload.feedback || "" };
+        await env.DB.prepare("UPDATE learning_attempts SET status='graded',data_json=?,updated_at=? WHERE id=?").bind(JSON.stringify(next), stamp2(), id2).run();
+        return json2({ data: { id: id2, ...next, status: "graded" } });
       }
     }
     if (resource === "practice-reports") {
       if (method === "POST" && user.portal === "farmer") {
-        const key2 = uid(), time = stamp();
+        const key2 = uid2(), time = stamp2();
         await env.DB.prepare("INSERT INTO app_records(id,domain,owner_id,province,district,sector,status,data_json,created_at,updated_at) VALUES(?,'practice_reports',?,?,?,?,'submitted',?,?,?)").bind(key2, user.id, user.province || "", user.district || "", user.sector || "", JSON.stringify(payload), time, time).run();
-        return json({ data: { id: key2, ...payload, status: "submitted" } }, 201);
+        return json2({ data: { id: key2, ...payload, status: "submitted" } }, 201);
       }
       if (method === "DELETE" && id2) {
-        await env.DB.prepare("UPDATE app_records SET deleted_at=? WHERE id=? AND domain='practice_reports' AND owner_id=?").bind(stamp(), id2, user.id).run();
-        return json({ data: { deleted: true } });
+        await env.DB.prepare("UPDATE app_records SET deleted_at=? WHERE id=? AND domain='practice_reports' AND owner_id=?").bind(stamp2(), id2, user.id).run();
+        return json2({ data: { deleted: true } });
       }
     }
   }
   if (match.group === "weather_agriculture") {
-    if (user.portal !== "farmer") return fail("Agriculture weather is available in the Farmer Portal only.", 403);
-    if (!env.WEATHERAPI_KEY) return fail("WeatherAPI is not configured on the AHub Worker.", 503);
+    if (user.portal !== "farmer") return fail2("Agriculture weather is available in the Farmer Portal only.", 403);
+    if (!env.WEATHERAPI_KEY) return fail2("WeatherAPI is not configured on the AHub Worker.", 503);
     const lat = Number(url.searchParams.get("lat")), lon = Number(url.searchParams.get("lon"));
-    if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) return fail("Enter valid field latitude and longitude coordinates.");
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) return fail2("Enter valid field latitude and longitude coordinates.");
     const crop = String(url.searchParams.get("crop") || "maize").toLowerCase();
     const crops = /* @__PURE__ */ new Set(["wheat", "barley", "maize", "corn", "soybean", "potato", "rice", "cotton", "tomato", "sunflower", "grape", "none"]);
-    if (!crops.has(crop)) return fail("Choose a supported crop type.");
+    if (!crops.has(crop)) return fail2("Choose a supported crop type.");
     const days = Number(url.searchParams.get("days") || 7);
-    if (!Number.isInteger(days) || days < 1 || days > 14) return fail("Forecast days must be between 1 and 14.");
+    if (!Number.isInteger(days) || days < 1 || days > 14) return fail2("Forecast days must be between 1 and 14.");
     const seasonStart = String(url.searchParams.get("season_start") || "");
-    if (seasonStart && !/^\d{4}-\d{2}-\d{2}$/.test(seasonStart)) return fail("Season start must use YYYY-MM-DD.");
+    if (seasonStart && !/^\d{4}-\d{2}-\d{2}$/.test(seasonStart)) return fail2("Season start must use YYYY-MM-DD.");
     if (seasonStart) {
       const parsed = /* @__PURE__ */ new Date(seasonStart + "T00:00:00Z"), today = /* @__PURE__ */ new Date();
       today.setUTCHours(0, 0, 0, 0);
       const age = (today.getTime() - parsed.getTime()) / 864e5;
-      if (!Number.isFinite(parsed.getTime()) || age < 1 || age > 366) return fail("Season start must be within the previous 366 days and before today.");
+      if (!Number.isFinite(parsed.getTime()) || age < 1 || age > 366) return fail2("Season start must be within the previous 366 days and before today.");
     }
     const params = new URLSearchParams({ key: env.WEATHERAPI_KEY, q: lat + "," + lon, days: String(days), crop });
     if (seasonStart) params.set("season_start", seasonStart);
@@ -4329,36 +5315,36 @@ async function handleData(request, env, user, path) {
     const result = await upstream.json().catch(() => ({}));
     if (!upstream.ok || result.error) {
       const code = result.error?.code;
-      if (code === 2009) return fail("WeatherAPI Agriculture requires a Business plan or above. Upgrade the WeatherAPI subscription to enable these indicators.", 402);
-      if (code === 1002) return fail("The WeatherAPI key is invalid. Replace the WEATHERAPI_KEY Worker secret.", 503);
-      return fail(result.error?.message || "Agriculture weather is temporarily unavailable.", 502);
+      if (code === 2009) return fail2("WeatherAPI Agriculture requires a Business plan or above. Upgrade the WeatherAPI subscription to enable these indicators.", 402);
+      if (code === 1002) return fail2("The WeatherAPI key is invalid. Replace the WEATHERAPI_KEY Worker secret.", 503);
+      return fail2(result.error?.message || "Agriculture weather is temporarily unavailable.", 502);
     }
-    return json({ data: result, source: "WeatherAPI" });
+    return json2({ data: result, source: "WeatherAPI" });
   }
   if (match.group === "weather_history") {
-    if (user.portal !== "farmer") return fail("Historical weather is available in the Farmer Portal only.", 403);
-    if (!env.WEATHERAPI_KEY) return fail("WeatherAPI is not configured on the AHub Worker.", 503);
+    if (user.portal !== "farmer") return fail2("Historical weather is available in the Farmer Portal only.", 403);
+    if (!env.WEATHERAPI_KEY) return fail2("WeatherAPI is not configured on the AHub Worker.", 503);
     const lat = Number(url.searchParams.get("lat")), lon = Number(url.searchParams.get("lon"));
-    if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) return fail("Enter valid field GPS coordinates.");
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) return fail2("Enter valid field GPS coordinates.");
     const start = String(url.searchParams.get("start") || ""), end = String(url.searchParams.get("end") || "");
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) return fail("Choose a valid historical start and end date.");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) return fail2("Choose a valid historical start and end date.");
     const from = /* @__PURE__ */ new Date(start + "T00:00:00Z"), to = /* @__PURE__ */ new Date(end + "T00:00:00Z"), today = /* @__PURE__ */ new Date();
     today.setUTCHours(0, 0, 0, 0);
     const span = (to.getTime() - from.getTime()) / 864e5;
-    if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime()) || start < "2010-01-01" || span < 0 || span > 365 || to >= today) return fail("Choose a date range from 2010-01-01 through yesterday, no longer than 366 days.");
+    if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime()) || start < "2010-01-01" || span < 0 || span > 365 || to >= today) return fail2("Choose a date range from 2010-01-01 through yesterday, no longer than 366 days.");
     const params = new URLSearchParams({ key: env.WEATHERAPI_KEY, q: lat + "," + lon, dt: start, end_dt: end });
     const upstream = await fetch("https://api.weatherapi.com/v1/history.json?" + params.toString());
     const result = await upstream.json().catch(() => ({}));
     if (!upstream.ok || result.error) {
       const code = result.error?.code;
-      if (code === 2009) return fail("This historical date range is not included in your WeatherAPI subscription. Full history back to 2010 requires Business or Enterprise access.", 402);
-      if (code === 1002) return fail("The WeatherAPI key is invalid. Replace the WEATHERAPI_KEY Worker secret.", 503);
-      return fail(result.error?.message || "Historical weather is temporarily unavailable.", 502);
+      if (code === 2009) return fail2("This historical date range is not included in your WeatherAPI subscription. Full history back to 2010 requires Business or Enterprise access.", 402);
+      if (code === 1002) return fail2("The WeatherAPI key is invalid. Replace the WEATHERAPI_KEY Worker secret.", 503);
+      return fail2(result.error?.message || "Historical weather is temporarily unavailable.", 502);
     }
     const forecastdays = result.forecast?.forecastday || [];
     const daily = forecastdays.map((item) => ({ date: item.date, maxtemp_c: item.day?.maxtemp_c, mintemp_c: item.day?.mintemp_c, avgtemp_c: item.day?.avgtemp_c, totalprecip_mm: item.day?.totalprecip_mm, avghumidity: item.day?.avghumidity }));
     const summary = { days: daily.length, rain_mm: daily.reduce((sum, x) => sum + (Number(x.totalprecip_mm) || 0), 0), average_temp_c: daily.length ? daily.reduce((sum, x) => sum + (Number(x.avgtemp_c) || 0), 0) / daily.length : null };
-    return json({ data: { location: result.location, summary, daily }, source: "WeatherAPI" });
+    return json2({ data: { location: result.location, summary, daily }, source: "WeatherAPI" });
   }
   if (match.group === "operations" && resource === "dashboard" && method === "GET") {
     if (user.portal === "farmer") {
@@ -4369,7 +5355,7 @@ async function handleData(request, env, user, path) {
         env.DB.prepare("SELECT COUNT(*) n FROM field_tasks WHERE farmer_id=? AND status IN ('assigned','submitted')").bind(user.id).first(),
         env.DB.prepare("SELECT COUNT(*) n FROM notifications WHERE user_id=? AND read_at IS NULL").bind(user.id).first()
       ]);
-      return json({ data: { productionUnits: units2?.n || 0, activeProducts: products2?.n || 0, openOrders: orders2?.n || 0, pendingTasks: tasks?.n || 0, unreadNotifications: notifications?.n || 0 } });
+      return json2({ data: { productionUnits: units2?.n || 0, activeProducts: products2?.n || 0, openOrders: orders2?.n || 0, pendingTasks: tasks?.n || 0, unreadNotifications: notifications?.n || 0 } });
     }
     if (user.portal === "customer") {
       const [orders2, demands, notifications, conversations] = await Promise.all([
@@ -4378,7 +5364,7 @@ async function handleData(request, env, user, path) {
         env.DB.prepare("SELECT COUNT(*) n FROM notifications WHERE user_id=? AND read_at IS NULL").bind(user.id).first(),
         env.DB.prepare("SELECT COUNT(*) n FROM conversation_members WHERE user_id=?").bind(user.id).first()
       ]);
-      return json({ data: { openOrders: orders2?.n || 0, openDemandRequests: demands?.n || 0, unreadNotifications: notifications?.n || 0, conversations: conversations?.n || 0 } });
+      return json2({ data: { openOrders: orders2?.n || 0, openDemandRequests: demands?.n || 0, unreadNotifications: notifications?.n || 0, conversations: conversations?.n || 0 } });
     }
     const scopedUsers = regionScope(user, "u."), scopedCases = regionScope(user, "c.");
     const [farmers, units, cases, products, orders, announcements] = await Promise.all([
@@ -4389,61 +5375,61 @@ async function handleData(request, env, user, path) {
       env.DB.prepare("SELECT COUNT(*) n FROM orders o JOIN users u ON u.id=o.farmer_id WHERE " + scopedUsers.sql + " AND o.status NOT IN ('completed','cancelled')").bind(...scopedUsers.params).first(),
       env.DB.prepare("SELECT COUNT(*) n FROM announcements a WHERE a.status='published'").first()
     ]);
-    return json({ data: { scope: user.portal, farmers: farmers?.n || 0, productionUnits: units?.n || 0, openVeterinaryCases: cases?.n || 0, activeProducts: products?.n || 0, openOrders: orders?.n || 0, publishedAnnouncements: announcements?.n || 0, province: user.province || null, district: user.district || null, sector: user.sector || null } });
+    return json2({ data: { scope: user.portal, farmers: farmers?.n || 0, productionUnits: units?.n || 0, openVeterinaryCases: cases?.n || 0, activeProducts: products?.n || 0, openOrders: orders?.n || 0, publishedAnnouncements: announcements?.n || 0, province: user.province || null, district: user.district || null, sector: user.sector || null } });
   }
   if (match.group === "operations" && resource === "tasks") {
     if (method === "GET") {
       const rows = user.portal === "farmer" ? await env.DB.prepare("SELECT * FROM field_tasks WHERE farmer_id=? ORDER BY created_at DESC").bind(user.id).all() : await env.DB.prepare("SELECT t.*,u.full_name AS farmer_name FROM field_tasks t JOIN users u ON u.id=t.farmer_id WHERE u.province=? AND u.district=? AND u.sector=? ORDER BY t.created_at DESC").bind(user.province || "", user.district || "", user.sector || "").all();
-      return json({ data: (rows.results || []).map((x) => ({ ...x, ...parse2(x.data_json) })) });
+      return json2({ data: (rows.results || []).map((x) => ({ ...x, ...parse3(x.data_json) })) });
     }
     if (method === "POST" && user.portal === "sector") {
       const farmer = await env.DB.prepare("SELECT id FROM users WHERE id=? AND portal='farmer' AND status='active' AND province=? AND district=? AND sector=?").bind(payload.farmerId, user.province || "", user.district || "", user.sector || "").first();
-      if (!farmer || !payload.title) return fail("Select an active farmer in your sector and provide a task title.");
-      const key2 = uid(), time = stamp();
+      if (!farmer || !payload.title) return fail2("Select an active farmer in your sector and provide a task title.");
+      const key2 = uid2(), time = stamp2();
       await env.DB.prepare("INSERT INTO field_tasks(id,farmer_id,sector_id,status,data_json,created_at,updated_at) VALUES(?,?,?,'assigned',?,?,?)").bind(key2, farmer.id, user.sector || "", JSON.stringify(payload), time, time).run();
-      await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,'task',?,?)").bind(uid(), farmer.id, JSON.stringify({ title: "New farm task", message: payload.title, taskId: key2 }), time).run();
+      await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,'task',?,?)").bind(uid2(), farmer.id, JSON.stringify({ title: "New farm task", message: payload.title, taskId: key2 }), time).run();
       await notifyUserDevices(env, farmer.id, { title: "New farm task", body: payload.title, url: "/farmer/tasks", tag: "task-" + key2 });
-      return json({ data: { id: key2, farmerId: farmer.id, status: "assigned", ...payload } }, 201);
+      return json2({ data: { id: key2, farmerId: farmer.id, status: "assigned", ...payload } }, 201);
     }
     if (id2 && action === "complete" && method === "PATCH" && user.portal === "farmer") {
-      const result = await env.DB.prepare("UPDATE field_tasks SET status='submitted',data_json=?,updated_at=? WHERE id=? AND farmer_id=? AND status='assigned'").bind(JSON.stringify({ ...payload, completionNote: payload.note || "" }), stamp(), id2, user.id).run();
-      if (!result.meta?.changes) return fail("Assigned task not found.", 404);
-      return json({ data: { id: id2, status: "submitted" } });
+      const result = await env.DB.prepare("UPDATE field_tasks SET status='submitted',data_json=?,updated_at=? WHERE id=? AND farmer_id=? AND status='assigned'").bind(JSON.stringify({ ...payload, completionNote: payload.note || "" }), stamp2(), id2, user.id).run();
+      if (!result.meta?.changes) return fail2("Assigned task not found.", 404);
+      return json2({ data: { id: id2, status: "submitted" } });
     }
     if (id2 && action === "snooze" && method === "PATCH" && user.portal === "farmer") {
-      if (!payload.until || new Date(payload.until) <= /* @__PURE__ */ new Date()) return fail("Choose a future reminder time.");
+      if (!payload.until || new Date(payload.until) <= /* @__PURE__ */ new Date()) return fail2("Choose a future reminder time.");
       const row = await env.DB.prepare("SELECT * FROM field_tasks WHERE id=? AND farmer_id=?").bind(id2, user.id).first();
-      if (!row) return fail("Assigned task not found.", 404);
-      const next = { ...parse2(row.data_json), snoozedUntil: payload.until };
-      await env.DB.prepare("UPDATE field_tasks SET data_json=?,updated_at=? WHERE id=?").bind(JSON.stringify(next), stamp(), id2).run();
-      return json({ data: { id: id2, ...next } });
+      if (!row) return fail2("Assigned task not found.", 404);
+      const next = { ...parse3(row.data_json), snoozedUntil: payload.until };
+      await env.DB.prepare("UPDATE field_tasks SET data_json=?,updated_at=? WHERE id=?").bind(JSON.stringify(next), stamp2(), id2).run();
+      return json2({ data: { id: id2, ...next } });
     }
     if (id2 && action === "review" && method === "PATCH" && user.portal === "sector") {
       const row = await env.DB.prepare("SELECT t.* FROM field_tasks t JOIN users u ON u.id=t.farmer_id WHERE t.id=? AND u.province=? AND u.district=? AND u.sector=? AND t.status='submitted'").bind(id2, user.province || "", user.district || "", user.sector || "").first();
-      if (!row) return fail("Submitted task not found.", 404);
-      if (!["approved", "returned"].includes(payload.decision)) return fail("Decision must be approved or returned.");
-      const next = { ...parse2(row.data_json), reviewNote: payload.note || "", reviewedBy: user.id };
-      await env.DB.prepare("UPDATE field_tasks SET status=?,data_json=?,updated_at=? WHERE id=?").bind(payload.decision, JSON.stringify(next), stamp(), id2).run();
-      await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'task',?)").bind(uid(), row.farmer_id, JSON.stringify({ title: "Farm task reviewed", message: payload.decision, taskId: id2 })).run();
+      if (!row) return fail2("Submitted task not found.", 404);
+      if (!["approved", "returned"].includes(payload.decision)) return fail2("Decision must be approved or returned.");
+      const next = { ...parse3(row.data_json), reviewNote: payload.note || "", reviewedBy: user.id };
+      await env.DB.prepare("UPDATE field_tasks SET status=?,data_json=?,updated_at=? WHERE id=?").bind(payload.decision, JSON.stringify(next), stamp2(), id2).run();
+      await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'task',?)").bind(uid2(), row.farmer_id, JSON.stringify({ title: "Farm task reviewed", message: payload.decision, taskId: id2 })).run();
       await notifyUserDevices(env, row.farmer_id, { title: "Farm task reviewed", body: "Your task was " + payload.decision, url: "/farmer/tasks", tag: "task-review-" + id2 });
-      return json({ data: { id: id2, status: payload.decision, ...next } });
+      return json2({ data: { id: id2, status: payload.decision, ...next } });
     }
   }
   if (match.group === "operations" && resource === "vet-visits") {
     if (method === "GET") {
       const rows = user.portal === "farmer" ? await env.DB.prepare("SELECT * FROM veterinary_visits WHERE farmer_id=? ORDER BY created_at DESC").bind(user.id).all() : await env.DB.prepare("SELECT v.* FROM veterinary_visits v JOIN users u ON u.id=v.farmer_id WHERE u.province=? AND u.district=? AND u.sector=? ORDER BY v.created_at DESC").bind(user.province || "", user.district || "", user.sector || "").all();
-      return json({ data: rows.results || [] });
+      return json2({ data: rows.results || [] });
     }
     if (method === "POST" && user.portal === "farmer") {
-      const key2 = uid(), time = stamp();
+      const key2 = uid2(), time = stamp2();
       await env.DB.prepare("INSERT INTO veterinary_visits(id,farmer_id,production_unit_id,status,notes,created_at,updated_at) VALUES(?,?,?,'requested',?,?,?)").bind(key2, user.id, payload.productionUnitId || null, payload.concern || payload.notes || "", time, time).run();
-      return json({ data: { id: key2, farmerId: user.id, status: "requested", ...payload } }, 201);
+      return json2({ data: { id: key2, farmerId: user.id, status: "requested", ...payload } }, 201);
     }
     if (id2 && method === "PATCH" && ["sector", "district", "province", "rab"].includes(user.portal)) {
       const row = await env.DB.prepare("SELECT v.*,u.province,u.district,u.sector FROM veterinary_visits v JOIN users u ON u.id=v.farmer_id WHERE v.id=?").bind(id2).first();
-      if (!row || !inScope(user, row)) return fail("Veterinary visit not found.", 404);
-      await env.DB.prepare("UPDATE veterinary_visits SET status=?,vet_id=?,scheduled_at=?,notes=?,updated_at=? WHERE id=?").bind(payload.status || row.status, user.id, payload.scheduledAt || row.scheduled_at, payload.notes || row.notes, stamp(), id2).run();
-      return json({ data: { id: id2, status: payload.status || row.status } });
+      if (!row || !inScope2(user, row)) return fail2("Veterinary visit not found.", 404);
+      await env.DB.prepare("UPDATE veterinary_visits SET status=?,vet_id=?,scheduled_at=?,notes=?,updated_at=? WHERE id=?").bind(payload.status || row.status, user.id, payload.scheduledAt || row.scheduled_at, payload.notes || row.notes, stamp2(), id2).run();
+      return json2({ data: { id: id2, status: payload.status || row.status } });
     }
   }
   if (match.group === "operations" && resource === "products") {
@@ -4472,45 +5458,45 @@ async function handleData(request, env, user, path) {
       const query = "SELECT p.*,u.full_name AS farmer_name,u.sector,u.district,u.province," + favoriteExpr + " FROM products p JOIN users u ON u.id=p.farmer_id WHERE " + filters.join(" AND ") + " ORDER BY p.created_at DESC LIMIT 200";
       const rows = await env.DB.prepare(query).bind(...mine ? params : [user.id, ...params]).all();
       const items = (rows.results || []).map((x) => {
-        const meta = parse2(x.metadata_json), images = Array.isArray(meta.images) ? meta.images : [];
-        const attributes = typeof meta.attributes === "string" ? parse2(meta.attributes) : meta.attributes || {};
+        const meta = parse3(x.metadata_json), images = Array.isArray(meta.images) ? meta.images : [];
+        const attributes = typeof meta.attributes === "string" ? parse3(meta.attributes) : meta.attributes || {};
         return { ...meta, ...x, _id: x.id, id: x.id, metadata: meta, images, attributes, imageUrl: meta.imageUrl || images[0]?.url || "", primaryImage: meta.primaryImage || images[0] || null, enterprise: meta.enterprise || "", subcategory: meta.subcategory || "", priceUnit: meta.priceUnit || x.unit, availableAt: meta.availableAt || null, isFavorite: Boolean(x.is_favorite), farmerId: { _id: x.farmer_id, fullName: x.farmer_name || "Farmer", sector: x.sector || "", district: x.district || "", province: x.province || "" } };
       });
-      return json({ data: { items, total: items.length, pages: 1, page: 1, limit: 200 } });
+      return json2({ data: { items, total: items.length, pages: 1, page: 1, limit: 200 } });
     }
     if (method === "POST" && user.portal === "farmer") {
       const title = String(payload.title || "").trim(), quantity = Number(payload.quantity), price = Number(payload.price);
-      if (!title || !(quantity > 0) || !(price >= 0) || !payload.category || !payload.priceUnit) return fail("Product name, category, positive quantity, price and price unit are required.");
+      if (!title || !(quantity > 0) || !(price >= 0) || !payload.category || !payload.priceUnit) return fail2("Product name, category, positive quantity, price and price unit are required.");
       const allowed = ["crops", "vegetables", "fruits", "eggs", "milk", "poultry", "livestock", "other"];
-      if (!allowed.includes(payload.category)) return fail("Choose a valid product category.");
-      const productId = uid(), time = stamp(), images = Array.isArray(payload.images) ? payload.images : [], metadata = { ...payload, attributes: typeof payload.attributes === "string" ? parse2(payload.attributes) : payload.attributes || {}, images, imageUrl: payload.imageUrl || images[0]?.url || "" };
+      if (!allowed.includes(payload.category)) return fail2("Choose a valid product category.");
+      const productId = uid2(), time = stamp2(), images = Array.isArray(payload.images) ? payload.images : [], metadata = { ...payload, attributes: typeof payload.attributes === "string" ? parse3(payload.attributes) : payload.attributes || {}, images, imageUrl: payload.imageUrl || images[0]?.url || "" };
       await env.DB.prepare("INSERT INTO products(id,farmer_id,title,description,category,price,currency,quantity,unit,status,image_key,metadata_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,'available',?,?,?,?)").bind(productId, user.id, title, payload.description || "", payload.category, price, payload.currency || "RWF", quantity, payload.unit || payload.priceUnit || "unit", payload.imageKey || null, JSON.stringify(metadata), time, time).run();
-      return json({ data: { _id: productId, id: productId, farmerId: user.id, title, description: payload.description || "", category: payload.category, price, currency: payload.currency || "RWF", quantity, unit: payload.unit || "unit", status: "available", ...metadata, createdAt: time } }, 201);
+      return json2({ data: { _id: productId, id: productId, farmerId: user.id, title, description: payload.description || "", category: payload.category, price, currency: payload.currency || "RWF", quantity, unit: payload.unit || "unit", status: "available", ...metadata, createdAt: time } }, 201);
     }
     if (id2 && method === "PATCH" && user.portal === "farmer") {
       const row = await env.DB.prepare("SELECT * FROM products WHERE id=? AND farmer_id=?").bind(id2, user.id).first();
-      if (!row) return fail("Product not found.", 404);
-      const next = { ...parse2(row.metadata_json), ...payload, attributes: typeof payload.attributes === "string" ? parse2(payload.attributes) : payload.attributes ?? parse2(row.metadata_json).attributes ?? {} };
-      await env.DB.prepare("UPDATE products SET title=?,description=?,category=?,price=?,quantity=?,unit=?,status=?,metadata_json=?,updated_at=? WHERE id=? AND farmer_id=?").bind(payload.title ?? row.title, payload.description ?? row.description, payload.category ?? row.category, payload.price === void 0 ? row.price : Number(payload.price), payload.quantity === void 0 ? row.quantity : Number(payload.quantity), payload.unit ?? row.unit, payload.status ?? row.status, JSON.stringify(next), stamp(), id2, user.id).run();
-      return json({ data: { _id: id2, id: id2, ...row, ...next } });
+      if (!row) return fail2("Product not found.", 404);
+      const next = { ...parse3(row.metadata_json), ...payload, attributes: typeof payload.attributes === "string" ? parse3(payload.attributes) : payload.attributes ?? parse3(row.metadata_json).attributes ?? {} };
+      await env.DB.prepare("UPDATE products SET title=?,description=?,category=?,price=?,quantity=?,unit=?,status=?,metadata_json=?,updated_at=? WHERE id=? AND farmer_id=?").bind(payload.title ?? row.title, payload.description ?? row.description, payload.category ?? row.category, payload.price === void 0 ? row.price : Number(payload.price), payload.quantity === void 0 ? row.quantity : Number(payload.quantity), payload.unit ?? row.unit, payload.status ?? row.status, JSON.stringify(next), stamp2(), id2, user.id).run();
+      return json2({ data: { _id: id2, id: id2, ...row, ...next } });
     }
     if (id2 && method === "DELETE" && user.portal === "farmer") {
-      await env.DB.prepare("UPDATE products SET status='deleted',updated_at=? WHERE id=? AND farmer_id=?").bind(stamp(), id2, user.id).run();
-      return json({ data: { deleted: true } });
+      await env.DB.prepare("UPDATE products SET status='deleted',updated_at=? WHERE id=? AND farmer_id=?").bind(stamp2(), id2, user.id).run();
+      return json2({ data: { deleted: true } });
     }
     if (id2 && action === "soldout" && method === "PATCH" && user.portal === "farmer") {
-      await env.DB.prepare("UPDATE products SET status='soldout',updated_at=? WHERE id=? AND farmer_id=?").bind(stamp(), id2, user.id).run();
-      return json({ data: { _id: id2, id: id2, status: "soldout" } });
+      await env.DB.prepare("UPDATE products SET status='soldout',updated_at=? WHERE id=? AND farmer_id=?").bind(stamp2(), id2, user.id).run();
+      return json2({ data: { _id: id2, id: id2, status: "soldout" } });
     }
   }
   if (match.group === "operations" && resource === "orders") {
     if (method === "POST" && user.portal === "customer" && !id2) {
       const productId = String(payload.productId || ""), quantity = Number(payload.quantity);
-      if (!productId || !(quantity > 0)) return fail("A product and positive quantity are required.");
+      if (!productId || !(quantity > 0)) return fail2("A product and positive quantity are required.");
       const product = await env.DB.prepare("SELECT p.*,u.full_name AS farmer_name,u.phone AS farmer_phone,u.sector AS farmer_sector,u.district AS farmer_district FROM products p JOIN users u ON u.id=p.farmer_id WHERE p.id=? AND p.status IN ('available','active')").bind(productId).first();
-      if (!product) return fail("Product not found.", 404);
-      if (quantity > Number(product.quantity)) return fail("The requested quantity is no longer available.", 409);
-      const orderId = uid(), itemId = uid(), time = stamp(), deliveryFee = Math.max(0, Number(payload.deliveryFee) || 0), total = Number(product.price) * quantity + deliveryFee;
+      if (!product) return fail2("Product not found.", 404);
+      if (quantity > Number(product.quantity)) return fail2("The requested quantity is no longer available.", 409);
+      const orderId = uid2(), itemId = uid2(), time = stamp2(), deliveryFee = Math.max(0, Number(payload.deliveryFee) || 0), total = Number(product.price) * quantity + deliveryFee;
       const deliveryMethod = ["pickup", "delivery", "meetup"].includes(payload.deliveryMethod) ? payload.deliveryMethod : "pickup";
       const paymentMethod = ["cash_on_delivery", "mobile_money", "bank_transfer", "card"].includes(payload.paymentMethod) ? payload.paymentMethod : "cash_on_delivery";
       const delivery = { deliveryAddress: payload.deliveryAddress || {}, deliveryMethod, paymentMethod, deliveryFee, events: [{ status: "requested", note: "Request sent to farmer", actorId: user.id, at: time }] };
@@ -4518,12 +5504,12 @@ async function handleData(request, env, user, path) {
         env.DB.prepare("INSERT INTO orders(id,customer_id,farmer_id,status,total_amount,currency,delivery_json,created_at,updated_at) VALUES(?,?,?,'requested',?,'RWF',?,?,?)").bind(orderId, user.id, product.farmer_id, total, JSON.stringify(delivery), time, time),
         env.DB.prepare("INSERT INTO order_items(id,order_id,product_id,title_snapshot,quantity,unit_price,line_total) VALUES(?,?,?,?,?,?,?)").bind(itemId, orderId, productId, product.title, quantity, product.price, Number(product.price) * quantity),
         env.DB.prepare("UPDATE products SET quantity=quantity-?,status=CASE WHEN quantity-?<=0 THEN 'soldout' ELSE status END,updated_at=? WHERE id=? AND quantity>=?").bind(quantity, quantity, time, productId, quantity),
-        env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,'order',?,?)").bind(uid(), product.farmer_id, JSON.stringify({ orderId, title: "New product request", message: user.full_name + " requested " + quantity + " " + (product.unit || "units") + " of " + product.title }), time)
+        env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,'order',?,?)").bind(uid2(), product.farmer_id, JSON.stringify({ orderId, title: "New product request", message: user.full_name + " requested " + quantity + " " + (product.unit || "units") + " of " + product.title }), time)
       ]);
       await notifyUserDevices(env, product.farmer_id, { title: "New product request", body: user.full_name + " requested " + quantity + " " + (product.unit || "units") + " of " + product.title, url: "/farmer/orders", tag: "order-" + orderId });
-      const productMeta = parse2(product.metadata_json);
+      const productMeta = parse3(product.metadata_json);
       const row = { id: orderId, customer_id: user.id, farmer_id: product.farmer_id, status: "requested", total_amount: total, currency: "RWF", delivery_json: JSON.stringify(delivery), created_at: time, customer_name: user.full_name, customer_phone: user.phone, customer_sector: user.sector, customer_district: user.district, farmer_name: product.farmer_name, farmer_phone: product.farmer_phone, farmer_sector: product.farmer_sector, farmer_district: product.farmer_district, product_id: productId, title_snapshot: product.title, item_quantity: quantity, unit_price: Number(product.price), product_unit: product.unit, product_metadata: product.metadata_json, payment_status: "pending" };
-      return json({ data: serializeOrder(row, []) }, 201);
+      return json2({ data: serializeOrder(row, []) }, 201);
     }
     const orderSelect = "SELECT o.*,c.full_name AS customer_name,c.phone AS customer_phone,c.sector AS customer_sector,c.district AS customer_district,f.full_name AS farmer_name,f.phone AS farmer_phone,f.sector AS farmer_sector,f.district AS farmer_district,oi.product_id,oi.title_snapshot,oi.quantity AS item_quantity,oi.unit_price,p.unit AS product_unit,p.metadata_json AS product_metadata,(SELECT py.status FROM payments py WHERE py.order_id=o.id ORDER BY py.created_at DESC LIMIT 1) AS payment_status FROM orders o LEFT JOIN users c ON c.id=o.customer_id LEFT JOIN users f ON f.id=o.farmer_id LEFT JOIN order_items oi ON oi.order_id=o.id LEFT JOIN products p ON p.id=oi.product_id";
     if (method === "GET" && !id2) {
@@ -4538,92 +5524,92 @@ async function handleData(request, env, user, path) {
       const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit")) || 100)), page = Math.max(1, Number(url.searchParams.get("page")) || 1), offset = (page - 1) * limit;
       const rows = await env.DB.prepare(orderSelect + " WHERE " + filters.join(" AND ") + " ORDER BY o.created_at DESC LIMIT ? OFFSET ?").bind(...params, limit, offset).all();
       const items = (rows.results || []).map((row) => serializeOrder(row, [])), total = Number(totalRow?.total || 0);
-      return json({ data: { items, total, pages: Math.max(1, Math.ceil(total / limit)), page, limit } });
+      return json2({ data: { items, total, pages: Math.max(1, Math.ceil(total / limit)), page, limit } });
     }
     if (id2 && method === "GET") {
       const row = await env.DB.prepare(orderSelect + " WHERE o.id=? AND (o.customer_id=? OR o.farmer_id=?) LIMIT 1").bind(id2, user.id, user.id).first();
-      if (!row) return fail("Order not found.", 404);
+      if (!row) return fail2("Order not found.", 404);
       const events = await env.DB.prepare("SELECT * FROM app_events WHERE domain='order_messages' AND record_id=? ORDER BY created_at").bind(id2).all();
-      const messages = (events.results || []).map((x) => ({ ...parse2(x.data_json), _id: parse2(x.data_json).id || x.id }));
-      return json({ data: serializeOrder(row, messages) });
+      const messages = (events.results || []).map((x) => ({ ...parse3(x.data_json), _id: parse3(x.data_json).id || x.id }));
+      return json2({ data: serializeOrder(row, messages) });
     }
     if (id2 && action === "arrangement" && method === "PATCH") {
       const row = await env.DB.prepare("SELECT * FROM orders WHERE id=? AND (customer_id=? OR farmer_id=?)").bind(id2, user.id, user.id).first();
-      if (!row || !["confirmed", "processing", "ready", "out_for_delivery"].includes(row.status)) return fail("Order arrangement is not available.", 404);
-      const meta = parse2(row.delivery_json);
+      if (!row || !["confirmed", "processing", "ready", "out_for_delivery"].includes(row.status)) return fail2("Order arrangement is not available.", 404);
+      const meta = parse3(row.delivery_json);
       let collectionAt = null;
       if (payload.collectionAt) {
         collectionAt = new Date(payload.collectionAt);
-        if (Number.isNaN(collectionAt.getTime())) return fail("Provide a valid collection date and time.");
+        if (Number.isNaN(collectionAt.getTime())) return fail2("Provide a valid collection date and time.");
       }
       const status = payload.status === "completed" ? "completed" : row.status;
-      if (status === "completed" && user.portal !== "customer") return fail("Only the customer can confirm completion.", 403);
-      if (status === "completed" && !["ready", "out_for_delivery"].includes(row.status)) return fail("Confirm receipt only after the order is ready or out for delivery.", 409);
+      if (status === "completed" && user.portal !== "customer") return fail2("Only the customer can confirm completion.", 403);
+      if (status === "completed" && !["ready", "out_for_delivery"].includes(row.status)) return fail2("Confirm receipt only after the order is ready or out for delivery.", 409);
       meta.collectionAt = collectionAt ? collectionAt.toISOString() : meta.collectionAt;
-      meta.events = [...meta.events || [], { status, note: collectionAt ? "Collection proposed for " + collectionAt.toISOString() : "Order marked complete", actorId: user.id, at: stamp() }];
-      await env.DB.prepare("UPDATE orders SET status=?,delivery_json=?,updated_at=? WHERE id=?").bind(status, JSON.stringify(meta), stamp(), id2).run();
+      meta.events = [...meta.events || [], { status, note: collectionAt ? "Collection proposed for " + collectionAt.toISOString() : "Order marked complete", actorId: user.id, at: stamp2() }];
+      await env.DB.prepare("UPDATE orders SET status=?,delivery_json=?,updated_at=? WHERE id=?").bind(status, JSON.stringify(meta), stamp2(), id2).run();
       const recipient = user.portal === "farmer" ? row.customer_id : row.farmer_id;
       if (recipient) {
         const message2 = collectionAt ? "Collection proposed for " + collectionAt.toLocaleString() : "The order was marked complete";
-        await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'order',?)").bind(uid(), recipient, JSON.stringify({ orderId: id2, title: "Order arrangement updated", message: message2 })).run();
+        await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'order',?)").bind(uid2(), recipient, JSON.stringify({ orderId: id2, title: "Order arrangement updated", message: message2 })).run();
         await notifyUserDevices(env, recipient, { title: "Order arrangement updated", body: message2, url: recipient === row.customer_id ? "/customer/orders" : "/farmer/orders", tag: "order-update-" + id2 });
       }
-      return json({ data: { _id: id2, id: id2, status, ...meta } });
+      return json2({ data: { _id: id2, id: id2, status, ...meta } });
     }
     if (id2 && method === "PATCH") {
       const row = await env.DB.prepare("SELECT * FROM orders WHERE id=? AND (customer_id=? OR farmer_id=?)").bind(id2, user.id, user.id).first();
-      if (!row) return fail("Order not found.", 404);
+      if (!row) return fail2("Order not found.", 404);
       const status = String(payload.status || "");
       const allowed = user.portal === "farmer" ? ["confirmed", "processing", "ready", "out_for_delivery", "cancelled", "rejected"] : ["cancelled", "completed"];
-      if (!allowed.includes(status)) return fail("This order status change is not permitted.", 403);
-      if (user.portal === "farmer" && status === "rejected" && row.status !== "requested") return fail("Only a new request can be rejected.", 409);
-      if (user.portal === "customer" && status === "completed" && !["ready", "out_for_delivery"].includes(row.status)) return fail("Confirm receipt only after the order is ready or out for delivery.", 409);
-      const meta = parse2(row.delivery_json);
+      if (!allowed.includes(status)) return fail2("This order status change is not permitted.", 403);
+      if (user.portal === "farmer" && status === "rejected" && row.status !== "requested") return fail2("Only a new request can be rejected.", 409);
+      if (user.portal === "customer" && status === "completed" && !["ready", "out_for_delivery"].includes(row.status)) return fail2("Confirm receipt only after the order is ready or out for delivery.", 409);
+      const meta = parse3(row.delivery_json);
       if (status === "rejected") meta.rejectionReason = String(payload.reason || payload.note || "").slice(0, 500);
       if (status === "cancelled") meta.cancellationReason = String(payload.reason || payload.note || "").slice(0, 500);
-      meta.events = [...meta.events || [], { status, note: payload.note || payload.reason || "", actorId: user.id, at: stamp() }];
-      await env.DB.prepare("UPDATE orders SET status=?,delivery_json=?,updated_at=? WHERE id=?").bind(status, JSON.stringify(meta), stamp(), id2).run();
+      meta.events = [...meta.events || [], { status, note: payload.note || payload.reason || "", actorId: user.id, at: stamp2() }];
+      await env.DB.prepare("UPDATE orders SET status=?,delivery_json=?,updated_at=? WHERE id=?").bind(status, JSON.stringify(meta), stamp2(), id2).run();
       const recipient = user.portal === "farmer" ? row.customer_id : row.farmer_id;
       if (recipient) {
         const message2 = "Your order is now " + status;
-        await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'order',?)").bind(uid(), recipient, JSON.stringify({ orderId: id2, title: "Order status updated", message: message2 })).run();
+        await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'order',?)").bind(uid2(), recipient, JSON.stringify({ orderId: id2, title: "Order status updated", message: message2 })).run();
         await notifyUserDevices(env, recipient, { title: "Order status updated", body: message2, url: recipient === row.customer_id ? "/customer/orders" : "/farmer/orders", tag: "order-status-" + id2 });
       }
-      return json({ data: { _id: id2, id: id2, status, ...meta } });
+      return json2({ data: { _id: id2, id: id2, status, ...meta } });
     }
     if (id2 && action === "messages" && method === "POST") {
-      if (!String(payload.text || "").trim()) return fail("Message text is required.");
+      if (!String(payload.text || "").trim()) return fail2("Message text is required.");
       const row = await env.DB.prepare("SELECT * FROM orders WHERE id=? AND (customer_id=? OR farmer_id=?)").bind(id2, user.id, user.id).first();
-      if (!row) return fail("Order not found.", 404);
-      const msg = { id: uid(), _id: "", senderId: user.id, text: String(payload.text).trim(), createdAt: stamp() };
+      if (!row) return fail2("Order not found.", 404);
+      const msg = { id: uid2(), _id: "", senderId: user.id, text: String(payload.text).trim(), createdAt: stamp2() };
       msg._id = msg.id;
-      await env.DB.prepare("INSERT INTO app_events(id,domain,record_id,actor_id,action,data_json) VALUES(?,'order_messages',?,?,'message',?)").bind(uid(), id2, user.id, JSON.stringify(msg)).run();
+      await env.DB.prepare("INSERT INTO app_events(id,domain,record_id,actor_id,action,data_json) VALUES(?,'order_messages',?,?,'message',?)").bind(uid2(), id2, user.id, JSON.stringify(msg)).run();
       const recipient = user.portal === "farmer" ? row.customer_id : row.farmer_id;
       if (recipient) {
-        await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'message',?)").bind(uid(), recipient, JSON.stringify({ title: "New order message", message: "You received a new message from " + user.full_name, orderId: id2 })).run();
+        await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'message',?)").bind(uid2(), recipient, JSON.stringify({ title: "New order message", message: "You received a new message from " + user.full_name, orderId: id2 })).run();
         await notifyUserDevices(env, recipient, { title: "New order message", body: "You received a new message from " + user.full_name, url: recipient === row.customer_id ? "/customer/orders" : "/farmer/messages", tag: "message-" + id2 });
       }
-      return json({ data: msg }, 201);
+      return json2({ data: msg }, 201);
     }
   }
   if (match.group === "operations" && resource === "favorites") {
-    if (user.portal !== "customer") return fail("Only customer accounts can manage favorites.", 403);
+    if (user.portal !== "customer") return fail2("Only customer accounts can manage favorites.", 403);
     const productId = id2;
     if (method === "GET") {
       const rows = await env.DB.prepare("SELECT p.*,f.created_at AS favorited_at,u.full_name AS farmer_name,u.sector,u.district,u.province FROM favorites f JOIN products p ON p.id=f.product_id JOIN users u ON u.id=p.farmer_id WHERE f.customer_id=? ORDER BY f.created_at DESC").bind(user.id).all();
       const data = (rows.results || []).map((x) => {
-        const meta = parse2(x.metadata_json), images = Array.isArray(meta.images) ? meta.images : [];
+        const meta = parse3(x.metadata_json), images = Array.isArray(meta.images) ? meta.images : [];
         return { ...meta, ...x, _id: x.id, id: x.id, images, imageUrl: meta.imageUrl || images[0]?.url || "", farmerId: { _id: x.farmer_id, fullName: x.farmer_name || "Farmer", sector: x.sector || "", district: x.district || "", province: x.province || "" } };
       });
-      return json({ data });
+      return json2({ data });
     }
     if (productId && method === "PUT") {
       await env.DB.prepare("INSERT OR IGNORE INTO favorites(customer_id,product_id) SELECT ?,id FROM products WHERE id=? AND status IN ('active','available')").bind(user.id, productId).run();
-      return json({ data: { productId, saved: true } });
+      return json2({ data: { productId, saved: true } });
     }
     if (productId && method === "DELETE") {
       await env.DB.prepare("DELETE FROM favorites WHERE customer_id=? AND product_id=?").bind(user.id, productId).run();
-      return json({ data: { productId, saved: false } });
+      return json2({ data: { productId, saved: false } });
     }
   }
   if (match.group === "operations" && resource === "push-subscriptions") {
@@ -4632,53 +5618,53 @@ async function handleData(request, env, user, path) {
       const endpoint = String(subscription.endpoint || "");
       const p256dh = String(subscription.keys?.p256dh || "");
       const auth = String(subscription.keys?.auth || "");
-      if (!endpoint.startsWith("https://") || !p256dh || !auth) return fail("A valid browser push subscription is required.");
-      const time = stamp();
-      await env.DB.prepare("INSERT INTO push_subscriptions(id,user_id,endpoint,p256dh,auth,user_agent,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,p256dh=excluded.p256dh,auth=excluded.auth,user_agent=excluded.user_agent,updated_at=excluded.updated_at").bind(uid(), user.id, endpoint, p256dh, auth, String(request.headers.get("user-agent") || "").slice(0, 300), time, time).run();
-      return json({ data: { enabled: true } });
+      if (!endpoint.startsWith("https://") || !p256dh || !auth) return fail2("A valid browser push subscription is required.");
+      const time = stamp2();
+      await env.DB.prepare("INSERT INTO push_subscriptions(id,user_id,endpoint,p256dh,auth,user_agent,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id,p256dh=excluded.p256dh,auth=excluded.auth,user_agent=excluded.user_agent,updated_at=excluded.updated_at").bind(uid2(), user.id, endpoint, p256dh, auth, String(request.headers.get("user-agent") || "").slice(0, 300), time, time).run();
+      return json2({ data: { enabled: true } });
     }
     if (method === "DELETE") {
       const endpoint = String(payload.endpoint || "");
       if (endpoint) await env.DB.prepare("DELETE FROM push_subscriptions WHERE user_id=? AND endpoint=?").bind(user.id, endpoint).run();
       else await env.DB.prepare("DELETE FROM push_subscriptions WHERE user_id=?").bind(user.id).run();
-      return json({ data: { enabled: false } });
+      return json2({ data: { enabled: false } });
     }
     if (method === "GET") {
       const row = await env.DB.prepare("SELECT COUNT(*) AS count FROM push_subscriptions WHERE user_id=?").bind(user.id).first();
-      return json({ data: { enabled: Number(row?.count || 0) > 0 } });
+      return json2({ data: { enabled: Number(row?.count || 0) > 0 } });
     }
   }
   if (match.group === "operations" && resource === "notifications") {
     if (method === "GET") {
       const rows = await env.DB.prepare("SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(user.id).all();
-      return json({ data: rows.results || [] });
+      return json2({ data: rows.results || [] });
     }
     if (id2 && action === "read" && method === "PATCH") {
-      await env.DB.prepare("UPDATE notifications SET read_at=? WHERE id=? AND user_id=?").bind(stamp(), id2, user.id).run();
-      return json({ data: { id: id2, read: true } });
+      await env.DB.prepare("UPDATE notifications SET read_at=? WHERE id=? AND user_id=?").bind(stamp2(), id2, user.id).run();
+      return json2({ data: { id: id2, read: true } });
     }
     if (id2 && action === "unread" && method === "PATCH") {
       await env.DB.prepare("UPDATE notifications SET read_at=NULL WHERE id=? AND user_id=?").bind(id2, user.id).run();
-      return json({ data: { id: id2, read: false } });
+      return json2({ data: { id: id2, read: false } });
     }
     if (id2 && method === "DELETE") {
       await env.DB.prepare("DELETE FROM notifications WHERE id=? AND user_id=?").bind(id2, user.id).run();
-      return json({ data: { deleted: true } });
+      return json2({ data: { deleted: true } });
     }
   }
   if (match.group === "operations" && resource === "announcements") {
     if (method === "GET" && !id2) {
       const rows = await env.DB.prepare("SELECT * FROM announcements WHERE status='published' OR author_id=? ORDER BY created_at DESC LIMIT 500").bind(user.id).all();
-      return json({ data: (rows.results || []).filter((row) => announcementVisibleTo(user, row)) });
+      return json2({ data: (rows.results || []).filter((row) => announcementVisibleTo(user, row)) });
     }
     if (method === "POST" && !id2) {
-      if (!["sector", "district", "province", "rab"].includes(user.portal)) return fail("Your portal cannot publish announcements.", 403);
-      if (!String(payload.title || "").trim() || !String(payload.body || "").trim()) return fail("Announcement title and message are required.");
-      const announcementId = uid(), time = stamp();
+      if (!["sector", "district", "province", "rab"].includes(user.portal)) return fail2("Your portal cannot publish announcements.", 403);
+      if (!String(payload.title || "").trim() || !String(payload.body || "").trim()) return fail2("Announcement title and message are required.");
+      const announcementId = uid2(), time = stamp2();
       const audience = { ...payload.audience || { portals: ["farmer", "customer"] } };
-      if (!Array.isArray(audience.portals) || !audience.portals.length) return fail("Select at least one recipient portal.");
+      if (!Array.isArray(audience.portals) || !audience.portals.length) return fail2("Select at least one recipient portal.");
       const allowedPortals = /* @__PURE__ */ new Set(["farmer", "customer", "sector", "district", "province", "rab", "nsg"]);
-      if (audience.portals.some((portal) => !allowedPortals.has(portal))) return fail("The announcement contains an invalid recipient portal.");
+      if (audience.portals.some((portal) => !allowedPortals.has(portal))) return fail2("The announcement contains an invalid recipient portal.");
       if (user.portal === "province") audience.province = user.province;
       if (user.portal === "district") {
         audience.province = user.province;
@@ -4690,25 +5676,25 @@ async function handleData(request, env, user, path) {
         audience.sector = user.sector;
       }
       await env.DB.prepare("INSERT INTO announcements(id,author_id,title,body,audience_json,status,published_at,created_at) VALUES(?,?,?,?,?,'draft',NULL,?)").bind(announcementId, user.id, String(payload.title).trim(), String(payload.body).trim(), JSON.stringify(audience), time).run();
-      return json({ data: { id: announcementId, title: payload.title, body: payload.body, audience, status: "draft", createdAt: time } }, 201);
+      return json2({ data: { id: announcementId, title: payload.title, body: payload.body, audience, status: "draft", createdAt: time } }, 201);
     }
     if (id2 && method === "GET") {
       const row = await env.DB.prepare("SELECT * FROM announcements WHERE id=?").bind(id2).first();
-      if (!row || !announcementVisibleTo(user, row)) return fail("Announcement not found.", 404);
-      return json({ data: row });
+      if (!row || !announcementVisibleTo(user, row)) return fail2("Announcement not found.", 404);
+      return json2({ data: row });
     }
     if (id2 && method === "PATCH" && ["sector", "district", "province", "rab"].includes(user.portal)) {
       const row = await env.DB.prepare("SELECT * FROM announcements WHERE id=? AND author_id=?").bind(id2, user.id).first();
-      if (!row) return fail("Announcement not found.", 404);
-      await env.DB.prepare("UPDATE announcements SET title=?,body=?,audience_json=? WHERE id=? AND author_id=?").bind(payload.title ?? row.title, payload.body ?? row.body, JSON.stringify(payload.audience ?? parse2(row.audience_json)), id2, user.id).run();
-      return json({ data: { id: id2, title: payload.title ?? row.title, body: payload.body ?? row.body, status: row.status } });
+      if (!row) return fail2("Announcement not found.", 404);
+      await env.DB.prepare("UPDATE announcements SET title=?,body=?,audience_json=? WHERE id=? AND author_id=?").bind(payload.title ?? row.title, payload.body ?? row.body, JSON.stringify(payload.audience ?? parse3(row.audience_json)), id2, user.id).run();
+      return json2({ data: { id: id2, title: payload.title ?? row.title, body: payload.body ?? row.body, status: row.status } });
     }
     if (id2 && action === "publish" && method === "POST" && ["sector", "district", "province", "rab"].includes(user.portal)) {
       const row = await env.DB.prepare("SELECT * FROM announcements WHERE id=? AND author_id=?").bind(id2, user.id).first();
-      if (!row) return fail("Announcement not found.", 404);
-      const audience = parse2(row.audience_json), portals = Array.isArray(audience.portals) ? audience.portals : ["farmer"], time = stamp();
+      if (!row) return fail2("Announcement not found.", 404);
+      const audience = parse3(row.audience_json), portals = Array.isArray(audience.portals) ? audience.portals : ["farmer"], time = stamp2();
       const allowedPortals = /* @__PURE__ */ new Set(["farmer", "customer", "sector", "district", "province", "rab", "nsg"]);
-      if (!portals.length || portals.some((portal) => !allowedPortals.has(portal))) return fail("The announcement audience is invalid.");
+      if (!portals.length || portals.some((portal) => !allowedPortals.has(portal))) return fail2("The announcement audience is invalid.");
       const filters = ["status='active'", "portal IN (" + portals.map(() => "?").join(",") + ")"], params = [...portals];
       for (const key2 of ["province", "district", "sector"]) {
         if (audience[key2]) {
@@ -4720,101 +5706,118 @@ async function handleData(request, env, user, path) {
       await env.DB.prepare("UPDATE announcements SET status='published',published_at=? WHERE id=?").bind(time, id2).run();
       for (const target of users.results || []) {
         await env.DB.prepare("INSERT OR IGNORE INTO announcement_receipts(announcement_id,user_id) VALUES(?,?)").bind(id2, target.id).run();
-        await env.DB.prepare("INSERT INTO notifications(id,user_id,announcement_id,type,payload_json) VALUES(?,?,?,'announcement',?)").bind(uid(), target.id, id2, JSON.stringify({ title: row.title, message: row.body, announcementId: id2 })).run();
+        await env.DB.prepare("INSERT INTO notifications(id,user_id,announcement_id,type,payload_json) VALUES(?,?,?,'announcement',?)").bind(uid2(), target.id, id2, JSON.stringify({ title: row.title, message: row.body, announcementId: id2 })).run();
         await notifyUserDevices(env, target.id, { title: row.title, body: row.body, url: target.portal === "customer" ? "/customer/browse" : "/farmer/updates", tag: "announcement-" + id2 });
       }
-      return json({ data: { id: id2, status: "published", recipientCount: (users.results || []).length } });
+      return json2({ data: { id: id2, status: "published", recipientCount: (users.results || []).length } });
     }
     if (id2 && method === "DELETE" && ["sector", "district", "province", "rab"].includes(user.portal)) {
       const result = await env.DB.prepare("DELETE FROM announcements WHERE id=? AND author_id=?").bind(id2, user.id).run();
-      if (!result.meta?.changes) return fail("Announcement not found.", 404);
-      return json({ data: { id: id2, deleted: true } });
+      if (!result.meta?.changes) return fail2("Announcement not found.", 404);
+      return json2({ data: { id: id2, deleted: true } });
     }
     if (id2 && action === "archive" && method === "POST" && ["sector", "district", "province", "rab"].includes(user.portal)) {
       await env.DB.prepare("UPDATE announcements SET status='archived' WHERE id=? AND author_id=?").bind(id2, user.id).run();
-      return json({ data: { id: id2, status: "archived" } });
+      return json2({ data: { id: id2, status: "archived" } });
     }
     if (id2 && ["seen", "acknowledge"].includes(action) && method === "POST") {
       const field = action === "seen" ? "seen_at" : "acknowledged_at";
       const row = await env.DB.prepare("SELECT * FROM announcements WHERE id=? AND status='published'").bind(id2).first();
-      if (!row || !announcementVisibleTo(user, row)) return fail("Announcement not found.", 404);
+      if (!row || !announcementVisibleTo(user, row)) return fail2("Announcement not found.", 404);
       await env.DB.prepare("INSERT OR IGNORE INTO announcement_receipts(announcement_id,user_id) VALUES(?,?)").bind(id2, user.id).run();
-      await env.DB.prepare("UPDATE announcement_receipts SET " + field + "=? WHERE announcement_id=? AND user_id=?").bind(stamp(), id2, user.id).run();
-      return json({ data: { announcementId: id2, [action]: true } });
+      await env.DB.prepare("UPDATE announcement_receipts SET " + field + "=? WHERE announcement_id=? AND user_id=?").bind(stamp2(), id2, user.id).run();
+      return json2({ data: { announcementId: id2, [action]: true } });
     }
     if (id2 && action === "acks" && method === "GET" && ["sector", "district", "province", "rab"].includes(user.portal)) {
       const announcement = await env.DB.prepare("SELECT * FROM announcements WHERE id=? AND author_id=?").bind(id2, user.id).first();
-      if (!announcement) return fail("Announcement not found.", 404);
+      if (!announcement) return fail2("Announcement not found.", 404);
       const rows = await env.DB.prepare("SELECT r.*,u.full_name,u.email FROM announcement_receipts r JOIN users u ON u.id=r.user_id WHERE r.announcement_id=?").bind(id2).all();
-      return json({ data: rows.results || [] });
+      return json2({ data: rows.results || [] });
     }
   }
   if (match.group === "nsg" && resource === "incidents") {
     if (method === "GET") {
-      const rows = await env.DB.prepare("SELECT * FROM incidents ORDER BY created_at DESC LIMIT 300").all();
-      return json({ data: (rows.results || []).map((x) => ({ ...x, ...parse2(x.data_json) })) });
+      const status = String(url.searchParams.get("status") || ""), severity = String(url.searchParams.get("severity") || "");
+      const rows = await env.DB.prepare("SELECT * FROM incidents WHERE (?='' OR status=?) AND (?='' OR severity=?) ORDER BY created_at DESC LIMIT 300").bind(status, status, severity, severity).all();
+      return json2({ data: (rows.results || []).map((x) => ({ ...x, ...parse3(x.data_json), id: x.id, status: x.status, severity: x.severity, createdAt: x.created_at, updatedAt: x.updated_at })) });
     }
     if (method === "POST") {
-      const incidentId = uid(), time = stamp();
-      await env.DB.prepare("INSERT INTO incidents(id,reporter_id,status,severity,data_json,created_at,updated_at) VALUES(?,?,'open',?,?,?,?)").bind(incidentId, user.id, payload.severity || "medium", JSON.stringify(payload), time, time).run();
-      return json({ data: { id: incidentId, ...payload, status: "open", createdAt: time } }, 201);
+      const title = String(payload.title || "").trim(), description = String(payload.description || "").trim(), severity = String(payload.severity || "medium");
+      if (!title || !description || !["low", "medium", "high", "critical"].includes(severity)) return fail2("Incident title, description and valid severity are required.");
+      const incidentId = uid2(), time = stamp2(), data = { ...payload, title, description, evidence: Array.isArray(payload.evidence) ? payload.evidence : [], history: [{ action: "created", actorId: user.id, at: time, note: "Incident recorded" }] };
+      await env.DB.prepare("INSERT INTO incidents(id,reporter_id,status,severity,data_json,created_at,updated_at) VALUES(?,?,'open',?,?,?,?)").bind(incidentId, user.id, severity, JSON.stringify(data), time, time).run();
+      await env.DB.prepare("INSERT INTO audit_logs(id,actor_id,action,resource_type,resource_id,details_json) VALUES(?,?,'security_incident_created','incident',?,?)").bind(uid2(), user.id, incidentId, JSON.stringify({ severity, title })).run();
+      return json2({ data: { id: incidentId, ...data, status: "open", severity, createdAt: time } }, 201);
+    }
+    if (id2 && action === "evidence" && method === "POST") {
+      const row = await env.DB.prepare("SELECT * FROM incidents WHERE id=?").bind(id2).first();
+      if (!row) return fail2("Incident not found.", 404);
+      const description = String(payload.description || "").trim();
+      if (!description && !payload.fileId && !payload.url) return fail2("Provide evidence description or a file reference.");
+      const data = parse3(row.data_json), evidence = [...Array.isArray(data.evidence) ? data.evidence : [], { id: uid2(), description, fileId: payload.fileId || null, url: payload.url || null, addedBy: user.id, addedAt: stamp2() }], history = [...data.history || [], { action: "evidence_added", actorId: user.id, at: stamp2(), note: description }];
+      await env.DB.prepare("UPDATE incidents SET data_json=?,updated_at=? WHERE id=?").bind(JSON.stringify({ ...data, evidence, history }), stamp2(), id2).run();
+      await env.DB.prepare("INSERT INTO audit_logs(id,actor_id,action,resource_type,resource_id,details_json) VALUES(?,?,'security_incident_evidence_added','incident',?,?)").bind(uid2(), user.id, id2, JSON.stringify({ description })).run();
+      return json2({ data: { id: id2, evidence } });
     }
     if (id2 && method === "PATCH") {
       const row = await env.DB.prepare("SELECT * FROM incidents WHERE id=?").bind(id2).first();
-      if (!row) return fail("Incident not found.", 404);
-      const next = { ...parse2(row.data_json), ...payload };
-      await env.DB.prepare("UPDATE incidents SET status=?,severity=?,data_json=?,updated_at=? WHERE id=?").bind(payload.status || row.status, payload.severity || row.severity, JSON.stringify(next), stamp(), id2).run();
-      return json({ data: { id: id2, ...next, status: payload.status || row.status } });
+      if (!row) return fail2("Incident not found.", 404);
+      const status = String(payload.status || row.status), severity = String(payload.severity || row.severity);
+      if (!["open", "investigating", "contained", "resolved", "closed"].includes(status) || !["low", "medium", "high", "critical"].includes(severity)) return fail2("Invalid incident status or severity.");
+      const data = parse3(row.data_json), next = { ...data, ...payload, history: [...data.history || [], { action: "updated", actorId: user.id, at: stamp2(), note: String(payload.note || "") }] };
+      await env.DB.prepare("UPDATE incidents SET status=?,severity=?,data_json=?,updated_at=? WHERE id=?").bind(status, severity, JSON.stringify(next), stamp2(), id2).run();
+      await env.DB.prepare("INSERT INTO audit_logs(id,actor_id,action,resource_type,resource_id,details_json) VALUES(?,?,'security_incident_updated','incident',?,?)").bind(uid2(), user.id, id2, JSON.stringify({ status, severity, note: payload.note || "" })).run();
+      return json2({ data: { id: id2, ...next, status, severity } });
     }
   }
   if (match.group === "nsg" && resource === "events" && method === "GET") {
     const rows = await env.DB.prepare("SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 500").all();
-    return json({ data: rows.results || [] });
+    return json2({ data: rows.results || [] });
   }
   if (match.group === "nsg" && resource === "policies") {
     if (method === "GET") {
       const rows = await env.DB.prepare("SELECT * FROM security_policies ORDER BY key").all();
-      return json({ data: (rows.results || []).map((x) => ({ key: x.key, ...parse2(x.value_json), updatedAt: x.updated_at })) });
+      return json2({ data: (rows.results || []).map((x) => ({ key: x.key, ...parse3(x.value_json), updatedAt: x.updated_at })) });
     }
     if (id2 && method === "PATCH") {
-      await env.DB.prepare("INSERT INTO security_policies(key,value_json,updated_by,updated_at) VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_by=excluded.updated_by,updated_at=excluded.updated_at").bind(id2, JSON.stringify(payload), user.id, stamp()).run();
-      return json({ data: { key: id2, ...payload, updatedAt: stamp() } });
+      await env.DB.prepare("INSERT INTO security_policies(key,value_json,updated_by,updated_at) VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_by=excluded.updated_by,updated_at=excluded.updated_at").bind(id2, JSON.stringify(payload), user.id, stamp2()).run();
+      return json2({ data: { key: id2, ...payload, updatedAt: stamp2() } });
     }
   }
   if (match.group === "workflows" && resource === "contacts" && method === "GET") {
     const rows = await env.DB.prepare("SELECT id,full_name AS fullName,email,portal,province,district,sector FROM users WHERE status='active' AND id!=? ORDER BY full_name LIMIT 300").bind(user.id).all();
-    return json({ data: rows.results || [] });
+    return json2({ data: rows.results || [] });
   }
   if (match.group === "workflows" && resource === "conversations") {
     if (method === "GET") {
       const rows = await env.DB.prepare("SELECT c.* FROM conversations c JOIN conversation_members m ON m.conversation_id=c.id WHERE m.user_id=? ORDER BY c.updated_at DESC LIMIT 200").bind(user.id).all();
-      return json({ data: rows.results || [] });
+      return json2({ data: rows.results || [] });
     }
     if (method === "POST" && !id2) {
       const recipient = String(payload.recipientId || payload.userId || "");
-      if (!recipient || recipient === user.id) return fail("Choose another active user.");
+      if (!recipient || recipient === user.id) return fail2("Choose another active user.");
       const other = await env.DB.prepare("SELECT id FROM users WHERE id=? AND status='active'").bind(recipient).first();
-      if (!other) return fail("Recipient not found.", 404);
-      const convId = uid(), time = stamp();
+      if (!other) return fail2("Recipient not found.", 404);
+      const convId = uid2(), time = stamp2();
       await env.DB.batch([
         env.DB.prepare("INSERT INTO conversations(id,kind,metadata_json,created_at,updated_at) VALUES(?,'direct',?, ?,?)").bind(convId, JSON.stringify({ createdBy: user.id }), time, time),
         env.DB.prepare("INSERT INTO conversation_members(conversation_id,user_id) VALUES(?,?)").bind(convId, user.id),
         env.DB.prepare("INSERT INTO conversation_members(conversation_id,user_id) VALUES(?,?)").bind(convId, recipient)
       ]);
-      return json({ data: { id: convId, kind: "direct", members: [user.id, recipient], createdAt: time } }, 201);
+      return json2({ data: { id: convId, kind: "direct", members: [user.id, recipient], createdAt: time } }, 201);
     }
     if (id2 && action === "messages" && method === "GET") {
       const member = await env.DB.prepare("SELECT 1 AS ok FROM conversation_members WHERE conversation_id=? AND user_id=?").bind(id2, user.id).first();
-      if (!member) return fail("Conversation not found.", 404);
+      if (!member) return fail2("Conversation not found.", 404);
       const rows = await env.DB.prepare("SELECT m.*,u.full_name AS sender_name FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? ORDER BY m.created_at ASC LIMIT 500").bind(id2).all();
-      return json({ data: rows.results || [] });
+      return json2({ data: rows.results || [] });
     }
     if (id2 && action === "messages" && method === "POST") {
       const member = await env.DB.prepare("SELECT 1 AS ok FROM conversation_members WHERE conversation_id=? AND user_id=?").bind(id2, user.id).first();
-      if (!member) return fail("Conversation not found.", 404);
+      if (!member) return fail2("Conversation not found.", 404);
       const textBody = String(payload.text || payload.body || "").trim();
-      if (!textBody) return fail("Message text is required.");
-      const messageId = uid(), time = stamp();
+      if (!textBody) return fail2("Message text is required.");
+      const messageId = uid2(), time = stamp2();
       await env.DB.batch([
         env.DB.prepare("INSERT INTO messages(id,conversation_id,sender_id,body,attachments_json,created_at) VALUES(?,?,?,?,?,?)").bind(messageId, id2, user.id, textBody, JSON.stringify(payload.attachments || []), time),
         env.DB.prepare("UPDATE conversations SET updated_at=? WHERE id=?").bind(time, id2)
@@ -4822,50 +5825,50 @@ async function handleData(request, env, user, path) {
       const recipients = await env.DB.prepare("SELECT u.id,u.portal FROM conversation_members m JOIN users u ON u.id=m.user_id WHERE m.conversation_id=? AND m.user_id!=? AND u.status='active'").bind(id2, user.id).all();
       for (const recipient of recipients.results || []) {
         const title = "New message from " + user.full_name;
-        await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,'message',?,?)").bind(uid(), recipient.id, JSON.stringify({ title, message: textBody, body: textBody, conversationId: id2, messageId }), time).run();
+        await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,'message',?,?)").bind(uid2(), recipient.id, JSON.stringify({ title, message: textBody, body: textBody, conversationId: id2, messageId }), time).run();
         const targetUrl = recipient.portal === "customer" ? "/customer/orders" : recipient.portal === "farmer" ? "/farmer/messages" : "/";
         await notifyUserDevices(env, recipient.id, { title, body: textBody.slice(0, 180), url: targetUrl, tag: "conversation-" + id2 });
       }
-      return json({ data: { id: messageId, conversationId: id2, senderId: user.id, body: textBody, createdAt: time } }, 201);
+      return json2({ data: { id: messageId, conversationId: id2, senderId: user.id, body: textBody, createdAt: time } }, 201);
     }
   }
   const table = match.group === "sector" ? "sector_" + resource : domain;
   const safeTables = /* @__PURE__ */ new Set(["plots", "products", "orders", "favorites", "issues", "vet_visits", "problems", "visits", "field_tasks", "announcements", "notifications", "assistant_turns", "learning_courses", "learning_assignments", "learning_submissions", "learning_exams", "learning_attempts", "practice_reports", "incidents", "security_alerts", "security_policies", "security_backups", "conversations", "official_prices", "demand_requests", "veterinary_cases", "vet_visit_requests", "production_units", "sector_overview", "sector_farmers", "sector_crop_plots", "sector_livestock_units", "sector_inspections", "sector_reports"]);
-  if (!safeTables.has(table)) return fail("This AHub service is not available in the current migration.", 503);
-  const recordId = id2 || uid();
+  if (!safeTables.has(table)) return fail2("This AHub service is not available in the current migration.", 503);
+  const recordId = id2 || uid2();
   if (method === "GET") {
     if (id2) {
       const row = await env.DB.prepare("SELECT * FROM app_records WHERE id=? AND domain=? AND deleted_at IS NULL").bind(id2, table).first();
-      if (!row || !inScope(user, row)) return fail("Record not found.", 404);
-      return json({ data: { id: row.id, ...parse2(row.data_json), status: row.status, createdAt: row.created_at, updatedAt: row.updated_at } });
+      if (!row || !inScope2(user, row)) return fail2("Record not found.", 404);
+      return json2({ data: { id: row.id, ...parse3(row.data_json), status: row.status, createdAt: row.created_at, updatedAt: row.updated_at } });
     }
     const rows = await env.DB.prepare("SELECT * FROM app_records WHERE domain=? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 200").bind(table).all();
-    return json({ data: (rows.results || []).filter((x) => inScope(user, x)).map((x) => ({ id: x.id, ...parse2(x.data_json), status: x.status, createdAt: x.created_at, updatedAt: x.updated_at })) });
+    return json2({ data: (rows.results || []).filter((x) => inScope2(user, x)).map((x) => ({ id: x.id, ...parse3(x.data_json), status: x.status, createdAt: x.created_at, updatedAt: x.updated_at })) });
   }
   if (method === "POST") {
-    const time = stamp(), owner = user.id;
+    const time = stamp2(), owner = user.id;
     const row = { ...payload, ownerId: owner, createdAt: time };
     await env.DB.prepare("INSERT INTO app_records(id,domain,owner_id,region_scope,province,district,sector,status,data_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(recordId, table, owner, user.region_scope || "", user.province || "", user.district || "", user.sector || "", payload.status || "active", JSON.stringify(row), time, time).run();
-    await env.DB.prepare("INSERT INTO app_events(id,domain,record_id,actor_id,action,data_json) VALUES(?,?,?,?,?,?)").bind(uid(), table, recordId, user.id, "created", "{}").run();
-    return json({ data: { id: recordId, ...row } }, 201);
+    await env.DB.prepare("INSERT INTO app_events(id,domain,record_id,actor_id,action,data_json) VALUES(?,?,?,?,?,?)").bind(uid2(), table, recordId, user.id, "created", "{}").run();
+    return json2({ data: { id: recordId, ...row } }, 201);
   }
   if (method === "PATCH" || method === "PUT") {
     const current = await env.DB.prepare("SELECT * FROM app_records WHERE id=? AND domain=? AND deleted_at IS NULL").bind(recordId, table).first();
-    if (!current || !inScope(user, current)) return fail("Record not found.", 404);
-    if (user.portal === "farmer" && current.owner_id !== user.id) return fail("You can only update your own records.", 403);
-    const next = { ...parse2(current.data_json), ...payload, updatedAt: stamp() };
-    await env.DB.prepare("UPDATE app_records SET data_json=?,status=?,updated_at=? WHERE id=?").bind(JSON.stringify(next), next.status || current.status, stamp(), recordId).run();
-    await env.DB.prepare("INSERT INTO app_events(id,domain,record_id,actor_id,action,data_json) VALUES(?,?,?,?,?,?)").bind(uid(), table, recordId, user.id, "updated", JSON.stringify(payload)).run();
-    return json({ data: { id: recordId, ...next } });
+    if (!current || !inScope2(user, current)) return fail2("Record not found.", 404);
+    if (user.portal === "farmer" && current.owner_id !== user.id) return fail2("You can only update your own records.", 403);
+    const next = { ...parse3(current.data_json), ...payload, updatedAt: stamp2() };
+    await env.DB.prepare("UPDATE app_records SET data_json=?,status=?,updated_at=? WHERE id=?").bind(JSON.stringify(next), next.status || current.status, stamp2(), recordId).run();
+    await env.DB.prepare("INSERT INTO app_events(id,domain,record_id,actor_id,action,data_json) VALUES(?,?,?,?,?,?)").bind(uid2(), table, recordId, user.id, "updated", JSON.stringify(payload)).run();
+    return json2({ data: { id: recordId, ...next } });
   }
   if (method === "DELETE") {
     const current = await env.DB.prepare("SELECT * FROM app_records WHERE id=? AND domain=? AND deleted_at IS NULL").bind(recordId, table).first();
-    if (!current || !inScope(user, current)) return fail("Record not found.", 404);
-    if (user.portal === "farmer" && current.owner_id !== user.id) return fail("You can only delete your own records.", 403);
-    await env.DB.prepare("UPDATE app_records SET deleted_at=?,updated_at=? WHERE id=?").bind(stamp(), stamp(), recordId).run();
-    return json({ deleted: true, id: recordId });
+    if (!current || !inScope2(user, current)) return fail2("Record not found.", 404);
+    if (user.portal === "farmer" && current.owner_id !== user.id) return fail2("You can only delete your own records.", 403);
+    await env.DB.prepare("UPDATE app_records SET deleted_at=?,updated_at=? WHERE id=?").bind(stamp2(), stamp2(), recordId).run();
+    return json2({ deleted: true, id: recordId });
   }
-  return fail("Method not supported.", 405);
+  return fail2("Method not supported.", 405);
 }
 __name(handleData, "handleData");
 
@@ -4876,7 +5879,7 @@ var corsHeaders = {
   "access-control-allow-headers": "authorization,content-type",
   "access-control-max-age": "86400"
 };
-function json2(data, status = 200) {
+function json3(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
@@ -4887,7 +5890,7 @@ function json2(data, status = 200) {
     }
   });
 }
-__name(json2, "json");
+__name(json3, "json");
 async function checkDatabase(env) {
   if (!env.DB) return { connected: false, schemaReady: false, reason: "d1_binding_missing" };
   try {
@@ -4920,6 +5923,9 @@ async function checkDatabase(env) {
       "security_policies",
       "push_subscriptions",
       "demand_requests",
+      "demand_offers",
+      "delivery_records",
+      "official_prices",
       "app_records",
       "app_events",
       "assistant_turns"
@@ -4948,7 +5954,7 @@ var index_default = {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
     if (request.method === "GET" && ["/", "/health", "/api/health"].includes(url.pathname)) {
       const databaseCheck = await checkDatabase(env);
-      return json2({
+      return json3({
         service: "ahub-api",
         platform: "cloudflare-workers",
         status: "worker_online",
@@ -4960,13 +5966,14 @@ var index_default = {
           workersAI: !!env.AI,
           weather: { openMeteoForecast: true, weatherApiAgriculture: !!env.WEATHERAPI_KEY, weatherApiHistory: !!env.WEATHERAPI_KEY },
           emailMfa: false,
-          emailVerification: false,
+          emailVerification: true,
+          resendTransactionalEmail: !!(env.RESEND_API_KEY && env.EMAIL_FROM),
           translation: !!env.GOOGLE_TRANSLATE_API_KEY,
           mediaStorage: "inline-d1-limited-size"
         },
         database: databaseCheck.connected ? "connected" : "disconnected",
         databaseCheck,
-        firebase: { hosting: "frontend", authentication: "not_integrated" },
+        firebase: { hosting: "frontend", authentication: env.FIREBASE_PROJECT_ID ? "id_token_verified_by_worker" : "project_id_missing", projectId: env.FIREBASE_PROJECT_ID || null },
         timestamp: (/* @__PURE__ */ new Date()).toISOString()
       }, databaseCheck.connected && databaseCheck.schemaReady ? 200 : 503);
     }
@@ -4974,17 +5981,17 @@ var index_default = {
       if (request.method === "POST" && url.pathname === "/api/internal/migration/import") {
         const expected = env.MIGRATION_SECRET;
         const supplied = request.headers.get("x-ahub-migration-token") || "";
-        if (!expected || supplied.length !== expected.length || !crypto.subtle) return json2({ message: "Migration endpoint is not configured." }, 503);
+        if (!expected || supplied.length !== expected.length || !crypto.subtle) return json3({ message: "Migration endpoint is not configured." }, 503);
         const a = new TextEncoder().encode(supplied), b = new TextEncoder().encode(expected);
         const digestA = await crypto.subtle.digest("SHA-256", a), digestB = await crypto.subtle.digest("SHA-256", b);
         const da = new Uint8Array(digestA), db = new Uint8Array(digestB);
         let mismatch = 0;
         for (let i = 0; i < da.length; i++) mismatch |= da[i] ^ db[i];
-        if (mismatch !== 0) return json2({ message: "Unauthorized." }, 401);
+        if (mismatch !== 0) return json3({ message: "Unauthorized." }, 401);
         const body = await request.json().catch(() => null);
         const collection = String(body?.collection || "").toLowerCase();
         const documents = Array.isArray(body?.documents) ? body.documents : [];
-        if (!/^[a-z0-9_]+$/.test(collection) || documents.length > 50) return json2({ message: "Invalid migration batch." }, 400);
+        if (!/^[a-z0-9_]+$/.test(collection) || documents.length > 50) return json3({ message: "Invalid migration batch." }, 400);
         let archived = 0, mapped = 0;
         for (const doc of documents) {
           if (!doc || typeof doc !== "object") continue;
@@ -5127,15 +6134,15 @@ var index_default = {
             }
           }
         }
-        return json2({ collection, received: documents.length, archived, mapped });
+        return json3({ collection, received: documents.length, archived, mapped });
       }
       if (request.method === "POST" && url.pathname === "/api/operations/assistant/public") {
         const body = await request.json().catch(() => ({}));
         const prompt = String(body.message || body.prompt || body.question || "").trim();
-        if (!prompt) return json2({ message: "Message is required." }, 400);
-        if (prompt.length > 4e3) return json2({ message: "Message is too long." }, 413);
+        if (!prompt) return json3({ message: "Message is required." }, 400);
+        if (prompt.length > 4e3) return json3({ message: "Message is too long." }, 413);
         const generated = await generateAHubAssistantResponse(env, [{ role: "user", content: prompt }]);
-        return json2({ message: generated.text, reply: generated.text, provider: generated.provider });
+        return json3({ message: generated.text, reply: generated.text, provider: generated.provider });
       }
       if (url.pathname.startsWith("/api/auth/")) {
         const authResponse = await handleAuth(request, env, url.pathname);
@@ -5147,7 +6154,7 @@ var index_default = {
       }
       if (url.pathname.startsWith("/api/")) {
         const user = await authenticated(request, env);
-        if (!user) return json2({ message: "A valid active session is required." }, 401);
+        if (!user) return json3({ message: "A valid active session is required." }, 401);
         const dataResponse = await handleData(request, env, user, url.pathname);
         if (dataResponse) {
           const headers = new Headers(dataResponse.headers);
@@ -5157,9 +6164,9 @@ var index_default = {
       }
     } catch (error) {
       console.error("AHub API request failed:", error);
-      return json2({ message: "The request could not be completed." }, 500);
+      return json3({ message: "The request could not be completed." }, 500);
     }
-    return json2({
+    return json3({
       message: "This AHub API route has not yet been migrated to Cloudflare D1.",
       path: url.pathname,
       migrationStage: "cloudflare_d1_migration"
