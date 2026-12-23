@@ -934,9 +934,36 @@ export async function handleData(request,env,user,path){
   }
  }
  if(match.group==="nsg"&&resource==="incidents"){
-  if(method==="GET"){const rows=await env.DB.prepare("SELECT * FROM incidents ORDER BY created_at DESC LIMIT 300").all();return json({data:(rows.results||[]).map(x=>({...x,...parse(x.data_json)}))});}
-  if(method==="POST"){const incidentId=uid(),time=stamp();await env.DB.prepare("INSERT INTO incidents(id,reporter_id,status,severity,data_json,created_at,updated_at) VALUES(?,?,'open',?,?,?,?)").bind(incidentId,user.id,payload.severity||"medium",JSON.stringify(payload),time,time).run();return json({data:{id:incidentId,...payload,status:"open",createdAt:time}},201);}
-  if(id&&method==="PATCH"){const row=await env.DB.prepare("SELECT * FROM incidents WHERE id=?").bind(id).first();if(!row)return fail("Incident not found.",404);const next={...parse(row.data_json),...payload};await env.DB.prepare("UPDATE incidents SET status=?,severity=?,data_json=?,updated_at=? WHERE id=?").bind(payload.status||row.status,payload.severity||row.severity,JSON.stringify(next),stamp(),id).run();return json({data:{id,...next,status:payload.status||row.status}});}
+  if(method==="GET"){
+   const status=String(url.searchParams.get("status")||""),severity=String(url.searchParams.get("severity")||"");
+   const rows=await env.DB.prepare("SELECT * FROM incidents WHERE (?='' OR status=?) AND (?='' OR severity=?) ORDER BY created_at DESC LIMIT 300").bind(status,status,severity,severity).all();
+   return json({data:(rows.results||[]).map(x=>({...x,...parse(x.data_json),id:x.id,status:x.status,severity:x.severity,createdAt:x.created_at,updatedAt:x.updated_at}))});
+  }
+  if(method==="POST"){
+   const title=String(payload.title||"").trim(),description=String(payload.description||"").trim(),severity=String(payload.severity||"medium");
+   if(!title||!description||!["low","medium","high","critical"].includes(severity))return fail("Incident title, description and valid severity are required.");
+   const incidentId=uid(),time=stamp(),data={...payload,title,description,evidence:Array.isArray(payload.evidence)?payload.evidence:[],history:[{action:"created",actorId:user.id,at:time,note:"Incident recorded"}]};
+   await env.DB.prepare("INSERT INTO incidents(id,reporter_id,status,severity,data_json,created_at,updated_at) VALUES(?,?,'open',?,?,?,?)").bind(incidentId,user.id,severity,JSON.stringify(data),time,time).run();
+   await env.DB.prepare("INSERT INTO audit_logs(id,actor_id,action,resource_type,resource_id,details_json) VALUES(?,?,'security_incident_created','incident',?,?)").bind(uid(),user.id,incidentId,JSON.stringify({severity,title})).run();
+   return json({data:{id:incidentId,...data,status:"open",severity,createdAt:time}},201);
+  }
+  if(id&&action==="evidence"&&method==="POST"){
+   const row=await env.DB.prepare("SELECT * FROM incidents WHERE id=?").bind(id).first();if(!row)return fail("Incident not found.",404);
+   const description=String(payload.description||"").trim();if(!description&&!payload.fileId&&!payload.url)return fail("Provide evidence description or a file reference.");
+   const data=parse(row.data_json),evidence=[...(Array.isArray(data.evidence)?data.evidence:[]),{id:uid(),description,fileId:payload.fileId||null,url:payload.url||null,addedBy:user.id,addedAt:stamp()}],history=[...(data.history||[]),{action:"evidence_added",actorId:user.id,at:stamp(),note:description}];
+   await env.DB.prepare("UPDATE incidents SET data_json=?,updated_at=? WHERE id=?").bind(JSON.stringify({...data,evidence,history}),stamp(),id).run();
+   await env.DB.prepare("INSERT INTO audit_logs(id,actor_id,action,resource_type,resource_id,details_json) VALUES(?,?,'security_incident_evidence_added','incident',?,?)").bind(uid(),user.id,id,JSON.stringify({description})).run();
+   return json({data:{id,evidence}});
+  }
+  if(id&&method==="PATCH"){
+   const row=await env.DB.prepare("SELECT * FROM incidents WHERE id=?").bind(id).first();if(!row)return fail("Incident not found.",404);
+   const status=String(payload.status||row.status),severity=String(payload.severity||row.severity);
+   if(!["open","investigating","contained","resolved","closed"].includes(status)||!["low","medium","high","critical"].includes(severity))return fail("Invalid incident status or severity.");
+   const data=parse(row.data_json),next={...data,...payload,history:[...(data.history||[]),{action:"updated",actorId:user.id,at:stamp(),note:String(payload.note||"")} ]};
+   await env.DB.prepare("UPDATE incidents SET status=?,severity=?,data_json=?,updated_at=? WHERE id=?").bind(status,severity,JSON.stringify(next),stamp(),id).run();
+   await env.DB.prepare("INSERT INTO audit_logs(id,actor_id,action,resource_type,resource_id,details_json) VALUES(?,?,'security_incident_updated','incident',?,?)").bind(uid(),user.id,id,JSON.stringify({status,severity,note:payload.note||""})).run();
+   return json({data:{id,...next,status,severity}});
+  }
  }
  if(match.group==="nsg"&&resource==="events"&&method==="GET"){
   const rows=await env.DB.prepare("SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 500").all();return json({data:rows.results||[]});
