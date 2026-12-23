@@ -4002,7 +4002,7 @@ async function notify(env, userId, type, title, message2, url) {
   await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,?,?,?)").bind(id2, userId, type, JSON.stringify({ title, message: message2 }), time).run();
   await notifyUserDevices(env, userId, { title, body: message2, url, tag: type + "-" + id2 });
   const user = await env.DB.prepare("SELECT email,full_name FROM users WHERE id=?").bind(userId).first();
-  if (user?.email && env.RESEND_API_KEY && env.EMAIL_FROM) {
+  if (env.EMAILS_ENABLED === "true" && user?.email && env.RESEND_API_KEY && env.EMAIL_FROM) {
     try {
       const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { authorization: "Bearer " + env.RESEND_API_KEY, "content-type": "application/json" }, body: JSON.stringify({ from: env.EMAIL_FROM, to: [user.email], subject: title, text: "Hello " + user.full_name + ",\n\n" + message2 + "\n\nAHub \u2014 Rwanda agriculture and marketplace." }) });
       if (!r.ok) console.error("Resend workflow notification failed", r.status, (await r.text()).slice(0, 160));
@@ -6278,8 +6278,8 @@ var index_default = {
           workersAI: !!env.AI,
           weather: { openMeteoForecast: true, weatherApiAgriculture: !!env.WEATHERAPI_KEY, weatherApiHistory: !!env.WEATHERAPI_KEY },
           emailMfa: false,
-          emailVerification: true,
-          resendTransactionalEmail: !!(env.RESEND_API_KEY && env.EMAIL_FROM),
+          emailVerification: false,
+          resendTransactionalEmail: env.EMAILS_ENABLED === "true" && !!(env.RESEND_API_KEY && env.EMAIL_FROM),
           translation: !!env.GOOGLE_TRANSLATE_API_KEY,
           mediaStorage: "inline-d1-limited-size"
         },
