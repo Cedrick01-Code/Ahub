@@ -1132,14 +1132,14 @@ export async function handleData(request,env,user,path){
   if(id&&method==="PATCH"){await env.DB.prepare("INSERT INTO security_policies(key,value_json,updated_by,updated_at) VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_by=excluded.updated_by,updated_at=excluded.updated_at").bind(id,JSON.stringify(payload),user.id,stamp()).run();return json({data:{key:id,...payload,updatedAt:stamp()}});}
  }
  if(match.group==="workflows"&&resource==="contacts"&&method==="GET"){
-  const rows=await env.DB.prepare("SELECT id AS _id,id,full_name AS fullName,full_name AS preferredName,email,portal,province,district,sector FROM users WHERE status='active' AND portal='farmer' AND id!=? ORDER BY district COLLATE NOCASE,sector COLLATE NOCASE,full_name COLLATE NOCASE LIMIT 1000").bind(user.id).all();return json({data:rows.results||[]});
+  const rows=await env.DB.prepare("SELECT u.id AS _id,u.id,u.full_name AS fullName,COALESCE(NULLIF(fp.farm_name,''),u.full_name) AS preferredName,u.email,u.portal,COALESCE(NULLIF(fp.province,''),u.province) AS province,COALESCE(NULLIF(fp.district,''),u.district) AS district,COALESCE(NULLIF(fp.sector,''),u.sector) AS sector,fp.farm_name AS farmName FROM users u LEFT JOIN farmer_profiles fp ON fp.user_id=u.id WHERE u.status='active' AND u.portal='farmer' AND u.id!=? ORDER BY district COLLATE NOCASE,sector COLLATE NOCASE,preferredName COLLATE NOCASE LIMIT 1000").bind(user.id).all();return json({data:rows.results||[]});
  }
  if(match.group==="workflows"&&resource==="conversations"){
   if(method==="GET"){
    const rows=await env.DB.prepare("SELECT c.* FROM conversations c JOIN conversation_members m ON m.conversation_id=c.id WHERE m.user_id=? ORDER BY c.updated_at DESC LIMIT 200").bind(user.id).all();
    const data=[];
    for(const row of rows.results||[]){
-    const members=await env.DB.prepare("SELECT u.id AS _id,u.full_name AS fullName,u.portal,u.province,u.district,u.sector FROM conversation_members m JOIN users u ON u.id=m.user_id WHERE m.conversation_id=? ORDER BY u.full_name").bind(row.id).all();
+    const members=await env.DB.prepare("SELECT u.id AS _id,u.full_name AS fullName,COALESCE(NULLIF(fp.farm_name,''),u.full_name) AS preferredName,u.portal,COALESCE(NULLIF(fp.province,''),u.province) AS province,COALESCE(NULLIF(fp.district,''),u.district) AS district,COALESCE(NULLIF(fp.sector,''),u.sector) AS sector FROM conversation_members m JOIN users u ON u.id=m.user_id LEFT JOIN farmer_profiles fp ON fp.user_id=u.id WHERE m.conversation_id=? ORDER BY preferredName COLLATE NOCASE").bind(row.id).all();
     const last=await env.DB.prepare("SELECT body,created_at FROM messages WHERE conversation_id=? ORDER BY created_at DESC LIMIT 1").bind(row.id).first();
     data.push({...row,_id:row.id,participants:members.results||[],lastMessagePreview:last?.body||"",lastMessageAt:last?.created_at||row.updated_at});
    }
