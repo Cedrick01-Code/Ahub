@@ -8,7 +8,7 @@ const stamp=()=>new Date().toISOString();
 const uid=()=>crypto.randomUUID();
 const parse=s=>{try{return JSON.parse(s||"{}")}catch{return {}}};
 async function sendWorkflowEmail(env,db,userId,subject,message){
- if(!env.RESEND_API_KEY||!env.EMAIL_FROM)return;
+ if(env.EMAILS_ENABLED!=="true"||!env.RESEND_API_KEY||!env.EMAIL_FROM)return;
  const recipient=await db.prepare("SELECT email,full_name FROM users WHERE id=?").bind(userId).first();if(!recipient?.email)return;
  try{const result=await fetch("https://api.resend.com/emails",{method:"POST",headers:{authorization:"Bearer "+env.RESEND_API_KEY,"content-type":"application/json"},body:JSON.stringify({from:env.EMAIL_FROM,to:[recipient.email],subject,text:"Hello "+recipient.full_name+",\\n\\n"+message+"\\n\\nAHub — Rwanda agriculture and marketplace."})});if(!result.ok)console.error("AHub Resend workflow notification failed:",result.status,(await result.text()).slice(0,200));}catch(error){console.error("AHub Resend workflow email failed:",String(error?.message||error));}
 }
