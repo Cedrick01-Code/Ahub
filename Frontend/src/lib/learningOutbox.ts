@@ -101,6 +101,10 @@ export const syncLearningOutbox = async () => {
         body: JSON.stringify(item.body),
       })
       const responseBody = await response.json().catch(() => ({}))
+      if (!response.ok && response.status === 409 && item.method === "PUT" && /\/answers$/.test(item.path)) {
+        await updateOutboxItem(item.key, { status: "sent", error: "Late answer sync skipped; final submission contains the saved answers.", body: undefined, bodyCipher: undefined, bodyIv: undefined })
+        continue
+      }
       if (!response.ok)
         throw new Error(
           responseBody.message || `Request failed (${response.status}).`,
