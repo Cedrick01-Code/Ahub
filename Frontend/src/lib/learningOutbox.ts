@@ -1,4 +1,5 @@
 import { API_BASE_URL } from "./apiBase"
+import { deleteOfflineExam } from "./offlineExamStore"
 
 export type OutboxItem = {
   key: string
@@ -81,11 +82,15 @@ export const syncLearningOutbox = async () => {
         },
         body: JSON.stringify(item.body),
       })
+      const responseBody = await response.json().catch(() => ({}))
       if (!response.ok)
         throw new Error(
-          (await response.json().catch(() => ({}))).message ||
-            `Request failed (${response.status}).`,
+          responseBody.message || `Request failed (${response.status}).`,
         )
+      if (item.method === "POST" && /\/attempts\/([^/]+)\/submit$/.test(item.path)) {
+        const attemptId = item.path.match(/\/attempts\/([^/]+)\/submit$/)?.[1]
+        if (attemptId) await deleteOfflineExam(attemptId)
+      }
       await updateOutboxItem(item.key, { status: "sent", error: undefined })
     } catch (error) {
       await updateOutboxItem(item.key, {
