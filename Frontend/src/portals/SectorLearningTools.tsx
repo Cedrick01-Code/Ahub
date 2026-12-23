@@ -42,6 +42,11 @@ type AttemptRow = {
   sector?: string
   score?: number
   percentage?: number
+  marksEarned?: number
+  totalMarks?: number
+  stage?: string
+  stagePercentage?: number
+  stagePassed?: boolean
   autoSubmitted?: boolean
   submittedAt?: string
 }
@@ -351,12 +356,10 @@ export function SectorLearningTools({
           <div className="rounded-2xl bg-white/10 p-3.5 backdrop-blur-xs">
             <p className="text-xl font-black">
               {
-                exams.filter(
-                  (e) => e.status === "published" && !e.resultsReleased,
-                ).length
+                exams.filter((e) => e.status === "published").length
               }
             </p>
-            <p className="text-xs text-emerald-200">Exams Ready for Release</p>
+            <p className="text-xs text-emerald-200">Published Exams</p>
           </div>
           <div className="rounded-2xl bg-white/10 p-3.5 backdrop-blur-xs">
             <p className="text-xl font-black">{rows.length}</p>
