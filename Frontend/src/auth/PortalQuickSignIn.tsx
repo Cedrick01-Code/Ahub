@@ -10,6 +10,7 @@ import {
 import { Navbar } from "../components/Navbar"
 import { ChatbotWidget } from "../components/ChatbotWidget"
 import { authApi, type AuthResult } from "../lib/authApi"
+import { exchangeFirebaseToken, firebaseSignIn } from "../lib/firebaseAuth"
 
 type RoleOption = "" | "farmer" | "customer" | "sector" | "district" | "province" | "rab" | "nsg"
 
@@ -39,12 +40,20 @@ export const PortalQuickSignIn: React.FC<PortalQuickSignInProps> = ({
     setError("")
     setLoading(true)
     try {
-      const result = await authApi<AuthResult>("/login", {
-        role: portal,
-        email: contact.includes("@") ? contact : undefined,
-        phone: contact.includes("@") ? undefined : contact,
-        password,
-      })
+      // Email sign-in must use Firebase ID-token exchange so the legacy
+      // /login email-verification gate cannot block accounts while verification is paused.
+      // Preserve the existing phone-based legacy login path.
+      const result = contact.includes("@")
+        ? (await exchangeFirebaseToken(
+            (await firebaseSignIn(contact, password)).idToken,
+            "login",
+            { portal },
+          )) as AuthResult
+        : await authApi<AuthResult>("/login", {
+            role: portal,
+            phone: contact,
+            password,
+          })
 
       if (result.token && result.user) {
         localStorage.setItem("ahub_token", result.token)
