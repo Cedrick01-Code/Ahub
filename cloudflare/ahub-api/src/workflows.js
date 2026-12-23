@@ -116,7 +116,7 @@ export async function handleWorkflow(request,env,user,resource,id,action,payload
  }
  if(resource==="prices"){
   if(method==="GET"){
-   const today=now.slice(0,10),rows=await env.DB.prepare("SELECT * FROM official_prices WHERE status='published' AND effective_from<=? AND (effective_to IS NULL OR effective_to='' OR effective_to>=?) ORDER BY effective_from DESC LIMIT 500").bind(today,today).all();
+   const today=now.slice(0,10),rows=await env.DB.prepare("SELECT * FROM official_prices WHERE (status='published' AND effective_from<=? AND (effective_to IS NULL OR effective_to='' OR effective_to>=?)) OR (?='rab' AND status='draft') ORDER BY effective_from DESC LIMIT 500").bind(today,today,user.portal).all();
    const items=(rows.results||[]).filter(x=>["rab","nsg"].includes(user.portal)||(!x.province||x.province===user.province)&&(!user.district||!x.district||x.district===user.district)&&(!user.sector||!x.sector||x.sector===user.sector));
    return json({data:items.map(x=>({...x,...parse(x.data_json)}))});
   }
@@ -126,14 +126,21 @@ export async function handleWorkflow(request,env,user,resource,id,action,payload
    if(to&&(!/^\d{4}-\d{2}-\d{2}$/.test(to)||to<from))return fail("Effective-to date must be on or after effective-from date.");
    const province=String(payload.province||""),district=String(payload.district||""),sector=String(payload.sector||"");if(district&&!province||sector&&!district)return fail("A sector requires a district and a district requires a province.");
    const key=uid(),data={...payload,productName:name,category,unit,price,currency:payload.currency||"RWF",effectiveFrom:from,effectiveTo:to,province,district,sector,createdBy:user.id};
-   await env.DB.prepare("INSERT INTO official_prices(id,product_name,category,unit,price,currency,province,district,sector,effective_from,effective_to,status,created_by,created_at,updated_at,data_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,'published',?,?,?,?)").bind(key,name,category,unit,price,data.currency,province,district,sector,from,to,user.id,now,now,JSON.stringify(data)).run();
+   await env.DB.prepare("INSERT INTO official_prices(id,product_name,category,unit,price,currency,province,district,sector,effective_from,effective_to,status,created_by,created_at,updated_at,data_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,'draft',?,?,?,?)").bind(key,name,category,unit,price,data.currency,province,district,sector,from,to,user.id,now,now,JSON.stringify(data)).run();
    await env.DB.prepare("INSERT INTO audit_logs(id,actor_id,action,resource_type,resource_id,details_json) VALUES(?,?,'official_price_published','official_price',?,?)").bind(uid(),user.id,key,JSON.stringify(data)).run();
-   return json({data:{id:key,...data,status:"published",createdAt:now}},201);
+   return json({data:{id:key,...data,status:"draft",createdAt:now,approvalRequired:true}},201);
   }
   if(id&&method==="PATCH"&&user.portal==="rab"){
    const row=await env.DB.prepare("SELECT * FROM official_prices WHERE id=?").bind(id).first();if(!row)return fail("Price record not found.",404);
-   const status=String(payload.status||"");if(!["withdrawn","expired"].includes(status))return fail("Published price records are immutable. Create a new record to change a price.");
-   await env.DB.prepare("UPDATE official_prices SET status=?,updated_at=? WHERE id=?").bind(status,now,id).run();
+   const status=String(payload.status||"");
+   if(status==="published"){
+    if(row.status!=="draft"||row.created_by===user.id)return fail("A different RAB administrator must approve this draft price.",403);
+    await env.DB.prepare("UPDATE official_prices SET status='published',approved_by=?,approved_at=?,updated_at=? WHERE id=? AND status='draft'").bind(user.id,now,now,id).run();
+    await env.DB.prepare("INSERT INTO audit_logs(id,actor_id,action,resource_type,resource_id,details_json) VALUES(?,?,'official_price_approved','official_price',?,?)").bind(uid(),user.id,id,JSON.stringify({createdBy:row.created_by,approvedBy:user.id})).run();
+    return json({data:{id,status:"published",approvedBy:user.id,approvedAt:now}});
+   }
+   if(!["withdrawn","expired"].includes(status))return fail("Use published for approval or withdrawn/expired for lifecycle changes.");
+   await env.DB.prepare("UPDATE official_prices SET status=?,updated_at=? WHERE id=? AND status IN ('draft','published')").bind(status,now,id).run();
    await env.DB.prepare("INSERT INTO audit_logs(id,actor_id,action,resource_type,resource_id,details_json) VALUES(?,?,'official_price_status_changed','official_price',?,?)").bind(uid(),user.id,id,JSON.stringify({status})).run();return json({data:{id,status}});
   }
   return fail("Unsupported official price action.",405);
