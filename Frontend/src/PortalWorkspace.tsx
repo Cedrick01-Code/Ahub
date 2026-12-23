@@ -4249,7 +4249,7 @@ function PortalNavigation({
       { label: "Problems", id: "reported-problems", icon: CircleAlert },
       { label: "Weather", id: "four-day-sector-forecast", icon: CloudSun },
       { label: "Rankings", id: "top-farmers-in-your-sector", icon: TrendingUp },
-      { label: "Learning", id: "sector-learning", icon: BookOpen },
+      { label: "Exam results", id: "sector-learning", icon: BookOpen },
       { label: "Announcements", id: "publish-announcement", icon: Megaphone },
     ],
     district: [
@@ -4264,7 +4264,7 @@ function PortalNavigation({
       { label: "Problems", id: "reported-problems", icon: CircleAlert },
       { label: "Weather", id: "four-day-sector-forecast", icon: CloudSun },
       { label: "Rankings", id: "top-performing-sectors", icon: TrendingUp },
-      { label: "Learning", id: "sector-learning", icon: BookOpen },
+      { label: "Study materials & exams", id: "sector-learning", icon: BookOpen },
       { label: "Announcements", id: "publish-announcement", icon: Megaphone },
       { label: "Account requests", id: "account-requests", icon: Users },
     ],
@@ -4279,7 +4279,7 @@ function PortalNavigation({
       { label: "Problems", id: "reported-problems", icon: CircleAlert },
       { label: "Weather", id: "four-day-sector-forecast", icon: CloudSun },
       { label: "Rankings", id: "top-performing-districts", icon: TrendingUp },
-      { label: "Learning", id: "sector-learning", icon: BookOpen },
+      { label: "Study materials & exams", id: "sector-learning", icon: BookOpen },
       { label: "Exam results", id: "exam-results", icon: BookOpen },
       { label: "Announcements", id: "publish-announcement", icon: Megaphone },
       { label: "Account requests", id: "account-requests", icon: Users },
@@ -4302,7 +4302,7 @@ function PortalNavigation({
       { label: "Exam results", id: "exam-results", icon: BookOpen },
       { label: "Announcements", id: "publish-announcement", icon: Megaphone },
       { label: "Course review", id: "rab-course-review", icon: BookOpen },
-      { label: "Learning desk", id: "sector-learning", icon: BookOpen },
+      { label: "Examinations", id: "sector-learning", icon: BookOpen },
       { label: "Account requests", id: "account-requests", icon: Users },
     ],
     nsg: [{ label: "Account requests", id: "account-requests", icon: Users }],
@@ -4593,11 +4593,6 @@ function GlobalWorkspaceSearch({
         keywords: "announcement news update bulletin alert notice",
       },
       {
-        id: "sector-learning",
-        pageId: "sector-learning",
-        title: "Agricultural Courses & Learning Desk",
-        keywords: "course learning quiz exam lesson education rab",
-      },
       {
         id: "rab-course-review",
         pageId: "rab-course-review",
@@ -4665,7 +4660,7 @@ function GlobalWorkspaceSearch({
             setOpen(true)
           }}
           onFocus={() => setOpen(true)}
-          placeholder="Search workspace (courses, announcements, tasks, vet requests, weather, farmers)..."
+          placeholder="Search workspace (announcements, tasks, vet requests, weather, farmers)..."
           className="w-full bg-transparent px-3.5 py-3 text-xs sm:text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none"
         />
         {query && (
