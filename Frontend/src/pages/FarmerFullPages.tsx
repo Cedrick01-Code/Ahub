@@ -314,56 +314,71 @@ export function FarmerProductionRegisterPage() {
 
   const handleRegister = async (plot: PlotData) => {
     const isDraft = Boolean(plot.isDraft)
-    const payload: Record<string, unknown> = {
-      name: plot.name.trim(),
+    const metadata = {
       category: plot.category,
-      purpose: "mixed",
+      plotId: plot.plotId,
+      ownership: plot.ownership,
+      soilType: plot.soilType,
+      irrigationMethod: plot.irrigation,
+      crop: plot.category === "plants" ? {
+        cropName: plot.cropName.trim(),
+        cropVariety: plot.cropVariety.trim(),
+        plantingDate: plot.plantingDate,
+        expectedHarvest: plot.expectedHarvest,
+        expectedYield: plot.expectedYield ? Number(plot.expectedYield) : null,
+        yieldUnit: plot.yieldUnit,
+        currentGrowthStage: "prepared",
+      } : undefined,
+      livestock: plot.category === "animals" ? {
+        animalType: plot.animalType,
+        breed: plot.breed.trim(),
+        population: Number.parseInt(plot.population, 10) || 0,
+      } : undefined,
       description: plot.description.trim(),
-      status: isDraft ? "draft" : plot.status,
-      isDraft,
+    }
+
+    const created = await productionApi.createUnit({
+      name: plot.name.trim(),
+      unitType: plot.category === "plants" ? "crop" : "livestock",
+      area: plot.area ? Number(plot.area) : null,
+      areaUnit: plot.unit,
       location: {
         village: plot.village.trim(),
         cell: plot.cell.trim(),
-        ...(plot.gpsLatitude && plot.gpsLongitude
-          ? {
-              gpsCoordinates: {
-                latitude: Number(plot.gpsLatitude),
-                longitude: Number(plot.gpsLongitude),
-              },
-            }
-          : {}),
-      },
-    }
-
-    if (plot.category === "plants") {
-      payload.plantData = {
-        cropName: plot.cropName.trim(),
-        cropVariety: plot.cropVariety.trim(),
-        productionPurpose: "food",
-        landSize: Number(plot.area),
-        landUnit: plot.unit,
+        gpsCoordinates: plot.gpsLatitude && plot.gpsLongitude
+          ? { latitude: Number(plot.gpsLatitude), longitude: Number(plot.gpsLongitude) }
+          : null,
         soilType: plot.soilType,
-        soilFertility: "good",
-        landOwnership: plot.ownership,
-        plantingDate: plot.plantingDate || undefined,
-        expectedHarvestDate: plot.expectedHarvest || undefined,
-        expectedHarvestQuantity: plot.expectedYield
-          ? Number(plot.expectedYield)
-          : undefined,
-        expectedYieldUnit: plot.yieldUnit,
         irrigationMethod: plot.irrigation,
-        currentGrowthStage: "prepared",
-      }
-    } else {
-      payload.livestockData = {
-        animalType: plot.animalType,
+      },
+      status: isDraft ? "draft" : plot.status,
+      metadata,
+    })
+
+    const unitId = created?.id || created?._id
+    if (!unitId) throw new Error("The unit was saved, but the API did not return its identifier.")
+
+    if (plot.category === "plants" && plot.cropName.trim()) {
+      await productionApi.createCropMonitoring(unitId, {
+        cropType: plot.cropName.trim(),
+        variety: plot.cropVariety.trim(),
+        plantedAt: plot.plantingDate || null,
+        expectedHarvestAt: plot.expectedHarvest || null,
+        quantity: plot.expectedYield ? Number(plot.expectedYield) : null,
+        unit: plot.yieldUnit,
+        status: isDraft ? "planned" : "growing",
+        ...metadata.crop,
+      })
+    } else if (plot.category === "animals" && plot.animalType) {
+      await productionApi.createLivestockPopulation(unitId, {
+        species: plot.animalType,
         breed: plot.breed.trim(),
-        productionPurpose: "meat",
-        population: { total: Number.parseInt(plot.population, 10) || 0 },
-      }
+        quantity: Number.parseInt(plot.population, 10) || 1,
+        healthStatus: "healthy",
+        ...metadata.livestock,
+      })
     }
 
-    await productionApi.createUnit(payload)
     announce(
       isDraft ? "Production unit draft saved" : "Production unit registered successfully",
     )
