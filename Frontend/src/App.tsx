@@ -155,6 +155,16 @@ const FarmerCoursesPage = lazy(() =>
     default: m.FarmerCoursesPage,
   })),
 )
+const FarmerLearningPage = lazy(() =>
+  import("./pages/FarmerFullPages").then((m) => ({
+    default: m.FarmerLearningPage,
+  })),
+)
+const StaffLearningPage = lazy(() =>
+  import("./pages/staff/StaffLearningPage").then((m) => ({
+    default: m.StaffLearningPage,
+  })),
+)
 
 const normalizeRoute = (path: string): string => {
   return path.trim().replace(/\s+/g, "-").replace(/\/+/g, "/").toLowerCase()
@@ -484,7 +494,7 @@ function ProtectedRoutes() {
           />
           <Route
             path="/sector/learning"
-            element={<Navigate to="/sector/overview" replace />}
+            element={<StaffLearningPage portal="sector" />}
           />
           <Route
             path="/sector/announcements"
@@ -529,7 +539,7 @@ function ProtectedRoutes() {
           />
           <Route
             path="/district/learning"
-            element={<Navigate to="/district/overview" replace />}
+            element={<StaffLearningPage portal="district" />}
           />
           <Route
             path="/district/announcements"
@@ -579,7 +589,7 @@ function ProtectedRoutes() {
           />
           <Route
             path="/province/learning"
-            element={<Navigate to="/province/overview" replace />}
+            element={<StaffLearningPage portal="province" />}
           />
           <Route path="/province/exam-results" element={<ExamResultsPage />} />
           <Route
@@ -635,7 +645,7 @@ function ProtectedRoutes() {
           />
           <Route
             path="/rab/learning"
-            element={<Navigate to="/rab/overview" replace />}
+            element={<StaffLearningPage portal="rab" />}
           />
           <Route
             path="/rab/account-requests"
@@ -694,6 +704,7 @@ function ProtectedRoutes() {
         <Route path="/farmer/weather" element={<FarmerWeatherPage />} />
         <Route path="/farmer/plots" element={<FarmerPlotsPage />} />
         <Route path="/farmer/tasks" element={<FarmerTasksPage />} />
+        <Route path="/farmer/learning" element={<FarmerLearningPage />} />
         <Route path="/farmer/market" element={<FarmerMarketPage />} />
         <Route path="/farmer/orders" element={<FarmerOrdersPage />} />
         <Route path="/farmer/messages" element={<FarmerMessagesPage />} />
