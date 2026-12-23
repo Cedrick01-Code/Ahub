@@ -965,10 +965,11 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
                     </p>
                   </div>
                   <button
+                    disabled={pendingOfflineExamIds.includes(exam._id)}
                     onClick={() => void startExam(exam)}
-                    className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white"
+                    className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-400"
                   >
-                    Start
+                    {pendingOfflineExamIds.includes(exam._id) ? "Submitted · waiting to sync" : "Start"}
                   </button>
                 </article>
               ))
