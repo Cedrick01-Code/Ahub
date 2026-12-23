@@ -149,3 +149,16 @@ export async function decryptOfflinePayload(cipher: string, ivValue: string) {
     return JSON.parse(new TextDecoder().decode(decrypted)) as Record<string, unknown>
   } finally { db.close() }
 }
+
+export async function getPendingOfflineExamIds(userId: string) {
+  if (!userId) return []
+  const db = await openDb()
+  try {
+    const values = await new Promise<StoredExam[]>((resolve, reject) => {
+      const request = db.transaction(STORE, "readonly").objectStore(STORE).getAll()
+      request.onsuccess = () => resolve(request.result || [])
+      request.onerror = () => reject(request.error)
+    })
+    return [...new Set(values.filter((item) => item.status === "submitted" && item.userId === userId).map((item) => item.examId))]
+  } finally { db.close() }
+}
