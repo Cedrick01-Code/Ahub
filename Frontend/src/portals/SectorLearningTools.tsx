@@ -61,6 +61,13 @@ type ExamRow = {
   reviewNote?: string
 }
 type ExamTemplate = { id: string; title: string; description?: string; questions: Array<Record<string, unknown>> }
+type StudySource = {
+  id: string
+  title: string
+  subject?: string
+  status: string
+  indicativeContents?: Array<{ title: string; notes?: Array<{ title: string; content: string }> }>
+}
 
 type QuizQuestion = {
   prompt: string
@@ -93,6 +100,8 @@ export function SectorLearningTools({
   // Quiz builder state
   const [examTitle, setExamTitle] = useState("")
   const [notes, setNotes] = useState("")
+  const [studySources, setStudySources] = useState<StudySource[]>([])
+  const [selectedStudySource, setSelectedStudySource] = useState("")
   const [templates, setTemplates] = useState<ExamTemplate[]>([])
   const [selectedTemplates, setSelectedTemplates] = useState<string[]>([])
   const [createdExamIds, setCreatedExamIds] = useState<string[]>([])
@@ -137,6 +146,21 @@ export function SectorLearningTools({
   useEffect(() => {
     void refresh()
   }, [])
+
+  useEffect(() => {
+    if (role !== "district" && role !== "province") return
+    let active = true
+    void learningApi<{ data: StudySource[] }>("/study-materials")
+      .then((result) => {
+        if (active) setStudySources((result.data || []).filter((item) =>
+          item.status === "published" || (role === "district" && item.status === "draft"),
+        ))
+      })
+      .catch((error) => {
+        if (active) setError(error instanceof Error ? error.message : "Study notes could not be loaded.")
+      })
+    return () => { active = false }
+  }, [role])
 
   const createCourse = async (event: FormEvent) => {
     event.preventDefault()
@@ -536,6 +560,23 @@ export function SectorLearningTools({
           <form onSubmit={createExam} className="mt-5 max-w-4xl space-y-4">
             <label className="block text-xs font-bold text-slate-700">Examination title
               <input required className={input} value={examTitle} onChange={(e) => setExamTitle(e.target.value)} placeholder="e.g. District Crop Production Assessment" />
+            </label>
+            <label className="block text-xs font-bold text-slate-700">Use an existing learning outcome
+              <select className={input} value={selectedStudySource} onChange={(e) => {
+                const id = e.target.value
+                setSelectedStudySource(id)
+                const source = studySources.find((item) => item.id === id)
+                if (!source) return
+                const text = (source.indicativeContents || []).flatMap((folder) =>
+                  (folder.notes || []).map((note) => `[${folder.title}] ${note.title}\\n${note.content}`),
+                ).join("\\n\\n")
+                setNotes(text)
+                if (!examTitle.trim()) setExamTitle(source.title)
+              }}>
+                <option value="">Choose notes to use for this examination…</option>
+                {studySources.map((source) => <option key={source.id} value={source.id}>{source.title} · {source.subject || "General"} · {source.status}</option>)}
+              </select>
+              <span className="mt-1 block font-normal text-slate-500">District drafts and published province notes are available. You can still paste or edit notes below.</span>
             </label>
             <label className="block text-xs font-bold text-slate-700">Study notes for AI
               <textarea required minLength={80} rows={8} className={input} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Paste the exact notes, learning materials or official guidance that candidates should study. AI will only create questions from these notes." />
