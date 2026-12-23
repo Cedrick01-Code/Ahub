@@ -285,6 +285,11 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
   }, [role, activeExam, userId])
 
   useEffect(() => {
+    if (role !== "farmer" || !userId) return
+    void getPendingOfflineExamIds(userId).then(setPendingOfflineExamIds).catch(() => {})
+  }, [role, userId])
+
+  useEffect(() => {
     const refresh = async () => {
       try {
         await syncLearningOutbox()
@@ -292,6 +297,7 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
         if (role === "farmer") {
           const result = await learningApi<{ data: LearningExamAttempt[] }>("/attempts")
           setExamAttempts(result.data || [])
+          if (userId) setPendingOfflineExamIds(await getPendingOfflineExamIds(userId))
         }
       } catch {
         /* IndexedDB may be disabled in private browsing. */
@@ -300,7 +306,7 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
     void refresh()
     window.addEventListener("online", refresh)
     return () => window.removeEventListener("online", refresh)
-  }, [role])
+  }, [role, userId])
 
   const submitAssignment = (id: string) => {
     const response = responses[id]?.trim() || ""
@@ -380,6 +386,10 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
   }
 
   const startExam = async (exam: LearningExam) => {
+    if (pendingOfflineExamIds.includes(exam._id)) {
+      announce("This exam has already been submitted on this device and is waiting for synchronization. It cannot be reopened.");
+      return;
+    }
     try {
       const result = await learningApi<{
         data: {
@@ -446,13 +456,15 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
         offlineCapturedAt: new Date().toISOString(),
       })
       if (result.queued) {
-        await saveOfflineExam({ userId, attemptId: activeExam.id, examId: activeExam.id, questions: activeExam.questions, deadlineAt: activeExam.deadlineAt, answers: examAnswers, updatedAt: new Date().toISOString(), status: "submitted" }).catch(() => {})
+        await saveOfflineExam({ userId, attemptId: activeExam.id, examId: activeExam.examId, questions: activeExam.questions, deadlineAt: activeExam.deadlineAt, answers: examAnswers, updatedAt: new Date().toISOString(), status: "submitted" }).catch(() => {})
+        setPendingOfflineExamIds((current) => [...new Set([...current, activeExam.examId])])
         setActiveExam(null)
         setExamAnswers({})
         announce("Exam locked and submitted on this device. It will be marked automatically when your connection returns.")
         return
       }
       await deleteOfflineExam(activeExam.id)
+      setPendingOfflineExamIds((current) => current.filter((examId) => examId !== activeExam.examId))
       setActiveExam(null)
       setExamAnswers({})
       announce(
