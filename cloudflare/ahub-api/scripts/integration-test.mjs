@@ -184,6 +184,12 @@ try {
   assert.equal(approvedPrice.data.status, "published");
   const visiblePrices = await req("/api/workflows/prices", "GET", undefined, farmerToken);
   assert.ok(visiblePrices.data.some(x => x.id === officialPrice.data.id));
+  const productionCsvResponse = await fetch(base + "/api/workflows/admin/reports?type=production&format=csv", {
+    headers: { authorization: `Bearer ${rabLogin.token}` }
+  });
+  assert.equal(productionCsvResponse.status, 200);
+  assert.match(productionCsvResponse.headers.get("content-type") || "", /text\/csv/);
+  assert.match(await productionCsvResponse.text(), /CI Test Unit/);
   const immutablePrice = await fetch(base + `/api/workflows/prices/${officialPrice.data.id}`, {
     method: "PATCH", headers: { "content-type": "application/json", authorization: `Bearer ${rabLogin.token}` },
     body: JSON.stringify({ price: 1 })
