@@ -4512,7 +4512,7 @@ function NotificationBell({
         )}
       </button>
       {open && (
-        <div className="absolute right-0 z-30 mt-2 w-[min(90vw,22rem)] rounded-2xl border border-slate-200 bg-white p-3 text-slate-800 shadow-xl">
+        <div className="notification-dropdown absolute right-0 z-30 mt-2 w-[min(90vw,22rem)] rounded-2xl border border-slate-200 bg-white p-3 text-slate-800 shadow-xl">
           <div className="mb-2 flex items-center justify-between">
             <h2 className="font-bold">Notifications</h2>
             <button
