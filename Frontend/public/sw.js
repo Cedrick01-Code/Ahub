@@ -84,7 +84,7 @@ async function syncQueuedLearningRequests() {
     request.onerror = () => reject(request.error);
   });
   for (const item of items.sort((a, b) => a.capturedAt.localeCompare(b.capturedAt))) {
-    if (item.status === "sent") continue;
+    if (item.status === "sent" || (item.userId && item.userId !== sessionData.userId)) continue;
     try {
       let requestBody = item.body || {};
       if (item.bodyCipher && item.bodyIv) {
