@@ -426,6 +426,20 @@ export function FarmerLearning({ role, announce }: LearningProps) {
     return () => window.clearTimeout(timer)
   }, [activeExam?.id, activeExam?.deadlineAt, examAnswers])
 
+  useEffect(() => {
+    if (!activeExam || role !== "farmer") return
+    const closeAttempt = () => { void submitExam() }
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") closeAttempt()
+    }
+    document.addEventListener("visibilitychange", onVisibility)
+    window.addEventListener("pagehide", closeAttempt)
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility)
+      window.removeEventListener("pagehide", closeAttempt)
+    }
+  }, [activeExam?.id, role, examAnswers])
+
   const submitPracticeReport = async (event: FormEvent) => {
     event.preventDefault()
     try {
