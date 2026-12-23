@@ -69,7 +69,7 @@ export default {
         migratedApiGroups: ["authentication", "farmer-production-units-crops-livestock", "marketplace-orders-favorites", "veterinary-governance", "learning-courses-assignments-exams", "nsg-administration", "messaging-notifications-announcements", "sector-monitoring", "assistant-chat", "weather"],
         integrations: {
           workersAI: !!env.AI,
-          weather: true,
+          weather: { openMeteoForecast: true, weatherApiAgriculture: !!env.WEATHERAPI_KEY, weatherApiHistory: !!env.WEATHERAPI_KEY },
           emailMfa: false,
           emailVerification: false,
           translation: !!env.GOOGLE_TRANSLATE_API_KEY,
