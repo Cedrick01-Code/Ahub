@@ -109,7 +109,7 @@ export const syncLearningOutbox = async () => {
         const attemptId = item.path.match(/\/attempts\/([^/]+)\/submit$/)?.[1]
         if (attemptId) await deleteOfflineExam(attemptId)
       }
-      await updateOutboxItem(item.key, { status: "sent", error: undefined })
+      await updateOutboxItem(item.key, { status: "sent", error: undefined, body: undefined, bodyCipher: undefined, bodyIv: undefined })
     } catch (error) {
       await updateOutboxItem(item.key, {
         status: "failed",
