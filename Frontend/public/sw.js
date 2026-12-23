@@ -64,7 +64,7 @@ function openWorkerDb(name, version, stores) {
   });
 }
 async function syncQueuedLearningRequests() {
-  const authDb = await openWorkerDb("ahub-offline-exams", 2, [["attempts", "attemptId"], ["auth", "id"]]);
+  const authDb = await openWorkerDb("ahub-offline-exams", 3, [["attempts", "attemptId"], ["auth", "id"], ["crypto", "id"]]);
   const token = await new Promise((resolve, reject) => {
     const request = authDb.transaction("auth", "readonly").objectStore("auth").get("session");
     request.onsuccess = () => resolve(request.result?.token || "");
@@ -114,7 +114,7 @@ async function syncQueuedLearningRequests() {
   queueDb.close();
 }
 async function authDbTransactionDeleteExam(attemptId) {
-  const db = await openWorkerDb("ahub-offline-exams", 2, [["attempts", "attemptId"], ["auth", "id"]]);
+  const db = await openWorkerDb("ahub-offline-exams", 3, [["attempts", "attemptId"], ["auth", "id"], ["crypto", "id"]]);
   await new Promise((resolve, reject) => {
     const tx = db.transaction("attempts", "readwrite");
     tx.objectStore("attempts").delete(attemptId);
