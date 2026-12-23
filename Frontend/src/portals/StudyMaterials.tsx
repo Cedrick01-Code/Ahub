@@ -31,6 +31,7 @@ export function StudyMaterials({ portal, announce }: { portal: "farmer" | "distr
   const [contentTitle, setContentTitle] = useState("")
   const [noteTitle, setNoteTitle] = useState("")
   const [noteBody, setNoteBody] = useState("")
+  const [editingNoteId, setEditingNoteId] = useState("")
   const [draftContents, setDraftContents] = useState<IndicativeContent[]>([])
 
   const refresh = useCallback(async () => {
@@ -60,9 +61,14 @@ export function StudyMaterials({ portal, announce }: { portal: "farmer" | "distr
       return
     }
     const folder = draftContents.find(x => x.title.toLowerCase() === contentTitle.trim().toLowerCase())
-    const note: StudyNote = { id: uid(), title: noteTitle.trim(), content: noteBody.trim(), order: folder?.notes.length || 0 }
-    if (folder) setDraftContents(current => current.map(x => x.id === folder.id ? { ...x, notes: [...x.notes, note] } : x))
-    else setDraftContents(current => [...current, { id: uid(), title: contentTitle.trim(), order: current.length, notes: [note] }])
+    if (editingNoteId) {
+      setDraftContents(current => current.map(item => ({ ...item, notes: item.notes.map(note => note.id === editingNoteId ? { ...note, title: noteTitle.trim(), content: noteBody.trim() } : note) })))
+      setEditingNoteId("")
+    } else {
+      const note: StudyNote = { id: uid(), title: noteTitle.trim(), content: noteBody.trim(), order: folder?.notes.length || 0 }
+      if (folder) setDraftContents(current => current.map(x => x.id === folder.id ? { ...x, notes: [...x.notes, note] } : x))
+      else setDraftContents(current => [...current, { id: uid(), title: contentTitle.trim(), order: current.length, notes: [note] }])
+    }
     setNoteTitle(""); setNoteBody("")
     announce("Note added to the indicative content folder.")
   }
@@ -130,8 +136,8 @@ export function StudyMaterials({ portal, announce }: { portal: "farmer" | "distr
         <label className="block text-xs font-semibold">Indicative content folder<input value={contentTitle} onChange={e=>setContentTitle(e.target.value)} className={field} placeholder="e.g. Poultry housing and hygiene"/></label>
         <label className="block text-xs font-semibold">Note title<input value={noteTitle} onChange={e=>setNoteTitle(e.target.value)} className={field} placeholder="e.g. Preparing a clean poultry house"/></label>
         <label className="block text-xs font-semibold">Study note<textarea value={noteBody} onChange={e=>setNoteBody(e.target.value)} rows={5} className={field} placeholder="Write the verified learning material here…"/></label>
-        <button type="button" onClick={addNoteToFolder} className="rounded-xl border border-emerald-700 px-4 py-2 text-xs font-bold text-emerald-800">Add note to folder</button>
-        {draftContents.map(folder=><div key={folder.id} className="rounded-lg bg-white p-3 text-xs"><b><Folder className="mr-1 inline" size={14}/>{folder.title}</b><ul className="ml-5 mt-2 list-disc">{folder.notes.map(note=><li key={note.id}>{note.title}</li>)}</ul></div>)}
+        <button type="button" onClick={addNoteToFolder} className="rounded-xl border border-emerald-700 px-4 py-2 text-xs font-bold text-emerald-800">{editingNoteId ? "Save note changes" : "Add note to folder"}</button>
+        {draftContents.map(folder=><div key={folder.id} className="rounded-lg bg-white p-3 text-xs"><b><Folder className="mr-1 inline" size={14}/>{folder.title}</b><ul className="mt-2 space-y-1">{folder.notes.map(note=><li key={note.id} className="flex items-center justify-between gap-2"><span>{note.title}</span><button type="button" onClick={()=>{setContentTitle(folder.title);setNoteTitle(note.title);setNoteBody(note.content);setEditingNoteId(note.id)}} className="font-bold text-emerald-800 underline">Edit</button></li>)}</ul></div>)}
       </div>
       <button disabled={saving} className="rounded-xl bg-emerald-700 px-5 py-3 text-sm font-bold text-white disabled:opacity-50">{saving ? "Saving…" : editingId ? "Save changes" : portal === "district" ? "Save district draft" : "Publish province learning outcome"}</button>
       {portal === "province" && <p className="text-xs text-slate-500">Province-authored outcomes publish immediately to farmers in this province. District submissions require Province approval.</p>}
