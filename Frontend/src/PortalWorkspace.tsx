@@ -4910,7 +4910,7 @@ export const PortalWorkspace: React.FC<Props> = ({ portal, onExit }) => {
               )}
               {["sector", "district", "province", "rab"].includes(portal) &&
                 activePage === "sector-learning" && (
-                  <FarmerLearning role="sector" announce={announce} />
+                  <FarmerLearning role={portal as "sector" | "district" | "province" | "rab"} announce={announce} />
                 )}
               {portal === "rab" && activePage === "rab-course-review" && (
                 <div id="rab-course-review">
