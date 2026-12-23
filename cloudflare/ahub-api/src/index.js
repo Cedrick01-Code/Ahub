@@ -66,17 +66,18 @@ export default {
         migrationStage: !databaseCheck.connected ? "cloudflare_d1_connection_failed" : databaseCheck.schemaReady ? "d1_core_schema_ready" : "d1_schema_incomplete",
         apiReady: databaseCheck.connected && databaseCheck.schemaReady && !!env.JWT_SECRET,
         apiCoverage: "partial_feature_parity_requires_portal_workflow_tests",
-        migratedApiGroups: ["authentication", "farmer-production-units-crops-livestock", "marketplace-orders-favorites", "veterinary-governance", "learning-courses-assignments-exams", "nsg-administration", "messaging-notifications-announcements", "sector-monitoring", "assistant-guides", "weather"],
+        migratedApiGroups: ["authentication", "farmer-production-units-crops-livestock", "marketplace-orders-favorites", "veterinary-governance", "learning-courses-assignments-exams", "nsg-administration", "messaging-notifications-announcements", "sector-monitoring", "assistant-chat", "weather"],
         integrations: {
           workersAI: !!env.AI,
           weather: true,
-          emailMfa: env.EMAIL_MFA_ENABLED === "true" && !!env.RESEND_API_KEY && !!env.EMAIL_FROM,
+          emailMfa: false,
+          emailVerification: false,
           translation: !!env.GOOGLE_TRANSLATE_API_KEY,
           mediaStorage: "inline-d1-limited-size"
         },
         database: databaseCheck.connected ? "connected" : "disconnected",
         databaseCheck,
-        firebase: "hosting_frontend",
+        firebase: { hosting: "frontend", authentication: "not_integrated" },
         timestamp: new Date().toISOString()
       }, databaseCheck.connected && databaseCheck.schemaReady ? 200 : 503);
     }
