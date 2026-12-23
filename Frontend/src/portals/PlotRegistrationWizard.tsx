@@ -142,6 +142,7 @@ export interface PlotData {
   animalType: string
   breed: string
   population: string
+  isDraft?: boolean
 }
 
 interface PlotRegistrationWizardProps {
