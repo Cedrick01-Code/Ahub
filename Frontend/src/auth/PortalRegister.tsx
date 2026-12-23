@@ -2,7 +2,7 @@ import React, { useState } from "react"
 import { Eye, EyeOff } from "lucide-react"
 import { PORTAL_CONFIGS, PortalType } from "../shared"
 import { t } from "../lib/i18n.js"
-import { authApi } from "../lib/authApi"
+import { exchangeFirebaseToken, firebaseRegister, firebaseSendVerification } from "../lib/firebaseAuth"
 import { getPortalWelcome } from "./portalWelcome"
 import { getDistricts, getSectors, PROVINCES } from "../data/rwandaAdmin"
 
@@ -62,12 +62,11 @@ export const PortalRegister: React.FC<PortalRegisterProps> = ({
     setError("")
     setLoading(true)
     try {
-      await authApi("/register", {
+      const profile = {
         role: portal,
         fullName,
-        email,
+        email: email.trim().toLowerCase(),
         phone: contact,
-        password,
         province,
         district,
         sector,
@@ -81,7 +80,10 @@ export const PortalRegister: React.FC<PortalRegisterProps> = ({
             ? province
             : "national",
         position,
-      })
+      }
+      const identity = await firebaseRegister(email, password)
+      await exchangeFirebaseToken(identity.idToken, "register", profile)
+      await firebaseSendVerification(identity.idToken)
       setLoading(false)
       setSubmitted(true)
     } catch (requestError) {
@@ -138,17 +140,17 @@ export const PortalRegister: React.FC<PortalRegisterProps> = ({
           {submitted ? (
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-800">
               <strong>
-                Account created successfully.
+                Check your email to verify your account.
               </strong>
               <p className="mt-2">
-                Your account is ready. You can now sign in to your selected portal.
+                Your account has been created. Open the verification link sent by Firebase, then sign in to your selected portal.
               </p>
               <button
                 className="primary-button dark mt-4"
                 type="button"
                 onClick={() => onNavigate(config.loginPath)}
               >
-                Continue to sign in →
+                I have verified my email — sign in →
               </button>
             </div>
           ) : (
