@@ -116,9 +116,9 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
     deadlineAt: string
   } | null>(null)
   const [examAnswers, setExamAnswers] = useState<Record<string, string | string[] | Record<string, string>>>({})
-  const latestExamRef = useRef<{ activeExam: typeof activeExam; examAnswers: typeof examAnswers }>({ activeExam: null, examAnswers: {} })
+  const latestExamRef = useRef<{ activeExam: typeof activeExam; examAnswers: typeof examAnswers; userId?: string }>({ activeExam: null, examAnswers: {}, userId })
   const submitInFlight = useRef(false)
-  latestExamRef.current = { activeExam, examAnswers }
+  latestExamRef.current = { activeExam, examAnswers, userId }
   const [practiceTitle, setPracticeTitle] = useState("")
   const [practiceText, setPracticeText] = useState("")
   const [practiceCourse, setPracticeCourse] = useState("")
@@ -478,7 +478,7 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
     if (!attemptId || role !== "farmer") return
     return () => {
       const latest = latestExamRef.current
-      if (latest.activeExam?.id !== attemptId || submitInFlight.current) return
+      if (latest.activeExam?.id !== attemptId || latest.userId !== userId || submitInFlight.current) return
       submitInFlight.current = true
       const snapshot = latest.activeExam
       void saveOfflineExam({ userId, attemptId, examId: attemptId, questions: snapshot.questions, deadlineAt: snapshot.deadlineAt, answers: latest.examAnswers, updatedAt: new Date().toISOString(), status: "submitted" }).catch(() => {}).then(async () => {
