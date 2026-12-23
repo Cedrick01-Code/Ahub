@@ -462,13 +462,25 @@ export async function handleData(request,env,user,path){
    ]);
    return json({data:{productionUnits:units?.n||0,activeProducts:products?.n||0,openOrders:orders?.n||0,pendingTasks:tasks?.n||0,unreadNotifications:notifications?.n||0}});
   }
-  const [farmers,units,cases,products]=await Promise.all([
-   env.DB.prepare("SELECT COUNT(*) n FROM users WHERE portal='farmer' AND province=? AND district=? AND sector=?").bind(user.province||"",user.district||"",user.sector||"").first(),
-   env.DB.prepare("SELECT COUNT(*) n FROM production_units p JOIN users u ON u.id=p.farmer_id WHERE u.province=? AND u.district=? AND u.sector=?").bind(user.province||"",user.district||"",user.sector||"").first(),
-   env.DB.prepare("SELECT COUNT(*) n FROM veterinary_cases WHERE province=? AND district=? AND sector=? AND status NOT IN ('resolved','closed')").bind(user.province||"",user.district||"",user.sector||"").first(),
-   env.DB.prepare("SELECT COUNT(*) n FROM products p JOIN users u ON u.id=p.farmer_id WHERE u.province=? AND u.district=? AND u.sector=? AND p.status IN ('available','active')").bind(user.province||"",user.district||"",user.sector||"").first()
+  if(user.portal==="customer"){
+   const [orders,demands,notifications,conversations]=await Promise.all([
+    env.DB.prepare("SELECT COUNT(*) n FROM orders WHERE customer_id=? AND status NOT IN ('completed','cancelled')").bind(user.id).first(),
+    env.DB.prepare("SELECT COUNT(*) n FROM demand_requests WHERE customer_id=? AND status='open'").bind(user.id).first(),
+    env.DB.prepare("SELECT COUNT(*) n FROM notifications WHERE user_id=? AND read_at IS NULL").bind(user.id).first(),
+    env.DB.prepare("SELECT COUNT(*) n FROM conversation_members WHERE user_id=?").bind(user.id).first()
+   ]);
+   return json({data:{openOrders:orders?.n||0,openDemandRequests:demands?.n||0,unreadNotifications:notifications?.n||0,conversations:conversations?.n||0}});
+  }
+  const scopedUsers=regionScope(user,"u."),scopedCases=regionScope(user,"c.");
+  const [farmers,units,cases,products,orders,announcements]=await Promise.all([
+   env.DB.prepare("SELECT COUNT(*) n FROM users u WHERE u.portal='farmer' AND u.status='active' AND "+scopedUsers.sql).bind(...scopedUsers.params).first(),
+   env.DB.prepare("SELECT COUNT(*) n FROM production_units p JOIN users u ON u.id=p.farmer_id WHERE "+scopedUsers.sql).bind(...scopedUsers.params).first(),
+   env.DB.prepare("SELECT COUNT(*) n FROM veterinary_cases c WHERE "+scopedCases.sql+" AND c.status NOT IN ('completed','resolved','closed')").bind(...scopedCases.params).first(),
+   env.DB.prepare("SELECT COUNT(*) n FROM products p JOIN users u ON u.id=p.farmer_id WHERE "+scopedUsers.sql+" AND p.status IN ('active','available')").bind(...scopedUsers.params).first(),
+   env.DB.prepare("SELECT COUNT(*) n FROM orders o JOIN users u ON u.id=o.farmer_id WHERE "+scopedUsers.sql+" AND o.status NOT IN ('completed','cancelled')").bind(...scopedUsers.params).first(),
+   env.DB.prepare("SELECT COUNT(*) n FROM announcements a WHERE a.status='published'").first()
   ]);
-  return json({data:{farmers:farmers?.n||0,productionUnits:units?.n||0,openVeterinaryCases:cases?.n||0,activeProducts:products?.n||0}});
+  return json({data:{scope:user.portal,farmers:farmers?.n||0,productionUnits:units?.n||0,openVeterinaryCases:cases?.n||0,activeProducts:products?.n||0,openOrders:orders?.n||0,publishedAnnouncements:announcements?.n||0,province:user.province||null,district:user.district||null,sector:user.sector||null}});
  }
  if(match.group==="operations"&&resource==="tasks"){
   if(method==="GET"){
