@@ -73,6 +73,20 @@ type LearningExam = {
   timeLimitMinutes: number
   questions: { _id: string; prompt: string; type?: string; options?: string[]; items?: string[]; leftItems?: string[]; marks?: number }[]
 }
+type LearningExamAttempt = {
+  id: string
+  examTitle: string
+  status: string
+  score?: number
+  percentage?: number
+  marksEarned?: number
+  totalMarks?: number
+  stage?: string
+  stagePercentage?: number
+  stagePassed?: boolean
+  autoSubmitted?: boolean
+  submittedAt?: string
+}
 
 export function FarmerLearning({ role, announce }: LearningProps) {
   const [enterprise, setEnterprise] = useState("All")
@@ -93,6 +107,7 @@ export function FarmerLearning({ role, announce }: LearningProps) {
   const [trackerFilter, setTrackerFilter] = useState("All")
   const [outbox, setOutbox] = useState<OutboxItem[]>([])
   const [exams, setExams] = useState<LearningExam[]>([])
+  const [examAttempts, setExamAttempts] = useState<LearningExamAttempt[]>([])
   const [activeExam, setActiveExam] = useState<{
     id: string
     questions: LearningExam["questions"]
@@ -223,17 +238,17 @@ export function FarmerLearning({ role, announce }: LearningProps) {
       setLoading(true)
       setLoadError("")
       try {
-        const [assignmentResult, courseResult, examResult] = await Promise.all([
+        const [assignmentResult, courseResult, examResult, attemptResult] = await Promise.all([
           learningApi<{ data: LearningAssignment[] }>("/assignments"),
           learningApi<{ data: LearningCourse[] }>("/courses"),
-          learningApi<{ data: LearningExam[] }>("/exams").catch(() => ({
-            data: [],
-          })),
+          learningApi<{ data: LearningExam[] }>("/exams").catch(() => ({ data: [] })),
+          role === "farmer" ? learningApi<{ data: LearningExamAttempt[] }>("/attempts").catch(() => ({ data: [] })) : Promise.resolve({ data: [] as LearningExamAttempt[] }),
         ])
         if (active) {
           setAssignments(assignmentResult.data || [])
           setCourses(courseResult.data || [])
           setExams(examResult.data || [])
+          setExamAttempts(attemptResult.data || [])
         }
       } catch (error) {
         if (active)
