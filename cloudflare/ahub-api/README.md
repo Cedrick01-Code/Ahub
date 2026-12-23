@@ -40,7 +40,10 @@ Unsupported legacy collections are retained in `legacy_documents` so that no sou
 
 The application API can start with D1 and `JWT_SECRET`. The current optional integrations require their own credentials:
 
-- Email verification and MFA are paused. The current code does not use Firebase Authentication to verify Worker sessions; Firebase currently serves the frontend only. Do not enable Resend or claim Firebase email verification is active until that flow is implemented and tested.
+- Firebase Authentication verifies email/password and Google-provider ID tokens at the Worker. The Worker links the verified Firebase UID to the D1 user record and still enforces the selected AHub portal, account status and D1 session. Google popup sign-in is available from each portal login screen; users must already have an AHub account for that portal.
+- To activate Google sign-in in the Firebase project, open Firebase Console → Authentication → Sign-in method → Google, enable the provider, choose the project support email and save. Under Authentication → Settings → Authorized domains, ensure `ahub-e0257.web.app` and any custom AHub domain are listed. Google provider activation is a Firebase Console setting and cannot be completed by a source-code deployment alone.
+- Google accounts with a verified email can authenticate without a separate Firebase verification email. Existing D1 accounts with the same email and no Firebase UID are linked on first successful sign-in. If Firebase already has the same email under a different provider, the user must first authenticate using that existing provider and link Google to the Firebase account.
+- MFA and hierarchy approval remain paused under the temporary onboarding policy.
 - Google translation: `GOOGLE_TRANSLATE_API_KEY`.
 - Media storage: uploads currently use size-limited inline D1 metadata. R2 is not bound to the Worker; Cloudflare requires R2 to be enabled in the account Dashboard before the `ahub-storage` bucket can be connected. Do not treat R2-backed uploads as active.
 

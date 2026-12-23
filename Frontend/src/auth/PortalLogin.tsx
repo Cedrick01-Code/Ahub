@@ -3,7 +3,7 @@ import { Eye, EyeOff } from "lucide-react"
 import { PORTAL_CONFIGS, PortalType } from "../shared"
 import { t } from "../lib/i18n.js"
 import { authApi, type AuthResult } from "../lib/authApi"
-import { exchangeFirebaseToken, firebaseSignIn } from "../lib/firebaseAuth"
+import { exchangeFirebaseToken, firebaseSignIn, firebaseSignInWithGoogle } from "../lib/firebaseAuth"
 import { PortalRegister } from "./PortalRegister"
 import { PublicRegister } from "./PublicRegister"
 import { PortalActivate } from "./PortalActivate"
@@ -98,6 +98,26 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
     }
   }
 
+
+  const handleGoogleLogin = async () => {
+    setError("")
+    setLoading(true)
+    try {
+      const identity = await firebaseSignInWithGoogle()
+      const exchanged = await exchangeFirebaseToken(identity.idToken, "login", { portal })
+      const result = exchanged as AuthResult
+      if (!result.token || !result.user) {
+        throw new Error("This Google account is not linked to the selected AHub portal. Create or link your AHub account first.")
+      }
+      localStorage.setItem("ahub_token", result.token)
+      localStorage.setItem("ahub_user", JSON.stringify(result.user))
+      onSuccess(portal)
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : "Unable to sign in with Google.")
+    } finally {
+      setLoading(false)
+    }
+  }
 
   const handleVerifyMfa = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -236,6 +256,20 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
               <button className="back-link mt-3" type="button" onClick={() => onNavigate("/forgot-password")}>Forgot password?</button>
               <button className="back-link mt-2" type="button" onClick={() => onNavigate("/resend-verification")}>Resend email verification</button>
             </form>
+            <div className="my-4 flex items-center gap-3 text-xs text-slate-400" aria-hidden="true">
+              <span className="h-px flex-1 bg-slate-200" />
+              OR CONTINUE WITH
+              <span className="h-px flex-1 bg-slate-200" />
+            </div>
+            <button
+              type="button"
+              onClick={handleGoogleLogin}
+              disabled={loading}
+              className="flex w-full items-center justify-center gap-3 rounded-xl border border-slate-300 bg-white px-4 py-3 font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <span className="text-lg font-bold text-blue-600" aria-hidden="true">G</span>
+              {loading ? "Connecting to Google..." : "Continue with Google"}
+            </button>
           )}
         </div>
       </section>
