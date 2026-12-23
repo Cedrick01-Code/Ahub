@@ -103,7 +103,7 @@ async function syncQueuedLearningRequests() {
         if (response.status >= 500 || response.status === 429) throw error;
         item.status = "failed"; item.error = error.message;
       } else {
-        item.status = "sent"; delete item.error;
+        item.status = "sent"; delete item.error; delete item.body; delete item.bodyCipher; delete item.bodyIv;
         const pathParts = String(item.path).split("/");
         if (item.method === "POST" && pathParts[1] === "attempts" && pathParts[3] === "submit" && pathParts[2]) {
           await authDbTransactionDeleteExam(pathParts[2]);
