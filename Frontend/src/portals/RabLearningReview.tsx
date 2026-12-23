@@ -44,7 +44,9 @@ type ReviewExam = {
     prompt: string
     type: string
     options?: string[]
-    answerKey?: string
+    items?: string[]
+    pairs?: { left: string; right: string }[]
+    answerKey?: unknown
     marks: number
   }[]
   createdAt?: string
@@ -757,20 +759,17 @@ export function RabLearningReview({
                       </div>
                       {q.options && q.options.length > 0 && (
                         <div className="pl-3 text-xs text-slate-600 space-y-1">
-                          {q.options.map((opt, optIdx) => (
-                            <div
-                              key={optIdx}
-                              className={`p-2 rounded-lg border ${
-                                opt === q.answerKey
-                                  ? "bg-emerald-50 border-emerald-300 font-bold text-emerald-900"
-                                  : "bg-slate-50 border-slate-100"
-                              }`}
-                            >
-                              {opt}{" "}
-                              {opt === q.answerKey && "✓ (Correct Answer)"}
-                            </div>
-                          ))}
+                          {q.options.map((opt, optIdx) => {
+                            const correct = Array.isArray(q.answerKey) ? q.answerKey.includes(opt) : q.type === "matching" && q.answerKey && typeof q.answerKey === "object" ? Object.values(q.answerKey as Record<string, string>).includes(opt) : opt === q.answerKey
+                            return <div key={optIdx} className={`rounded-lg border p-2 ${correct ? "border-emerald-300 bg-emerald-50 font-bold text-emerald-900" : "border-slate-100 bg-slate-50"}`}>{opt}{correct && " ✓ Correct answer"}</div>
+                          })}
                         </div>
+                      )}
+                      {q.type === "matching" && q.pairs && (
+                        <div className="rounded-lg bg-slate-50 p-3 text-xs"><b>Correct matches</b>{q.pairs.map((pair) => <p key={pair.left}>{pair.left} → {pair.right}</p>)}</div>
+                      )}
+                      {q.type === "ordering" && Array.isArray(q.answerKey) && (
+                        <div className="rounded-lg bg-slate-50 p-3 text-xs"><b>Correct sequence</b><ol className="list-decimal pl-5">{q.answerKey.map((item, orderIndex) => <li key={orderIndex}>{String(item)}</li>)}</ol></div>
                       )}
                     </div>
                   ))}

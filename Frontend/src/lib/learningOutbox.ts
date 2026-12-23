@@ -1,8 +1,14 @@
+import { API_BASE_URL } from "./apiBase"
+import { deleteOfflineExam, encryptOfflinePayload, decryptOfflinePayload } from "./offlineExamStore"
+
 export type OutboxItem = {
   key: string
+  userId?: string
   path: string
   method: string
-  body: Record<string, unknown>
+  body?: Record<string, unknown>
+  bodyCipher?: string
+  bodyIv?: string
   capturedAt: string
   status: "waiting" | "sending" | "sent" | "failed"
   error?: string
@@ -23,25 +29,47 @@ export const queueLearningRequest = async (
   item: Omit<OutboxItem, "status">,
 ) => {
   const db = await openDb()
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE, "readwrite")
-    tx.objectStore(STORE).put({ ...item, status: "waiting" })
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-  })
-  db.close()
+  try {
+    let userId = item.userId
+    try {
+      const storedUser = localStorage.getItem("ahub_user")
+      const parsedUser = storedUser ? JSON.parse(storedUser) : null
+      userId = userId || parsedUser?.id || parsedUser?._id
+    } catch { /* A request without a local user identity remains unsynchronized until sign-in. */ }
+    let stored: OutboxItem = { ...item, userId, status: "waiting" }
+    if (item.path.startsWith("/attempts/") && item.body) {
+      const encrypted = await encryptOfflinePayload(item.body)
+      stored = { ...item, userId, body: undefined, bodyCipher: encrypted.cipher, bodyIv: encrypted.iv, status: "waiting" }
+    }
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite")
+      tx.objectStore(STORE).put(stored)
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(tx.error)
+    })
+  } finally { db.close() }
+  if ("serviceWorker" in navigator) {
+    void navigator.serviceWorker.ready.then((registration) => {
+      const sync = (registration as ServiceWorkerRegistration & { sync?: { register: (tag: string) => Promise<void> } }).sync
+      return sync?.register("ahub-learning-sync")
+    }).catch(() => {})
+  }
 }
 
 export const readLearningOutbox = async (): Promise<OutboxItem[]> => {
   const db = await openDb()
-  const items = await new Promise<OutboxItem[]>((resolve, reject) => {
-    const tx = db.transaction(STORE, "readonly")
-    const request = tx.objectStore(STORE).getAll()
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
-  })
-  db.close()
-  return items.sort((a, b) => a.capturedAt.localeCompare(b.capturedAt))
+  try {
+    const items = await new Promise<OutboxItem[]>((resolve, reject) => {
+      const tx = db.transaction(STORE, "readonly")
+      const request = tx.objectStore(STORE).getAll()
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    return await Promise.all(items.sort((a, b) => a.capturedAt.localeCompare(b.capturedAt)).map(async (item) => ({
+      ...item,
+      body: item.bodyCipher && item.bodyIv ? await decryptOfflinePayload(item.bodyCipher, item.bodyIv) : item.body || {},
+    })))
+  } finally { db.close() }
 }
 
 export const updateOutboxItem = async (
@@ -65,10 +93,15 @@ export const updateOutboxItem = async (
 export const syncLearningOutbox = async () => {
   if (!navigator.onLine) return
   const token = localStorage.getItem("ahub_token")
+  let userId: string | undefined
+  try {
+    const storedUser = localStorage.getItem("ahub_user")
+    const parsedUser = storedUser ? JSON.parse(storedUser) : null
+    userId = parsedUser?.id || parsedUser?._id
+  } catch { userId = undefined }
   if (!token) return
-  const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:4000"
   for (const item of await readLearningOutbox()) {
-    if (item.status === "sent") continue
+    if (item.status === "sent" || (item.userId && item.userId !== userId)) continue
     await updateOutboxItem(item.key, { status: "sending", error: undefined })
     try {
       const response = await fetch(`${API_BASE_URL}/api/learning${item.path}`, {
@@ -80,12 +113,20 @@ export const syncLearningOutbox = async () => {
         },
         body: JSON.stringify(item.body),
       })
+      const responseBody = await response.json().catch(() => ({}))
+      if (!response.ok && response.status === 409 && item.method === "PUT" && /\/answers$/.test(item.path)) {
+        await updateOutboxItem(item.key, { status: "sent", error: "Late answer sync skipped; final submission contains the saved answers.", body: undefined, bodyCipher: undefined, bodyIv: undefined })
+        continue
+      }
       if (!response.ok)
         throw new Error(
-          (await response.json().catch(() => ({}))).message ||
-            `Request failed (${response.status}).`,
+          responseBody.message || `Request failed (${response.status}).`,
         )
-      await updateOutboxItem(item.key, { status: "sent", error: undefined })
+      if (item.method === "POST" && /\/attempts\/([^/]+)\/submit$/.test(item.path)) {
+        const attemptId = item.path.match(/\/attempts\/([^/]+)\/submit$/)?.[1]
+        if (attemptId) await deleteOfflineExam(attemptId)
+      }
+      await updateOutboxItem(item.key, { status: "sent", error: undefined, body: undefined, bodyCipher: undefined, bodyIv: undefined })
     } catch (error) {
       await updateOutboxItem(item.key, {
         status: "failed",

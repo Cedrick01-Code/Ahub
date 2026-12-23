@@ -1,6 +1,7 @@
 import { queueLearningRequest } from "./learningOutbox"
 
 import { API_BASE_URL } from "./apiBase"
+import { saveOfflineExamAuthToken } from "./offlineExamStore"
 
 export const learningApi = async <T,>(
   path: string,
@@ -8,6 +9,13 @@ export const learningApi = async <T,>(
   body?: Record<string, unknown>,
 ) => {
   const token = localStorage.getItem("ahub_token")
+  let userId: string | undefined
+  try {
+    const storedUser = localStorage.getItem("ahub_user")
+    const parsedUser = storedUser ? JSON.parse(storedUser) : null
+    userId = parsedUser?.id || parsedUser?._id
+  } catch { userId = undefined }
+  if (token) void saveOfflineExamAuthToken(token, API_BASE_URL, userId).catch(() => {})
   const key = method !== "GET" ? crypto.randomUUID() : undefined
   let response: Response
   try {
@@ -19,6 +27,7 @@ export const learningApi = async <T,>(
         ...(key ? { "Idempotency-Key": key } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
+      keepalive: method === "POST" && /\/submit$/.test(path),
     })
   } catch (error) {
     const canQueue =

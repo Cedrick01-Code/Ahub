@@ -37,17 +37,30 @@ type AttemptRow = {
   status: string
   farmerId?: string
   farmerName?: string
+  province?: string
+  district?: string
+  sector?: string
   score?: number
-  answers?: Record<string, string>
+  percentage?: number
+  marksEarned?: number
+  totalMarks?: number
+  stage?: string
+  stagePercentage?: number
+  stagePassed?: boolean
+  autoSubmitted?: boolean
   submittedAt?: string
 }
 
 type ExamRow = {
   _id: string
   title: string
-  resultsReleased: boolean
+  resultsReleased?: boolean
   status: string
+  stage?: string
+  questionCount?: number
+  reviewNote?: string
 }
+type ExamTemplate = { id: string; title: string; description?: string; questions: Array<Record<string, unknown>> }
 
 type QuizQuestion = {
   prompt: string
@@ -61,11 +74,13 @@ const input =
 
 export function SectorLearningTools({
   announce,
+  role = "sector",
 }: {
   announce: (message: string) => void
+  role?: "sector" | "district" | "province" | "rab"
 }) {
   const [activeTab, setActiveTab] =
-    useState<"courses" | "quizzes" | "marking" | "exams">("courses")
+    useState<"courses" | "quizzes" | "marking" | "exams">(role === "sector" ? "exams" : "quizzes")
 
   // Course builder state
   const [title, setTitle] = useState("")
@@ -77,10 +92,16 @@ export function SectorLearningTools({
 
   // Quiz builder state
   const [examTitle, setExamTitle] = useState("")
-  const [prompt, setPrompt] = useState("")
-  const [options, setOptions] = useState("")
-  const [answerKey, setAnswerKey] = useState("")
-  const [examId, setExamId] = useState("")
+  const [notes, setNotes] = useState("")
+  const [templates, setTemplates] = useState<ExamTemplate[]>([])
+  const [selectedTemplates, setSelectedTemplates] = useState<string[]>([])
+  const [createdExamIds, setCreatedExamIds] = useState<string[]>([])
+  const [durationMinutes, setDurationMinutes] = useState("30")
+  const [releaseAt, setReleaseAt] = useState("")
+  const [expiryAt, setExpiryAt] = useState("")
+  const [retakesEnabled, setRetakesEnabled] = useState(false)
+  const [maxAttempts, setMaxAttempts] = useState("2")
+  const [retakeWaitHours, setRetakeWaitHours] = useState("0")
 
   // Search & Filters for Marking Desk
   const [farmerSearch, setFarmerSearch] = useState("")
@@ -155,54 +176,86 @@ export function SectorLearningTools({
     event.preventDefault()
     setBusy(true)
     try {
-      const questionOptions = options
-        .split(",")
-        .map((value) => value.trim())
-        .filter(Boolean)
-      if (
-        questionOptions.length < 2 ||
-        !questionOptions.includes(answerKey.trim())
-      )
-        throw new Error(
-          "Add at least two options and choose an answer key matching one option.",
-        )
-      const result = await learningApi<{ data: { _id: string } }>(
-        "/exams",
+      const result = await learningApi<{ data: { templates: ExamTemplate[] } }>(
+        "/exams/generate-templates",
         "POST",
-        {
-          title: examTitle,
-          type: "quiz",
-          status: "draft",
-          timeLimitMinutes: 15,
-          maxAttempts: 0,
-          questions: [
-            {
-              prompt,
-              type: "single_choice",
-              options: questionOptions,
-              answerKey: answerKey.trim(),
-              marks: 1,
-            },
-          ],
-        },
+        { title: examTitle.trim(), notes: notes.trim() },
       )
-      setExamId(result.data._id)
-      announce("Quiz draft saved! Submit it to RAB for review.")
+      setTemplates(result.data.templates || [])
+      setSelectedTemplates((result.data.templates || []).map((item) => item.id))
+      setCreatedExamIds([])
+      announce("Five question templates generated. Review and select the templates you want to use.")
     } catch (e) {
-      announce(e instanceof Error ? e.message : "Quiz draft failed.")
+      announce(e instanceof Error ? e.message : "AI question generation failed.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const saveSelectedExams = async () => {
+    const chosen = templates.filter((item) => selectedTemplates.includes(item.id))
+    if (!examTitle.trim() || !chosen.length) {
+      announce("Enter an exam title and select at least one template.")
+      return
+    }
+    setBusy(true)
+    const saved: string[] = []
+    const examPoolId = crypto.randomUUID()
+    try {
+      for (const template of chosen) {
+        const result = await learningApi<{ data: { id?: string; _id?: string } }>(
+          "/exams",
+          "POST",
+          {
+            title: examTitle.trim(),
+            examPoolId,
+            examPoolTitle: examTitle.trim(),
+            templateTitle: template.title,
+            randomSelectionCount: 1,
+            type: "module_test",
+            status: "draft",
+            timeLimitMinutes: Math.max(1, Number(durationMinutes) || 30),
+            releaseAt: releaseAt ? new Date(releaseAt).toISOString() : null,
+            expiryAt: expiryAt ? new Date(expiryAt).toISOString() : null,
+            passMark: 70,
+            shuffleQuestions: true,
+            shuffleOptions: true,
+            retakePolicy: {
+              enabled: retakesEnabled,
+              maxAttempts: retakesEnabled ? Math.max(2, Number(maxAttempts) || 2) : 1,
+              waitHours: Math.max(0, Number(retakeWaitHours) || 0),
+              scoring: "best",
+            },
+            questions: template.questions,
+          },
+        )
+        const id = result.data.id || result.data._id
+        if (id) saved.push(id)
+      }
+      setCreatedExamIds(saved)
+      announce(`${saved.length} examination template(s) saved as ${role === "rab" ? "published" : "draft"}.`)
+      await refresh()
+    } catch (e) {
+      setCreatedExamIds(saved)
+      announce(e instanceof Error ? e.message : "Some examination templates could not be saved.")
     } finally {
       setBusy(false)
     }
   }
 
   const submitExam = async () => {
-    if (!examId) return
+    if (!createdExamIds.length) return
+    if (role === "rab") {
+      announce("RAB-stage examinations are published immediately after creation.")
+      return
+    }
     try {
-      await learningApi(`/exams/${examId}/submit-review`, "POST", {})
-      setExamId("")
-      announce("Quiz sent to RAB for review.")
+      for (const id of createdExamIds) await learningApi(`/exams/${id}/submit-review`, "POST", {})
+      setCreatedExamIds([])
+      announce("Examinations submitted to RAB for review.")
+      await refresh()
     } catch (e) {
-      announce(e instanceof Error ? e.message : "Quiz review request failed.")
+      announce(e instanceof Error ? e.message : "Examination review request failed.")
     }
   }
 
@@ -276,15 +329,14 @@ export function SectorLearningTools({
                 <BookOpen size={20} className="text-emerald-300" />
               </span>
               <p className="text-xs font-bold uppercase tracking-widest text-emerald-200">
-                Sector Field Operations · Agricultural Education Desk
+                {role.toUpperCase()} Operations · Learning & Examination Desk
               </p>
             </div>
             <h1 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">
-              Sector Learning & Assessment Portal
+              {role.toUpperCase()} Learning & Assessment Portal
             </h1>
             <p className="mt-1 text-sm text-emerald-100/80">
-              Author regional agricultural courses, manage farmer quizzes, grade
-              field assignments, and publish exam results for your sector.
+              {role === "sector" ? "View automatically marked examination results for farmers in your sector and manage local learning activities." : "Prepare stage examinations from approved study notes, review AI-generated questions and monitor candidate results."}
             </p>
           </div>
 
@@ -309,12 +361,10 @@ export function SectorLearningTools({
           <div className="rounded-2xl bg-white/10 p-3.5 backdrop-blur-xs">
             <p className="text-xl font-black">
               {
-                exams.filter(
-                  (e) => e.status === "published" && !e.resultsReleased,
-                ).length
+                exams.filter((e) => e.status === "published").length
               }
             </p>
-            <p className="text-xs text-emerald-200">Exams Ready for Release</p>
+            <p className="text-xs text-emerald-200">Published Exams</p>
           </div>
           <div className="rounded-2xl bg-white/10 p-3.5 backdrop-blur-xs">
             <p className="text-xl font-black">{rows.length}</p>
@@ -335,20 +385,14 @@ export function SectorLearningTools({
       {/* Navigation Workspace Tabs */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
         {[
-          { id: "courses", label: "Course & Lesson Builder", icon: BookOpen },
-          { id: "quizzes", label: "Quiz Creator", icon: ClipboardCheck },
-          {
-            id: "marking",
-            label: "Farmer Marking Desk",
-            icon: UserCheck,
-            count: pendingSubmissionsCount,
-          },
-          {
-            id: "exams",
-            label: "Exam Marking & Results",
-            icon: Award,
-            count: pendingAttemptsCount,
-          },
+          ...(role === "sector" ? [
+            { id: "courses", label: "Course & Lesson Builder", icon: BookOpen },
+            { id: "marking", label: "Farmer Marking Desk", icon: UserCheck, count: pendingSubmissionsCount },
+          ] : []),
+          ...(role === "sector" ? [] : [
+            { id: "quizzes", label: "AI Exam Builder", icon: ClipboardCheck },
+          ]),
+          { id: "exams", label: role === "sector" ? "Sector Farmer Exam Results" : "Exam Results & Status", icon: Award, count: pendingAttemptsCount },
         ].map((tab) => {
           const Icon = tab.icon
           return (
@@ -482,87 +526,74 @@ export function SectorLearningTools({
         </section>
       )}
 
-      {/* TAB 2: Quiz Creator */}
-      {activeTab === "quizzes" && (
-        <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm animate-in fade-in duration-150">
-          <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-            <div>
-              <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                <ClipboardCheck size={20} className="text-blue-700" />
-                <span>Farmer Assessment Quiz Creator</span>
-              </h2>
-              <p className="mt-1 text-xs text-slate-500">
-                Design single choice evaluation quizzes for farmers to test
-                their practical knowledge.
-              </p>
-            </div>
+      {/* AI examination authoring for District, Province and RAB */}
+      {activeTab === "quizzes" && role !== "sector" && (
+        <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="border-b border-slate-100 pb-4">
+            <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900"><Sparkles size={20} className="text-violet-700" /> AI examination template builder</h2>
+            <p className="mt-1 text-xs text-slate-500">Paste the approved study notes. AHub AI prepares five different question templates; review and select one, several or all before saving.</p>
+            <p className="mt-2 text-xs font-bold text-emerald-800">Stage: {role.toUpperCase()} · Passing threshold: 70%</p>
           </div>
-
-          <form onSubmit={createExam} className="mt-6 space-y-4 max-w-3xl">
-            <label className="block text-xs font-bold text-slate-700">
-              Quiz Title
-              <input
-                required
-                className={input}
-                value={examTitle}
-                onChange={(e) => setExamTitle(e.target.value)}
-                placeholder="e.g. Fertilizer Application Quiz"
-              />
+          <form onSubmit={createExam} className="mt-5 max-w-4xl space-y-4">
+            <label className="block text-xs font-bold text-slate-700">Examination title
+              <input required className={input} value={examTitle} onChange={(e) => setExamTitle(e.target.value)} placeholder="e.g. District Crop Production Assessment" />
             </label>
-
-            <label className="block text-xs font-bold text-slate-700">
-              Question Prompt
-              <input
-                required
-                className={input}
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                placeholder="e.g. What is the recommended NPK ratio for maize planting?"
-              />
+            <label className="block text-xs font-bold text-slate-700">Study notes for AI
+              <textarea required minLength={80} rows={8} className={input} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Paste the exact notes, learning materials or official guidance that candidates should study. AI will only create questions from these notes." />
             </label>
-
-            <label className="block text-xs font-bold text-slate-700">
-              Answer Options (separated by commas)
-              <input
-                required
-                className={input}
-                value={options}
-                onChange={(e) => setOptions(e.target.value)}
-                placeholder="e.g. 17-17-17, 10-20-10, Urea 46%, Organic Compost"
-              />
-            </label>
-
-            <label className="block text-xs font-bold text-slate-700">
-              Correct Answer Key (must match one option exactly)
-              <input
-                required
-                className={input}
-                value={answerKey}
-                onChange={(e) => setAnswerKey(e.target.value)}
-                placeholder="e.g. 17-17-17"
-              />
-            </label>
-
-            <div className="flex items-center gap-3 pt-2">
-              <button
-                disabled={busy}
-                type="submit"
-                className="rounded-xl bg-blue-700 px-5 py-3 text-xs font-bold text-white hover:bg-blue-800 disabled:opacity-50 shadow-md transition"
-              >
-                Save Quiz Draft
-              </button>
-
-              {examId && (
-                <button
-                  type="button"
-                  onClick={() => void submitExam()}
-                  className="rounded-xl border border-blue-700 bg-blue-50 px-5 py-3 text-xs font-bold text-blue-900 hover:bg-blue-100 transition"
-                >
-                  Submit Quiz to RAB for Review
-                </button>
-              )}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-xs font-bold text-slate-700">Duration (minutes)
+                <input type="number" min="1" max="300" required className={input} value={durationMinutes} onChange={(e) => setDurationMinutes(e.target.value)} />
+              </label>
+              <label className="block text-xs font-bold text-slate-700">Retake waiting period (hours)
+                <input type="number" min="0" max="8760" className={input} value={retakeWaitHours} onChange={(e) => setRetakeWaitHours(e.target.value)} disabled={!retakesEnabled} />
+              </label>
+              <label className="block text-xs font-bold text-slate-700">Release date and time
+                <input type="datetime-local" className={input} value={releaseAt} onChange={(e) => setReleaseAt(e.target.value)} />
+              </label>
+              <label className="block text-xs font-bold text-slate-700">Expiry date and time
+                <input type="datetime-local" className={input} value={expiryAt} onChange={(e) => setExpiryAt(e.target.value)} />
+              </label>
             </div>
+            <label className="flex items-center gap-2 rounded-xl border border-slate-200 p-3 text-xs font-semibold text-slate-700">
+              <input type="checkbox" checked={retakesEnabled} onChange={(e) => setRetakesEnabled(e.target.checked)} />
+              Allow retakes
+            </label>
+            {retakesEnabled && <label className="block max-w-sm text-xs font-bold text-slate-700">Maximum total attempts
+              <input type="number" min="2" max="20" className={input} value={maxAttempts} onChange={(e) => setMaxAttempts(e.target.value)} />
+            </label>}
+            <button disabled={busy || notes.trim().length < 80} type="submit" className="inline-flex items-center gap-2 rounded-xl bg-violet-700 px-5 py-3 text-xs font-bold text-white shadow-sm hover:bg-violet-800 disabled:opacity-50">
+              <Sparkles size={16} /> {busy ? "Generating templates…" : "Generate five question templates"}
+            </button>
           </form>
+          {templates.length > 0 && (
+            <div className="mt-6 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900">Review and select templates</h3>
+                <button type="button" className="text-xs font-bold text-emerald-800 underline" onClick={() => setSelectedTemplates(selectedTemplates.length === templates.length ? [] : templates.map((item) => item.id))}>{selectedTemplates.length === templates.length ? "Clear selection" : "Select all five"}</button>
+              </div>
+              <div className="grid gap-3 md:grid-cols-2">
+                {templates.map((template) => (
+                  <label key={template.id} className={`cursor-pointer rounded-2xl border p-4 transition ${selectedTemplates.includes(template.id) ? "border-emerald-500 bg-emerald-50" : "border-slate-200 bg-white"}`}>
+                    <span className="flex items-start gap-3">
+                      <input type="checkbox" checked={selectedTemplates.includes(template.id)} onChange={(e) => setSelectedTemplates((current) => e.target.checked ? [...current, template.id] : current.filter((id) => id !== template.id))} />
+                      <span className="min-w-0">
+                        <b className="block text-sm text-slate-900">{template.title}</b>
+                        <span className="mt-1 block text-xs text-slate-500">{template.description || "AI-generated question set from the supplied notes."}</span>
+                        <span className="mt-2 block text-xs font-semibold text-emerald-800">{template.questions.length} questions · {template.questions.reduce((sum, q) => sum + (Number(q.marks) || 1), 0)} marks</span>
+                        <span className="mt-2 block text-xs text-slate-600">{template.questions.slice(0, 2).map((q) => String(q.prompt || "")).join(" · ")}</span>
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
+                <button type="button" disabled={busy || !selectedTemplates.length} onClick={() => void saveSelectedExams()} className="rounded-xl bg-emerald-700 px-5 py-3 text-xs font-bold text-white disabled:opacity-50">{busy ? "Saving…" : `Save ${selectedTemplates.length} selected exam(s)`}</button>
+                {createdExamIds.length > 0 && role !== "rab" && <button type="button" onClick={() => void submitExam()} className="rounded-xl border border-emerald-700 bg-emerald-50 px-5 py-3 text-xs font-bold text-emerald-900">Submit saved exams to RAB review</button>}
+                {createdExamIds.length > 0 && role === "rab" && <span className="text-xs font-semibold text-emerald-800">Published to the RAB stage.</span>}
+              </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -696,120 +727,64 @@ export function SectorLearningTools({
         </section>
       )}
 
-      {/* TAB 4: Exam Marking & Results Release */}
+      {/* Automatically marked exam results, scoped by authenticated officer region */}
       {activeTab === "exams" && (
-        <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm animate-in fade-in duration-150">
-          <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-100">
+        <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
             <div>
-              <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                <Award size={20} className="text-amber-700" />
-                <span>Exam Attempts Grading & Results Release Desk</span>
-              </h2>
-              <p className="mt-1 text-xs text-slate-500">
-                Grade written exam responses and release final results to
-                farmers across your sector.
-              </p>
+              <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900"><Award size={20} className="text-amber-700" /> Examination results and stage progress</h2>
+              <p className="mt-1 text-xs text-slate-500">{role === "sector" ? "Only farmers registered in your sector are shown." : role === "district" ? "Results are limited to farmers in your district." : role === "province" ? "Results are limited to farmers in your province." : "National examination results across all regions."} Objective answers are marked automatically by the AHub Worker.</p>
             </div>
+            <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800">{attempts.filter((item) => item.status === "graded").length} marked attempts</span>
           </div>
-
-          {/* Exam Attempts List */}
-          <div className="mt-6 space-y-4">
-            <h3 className="text-sm font-bold text-slate-900">
-              Submitted Exam Attempts (
-              {attempts.filter((a) => a.status === "submitted").length}):
-            </h3>
-
-            {attempts.filter((a) => a.status === "submitted").length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-200 p-6 text-center text-slate-500 text-xs">
-                No exam attempts currently waiting for marking.
-              </div>
-            ) : (
-              attempts
-                .filter((item) => item.status === "submitted")
-                .map((attempt) => (
-                  <article
-                    key={attempt.id}
-                    className="rounded-2xl border border-slate-200 p-4 bg-white space-y-3"
-                  >
-                    <div className="flex justify-between items-center">
-                      <b className="text-sm font-bold text-slate-900">
-                        {attempt.examTitle || "Farmer Exam Attempt"}
-                      </b>
-                      <span className="text-xs text-slate-500">
-                        {attempt.farmerName || attempt.farmerId}
-                      </span>
+          <div className="mt-4 space-y-2">
+            {attempts.filter((item) => item.status === "graded").map((attempt) => (
+              <article key={attempt.id} className="grid gap-2 rounded-2xl border border-slate-100 p-4 sm:grid-cols-[1.2fr_1fr_auto] sm:items-center">
+                <div>
+                  <b className="text-sm text-slate-900">{attempt.farmerName || "Farmer"}</b>
+                  <p className="text-xs text-slate-500">{attempt.examTitle} · {String(attempt.stage || "district").toUpperCase()} stage</p>
+                  <p className="text-xs text-slate-500">{[attempt.sector, attempt.district, attempt.province].filter(Boolean).join(" · ")}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-slate-600">{attempt.marksEarned ?? "—"} / {attempt.totalMarks ?? "—"} marks · {attempt.submittedAt ? new Date(attempt.submittedAt).toLocaleString() : "Submitted"}</p>
+                  {attempt.stagePercentage !== undefined && <p className="mt-1 text-xs text-slate-500">Cumulative stage: {Number(attempt.stagePercentage).toFixed(1)}%</p>}
+                </div>
+                <div className="text-left sm:text-right">
+                  <b className="text-sm text-emerald-800">{Number(attempt.percentage ?? attempt.score ?? 0).toFixed(1)}%</b>
+                  <p className="text-xs font-semibold">{Number(attempt.percentage ?? attempt.score ?? 0) >= 70 ? "Passed" : "Not passed"}{attempt.autoSubmitted ? " · Auto-submitted" : ""}</p>
+                </div>
+              </article>
+            ))}
+            {!attempts.some((item) => item.status === "graded") && <p className="rounded-xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">No marked examination results are available in this region yet.</p>}
+          </div>
+          {role !== "sector" && exams.length > 0 && (
+            <div className="mt-6 border-t border-slate-100 pt-4">
+              <h3 className="text-sm font-bold text-slate-900">Examinations managed at this stage</h3>
+              <div className="mt-2 space-y-2">
+                {exams.map((exam) => (
+                  <div key={exam._id} className="rounded-xl bg-slate-50 p-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-800">{exam.title}</span>
+                      <span className="text-slate-500">{String(exam.stage || role).toUpperCase()} · {exam.questionCount || 0} questions · {exam.status}</span>
                     </div>
-
-                    <div className="bg-slate-50 p-3 rounded-xl text-xs text-slate-700 whitespace-pre-wrap">
-                      {Object.values(attempt.answers || {}).join("\n") ||
-                        "No written answer provided."}
-                    </div>
-
-                    <div className="flex gap-2 items-center">
-                      <input
-                        type="number"
-                        min="0"
-                        className="w-32 rounded-xl border border-slate-200 p-2 text-xs"
-                        value={attemptScores[attempt.id] || ""}
-                        onChange={(e) =>
-                          setAttemptScores((current) => ({
-                            ...current,
-                            [attempt.id]: e.target.value,
-                          }))
-                        }
-                        placeholder="Enter Score"
-                      />
-                      <button
-                        onClick={() => void gradeAttempt(attempt)}
-                        className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 transition"
-                      >
-                        Save Attempt Mark
-                      </button>
-                    </div>
-                  </article>
-                ))
-            )}
-
-            {/* Results Release Buttons */}
-            <div className="mt-8 border-t border-slate-100 pt-5 space-y-3">
-              <h3 className="text-sm font-bold text-slate-900">
-                Release Published Exam Results:
-              </h3>
-              <p className="text-xs text-slate-500">
-                Releasing results notifies farmers of their final grades and
-                scores on their portal.
-              </p>
-
-              <div className="flex flex-wrap gap-3 pt-1">
-                {exams.filter(
-                  (exam) =>
-                    exam.status === "published" && !exam.resultsReleased,
-                ).length === 0 ? (
-                  <p className="text-xs text-slate-400 italic">
-                    No published exams waiting for result release.
-                  </p>
-                ) : (
-                  exams
-                    .filter(
-                      (exam) =>
-                        exam.status === "published" && !exam.resultsReleased,
-                    )
-                    .map((exam) => (
-                      <button
-                        key={exam._id}
-                        onClick={() => void releaseResults(exam)}
-                        className="inline-flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-950 hover:bg-emerald-100 shadow-xs transition"
-                      >
-                        <Sparkles size={15} className="text-emerald-700" />
-                        <span>Release Results: {exam.title}</span>
-                      </button>
-                    ))
-                )}
+                    {exam.reviewNote && <p className="mt-2 rounded-lg bg-amber-50 p-2 text-amber-900">RAB feedback: {exam.reviewNote}</p>}
+                    {exam.status === "draft" && role !== "rab" && (
+                      <button type="button" className="mt-2 rounded-lg bg-emerald-700 px-3 py-2 font-bold text-white" onClick={async () => {
+                        try {
+                          await learningApi(`/exams/${exam._id}/submit-review`, "POST", {})
+                          announce("Examination resubmitted to RAB for review.")
+                          await refresh()
+                        } catch (error) { announce(error instanceof Error ? error.message : "Could not submit examination for review.") }
+                      }}>Submit to RAB review</button>
+                    )}
+                  </div>
+                ))}
               </div>
             </div>
-          </div>
+          )}
         </section>
       )}
+
     </div>
   )
 }

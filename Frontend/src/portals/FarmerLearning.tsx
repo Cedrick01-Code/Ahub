@@ -3,6 +3,7 @@ import {
   useMemo,
   useState,
   useCallback,
+  useRef,
   type FormEvent,
 } from "react"
 import {
@@ -31,10 +32,12 @@ import {
   type OutboxItem,
 } from "../lib/learningOutbox"
 import { SectorLearningTools } from "./SectorLearningTools"
+import { saveOfflineExam, getActiveOfflineExam, deleteOfflineExam } from "../lib/offlineExamStore"
 
 type LearningProps = {
-  role: "farmer" | "sector"
+  role: "farmer" | "sector" | "district" | "province" | "rab"
   announce: (message: string) => void
+  userId?: string
 }
 
 type LearningAssignment = {
@@ -70,10 +73,24 @@ type LearningExam = {
   title: string
   type: string
   timeLimitMinutes: number
-  questions: { _id: string; prompt: string; options?: string[] }[]
+  questions: { _id: string; prompt: string; type?: string; options?: string[]; items?: string[]; leftItems?: string[]; marks?: number }[]
+}
+type LearningExamAttempt = {
+  id: string
+  examTitle: string
+  status: string
+  score?: number
+  percentage?: number
+  marksEarned?: number
+  totalMarks?: number
+  stage?: string
+  stagePercentage?: number
+  stagePassed?: boolean
+  autoSubmitted?: boolean
+  submittedAt?: string
 }
 
-export function FarmerLearning({ role, announce }: LearningProps) {
+export function FarmerLearning({ role, announce, userId }: LearningProps) {
   const [enterprise, setEnterprise] = useState("All")
   const [assignments, setAssignments] = useState<LearningAssignment[]>([])
   const [courses, setCourses] = useState<LearningCourse[]>([])
@@ -92,12 +109,16 @@ export function FarmerLearning({ role, announce }: LearningProps) {
   const [trackerFilter, setTrackerFilter] = useState("All")
   const [outbox, setOutbox] = useState<OutboxItem[]>([])
   const [exams, setExams] = useState<LearningExam[]>([])
+  const [examAttempts, setExamAttempts] = useState<LearningExamAttempt[]>([])
   const [activeExam, setActiveExam] = useState<{
     id: string
     questions: LearningExam["questions"]
     deadlineAt: string
   } | null>(null)
-  const [examAnswers, setExamAnswers] = useState<Record<string, string>>({})
+  const [examAnswers, setExamAnswers] = useState<Record<string, string | string[] | Record<string, string>>>({})
+  const latestExamRef = useRef<{ activeExam: typeof activeExam; examAnswers: typeof examAnswers; userId?: string }>({ activeExam: null, examAnswers: {}, userId })
+  const submitInFlight = useRef(false)
+  latestExamRef.current = { activeExam, examAnswers, userId }
   const [practiceTitle, setPracticeTitle] = useState("")
   const [practiceText, setPracticeText] = useState("")
   const [practiceCourse, setPracticeCourse] = useState("")
@@ -222,17 +243,17 @@ export function FarmerLearning({ role, announce }: LearningProps) {
       setLoading(true)
       setLoadError("")
       try {
-        const [assignmentResult, courseResult, examResult] = await Promise.all([
+        const [assignmentResult, courseResult, examResult, attemptResult] = await Promise.all([
           learningApi<{ data: LearningAssignment[] }>("/assignments"),
           learningApi<{ data: LearningCourse[] }>("/courses"),
-          learningApi<{ data: LearningExam[] }>("/exams").catch(() => ({
-            data: [],
-          })),
+          learningApi<{ data: LearningExam[] }>("/exams").catch(() => ({ data: [] })),
+          role === "farmer" ? learningApi<{ data: LearningExamAttempt[] }>("/attempts").catch(() => ({ data: [] })) : Promise.resolve({ data: [] as LearningExamAttempt[] }),
         ])
         if (active) {
           setAssignments(assignmentResult.data || [])
           setCourses(courseResult.data || [])
           setExams(examResult.data || [])
+          setExamAttempts(attemptResult.data || [])
         }
       } catch (error) {
         if (active)
@@ -252,10 +273,24 @@ export function FarmerLearning({ role, announce }: LearningProps) {
   }, [role])
 
   useEffect(() => {
+    if (role !== "farmer" || activeExam) return
+    void getActiveOfflineExam(userId).then((saved) => {
+      if (saved) {
+        setActiveExam({ id: saved.attemptId, questions: saved.questions, deadlineAt: saved.deadlineAt })
+        setExamAnswers(saved.answers || {})
+      }
+    }).catch(() => {})
+  }, [role, activeExam, userId])
+
+  useEffect(() => {
     const refresh = async () => {
       try {
         await syncLearningOutbox()
         setOutbox(await readLearningOutbox())
+        if (role === "farmer") {
+          const result = await learningApi<{ data: LearningExamAttempt[] }>("/attempts")
+          setExamAttempts(result.data || [])
+        }
       } catch {
         /* IndexedDB may be disabled in private browsing. */
       }
@@ -263,7 +298,7 @@ export function FarmerLearning({ role, announce }: LearningProps) {
     void refresh()
     window.addEventListener("online", refresh)
     return () => window.removeEventListener("online", refresh)
-  }, [])
+  }, [role])
 
   const submitAssignment = (id: string) => {
     const response = responses[id]?.trim() || ""
@@ -347,11 +382,29 @@ export function FarmerLearning({ role, announce }: LearningProps) {
       const result = await learningApi<{
         data: {
           id: string
+          status?: string
+          percentage?: number
+          score?: number
           questions: LearningExam["questions"]
+          answers?: Record<string, string | string[] | Record<string, string>>
           deadlineAt: string
         }
       }>(`/exams/${exam._id}/start`, "POST", {})
+      if (result.data.status === "graded") {
+        const history = await learningApi<{ data: LearningExamAttempt[] }>("/attempts")
+        setExamAttempts(history.data || [])
+        announce(`The examination deadline had passed. Your saved answers were automatically marked: ${Number(result.data.percentage ?? result.data.score ?? 0).toFixed(1)}%.`)
+        return
+      }
+      submitInFlight.current = false
       setActiveExam(result.data)
+      const restoredAnswers = result.data.answers || {}
+      setExamAnswers(restoredAnswers)
+      try {
+        await saveOfflineExam({ userId, attemptId: result.data.id, examId: exam._id, questions: result.data.questions || [], deadlineAt: result.data.deadlineAt, answers: restoredAnswers, updatedAt: new Date().toISOString(), status: "active" })
+      } catch {
+        announce("Exam started, but this browser could not enable encrypted offline storage. Keep the connection active while answering.")
+      }
     } catch (error) {
       announce(
         error instanceof Error ? error.message : "Exam could not be started.",
@@ -359,43 +412,95 @@ export function FarmerLearning({ role, announce }: LearningProps) {
     }
   }
 
-  const saveExamAnswer = async (questionId: string, value: string) => {
+  const saveExamAnswer = async (questionId: string, value: string | string[] | Record<string, string>) => {
     if (!activeExam) return
     const nextAnswers = { ...examAnswers, [questionId]: value }
     setExamAnswers(nextAnswers)
     try {
-      await learningApi(`/attempts/${activeExam.id}/answers`, "PUT", {
-        answers: nextAnswers,
-      })
+      await saveOfflineExam({ userId, attemptId: activeExam.id, examId: activeExam.id, questions: activeExam.questions, deadlineAt: activeExam.deadlineAt, answers: nextAnswers, updatedAt: new Date().toISOString(), status: "active" })
     } catch (error) {
-      announce(
-        error instanceof Error ? error.message : "Answer could not be saved.",
-      )
+      if (!navigator.onLine) {
+        announce(error instanceof Error ? error.message : "Encrypted offline answer storage is unavailable.")
+        return
+      }
+    }
+    try {
+      await learningApi(`/attempts/${activeExam.id}/answers`, "PUT", { answers: nextAnswers })
+    } catch (error) {
+      announce(error instanceof Error ? error.message : "Answer could not be saved.")
     }
   }
 
   const submitExam = async () => {
-    if (!activeExam) return
+    if (!activeExam || submitInFlight.current) return
+    submitInFlight.current = true
     try {
-      await learningApi(`/attempts/${activeExam.id}/answers`, "PUT", {
-        answers: examAnswers,
-      })
       const result = await learningApi<{
-        data: { receiptCode: string; score?: number }
-      }>(`/attempts/${activeExam.id}/submit`, "POST", {})
+        data?: { receiptCode?: string; score?: number; percentage?: number }
+        queued?: boolean
+      }>(`/attempts/${activeExam.id}/submit`, "POST", {
+        answers: examAnswers,
+        offlineCapturedAt: new Date().toISOString(),
+      })
+      if (result.queued) {
+        await saveOfflineExam({ userId, attemptId: activeExam.id, examId: activeExam.id, questions: activeExam.questions, deadlineAt: activeExam.deadlineAt, answers: examAnswers, updatedAt: new Date().toISOString(), status: "submitted" }).catch(() => {})
+        setActiveExam(null)
+        setExamAnswers({})
+        announce("Exam locked and submitted on this device. It will be marked automatically when your connection returns.")
+        return
+      }
+      await deleteOfflineExam(activeExam.id)
       setActiveExam(null)
       setExamAnswers({})
       announce(
-        result.data.score === undefined
-          ? `Exam submitted. Receipt ${result.data.receiptCode}.`
+        result.data?.score === undefined
+          ? `Exam submitted. ${result.data?.receiptCode ? "Receipt " + result.data.receiptCode : "Your result is being processed"}.`
           : `Exam submitted. Your released score is ${result.data.score}.`,
       )
     } catch (error) {
+      submitInFlight.current = false
       announce(
         error instanceof Error ? error.message : "Exam submission failed.",
       )
     }
   }
+
+  useEffect(() => {
+    if (!activeExam || role !== "farmer") return
+    const delay = new Date(activeExam.deadlineAt).getTime() - Date.now()
+    if (delay <= 0) { void submitExam(); return }
+    const timer = window.setTimeout(() => void submitExam(), delay)
+    return () => window.clearTimeout(timer)
+  }, [activeExam?.id, activeExam?.deadlineAt, examAnswers])
+
+  useEffect(() => {
+    const attemptId = activeExam?.id
+    if (!attemptId || role !== "farmer") return
+    return () => {
+      const latest = latestExamRef.current
+      const snapshot = latest.activeExam
+      if (!snapshot || snapshot.id !== attemptId || latest.userId !== userId || submitInFlight.current) return
+      submitInFlight.current = true
+      void saveOfflineExam({ userId, attemptId, examId: attemptId, questions: snapshot.questions, deadlineAt: snapshot.deadlineAt, answers: latest.examAnswers, updatedAt: new Date().toISOString(), status: "submitted" }).catch(() => {}).then(async () => {
+        const result = await learningApi<{ queued?: boolean }>(`/attempts/${attemptId}/submit`, "POST", { answers: latest.examAnswers, offlineCapturedAt: new Date().toISOString() })
+        if (!result.queued) await deleteOfflineExam(attemptId)
+      }).catch(() => { submitInFlight.current = false })
+    }
+  }, [activeExam?.id, role, userId])
+
+  useEffect(() => {
+    if (!activeExam || role !== "farmer") return
+    const closeAttempt = () => { void submitExam() }
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") closeAttempt()
+    }
+    document.addEventListener("visibilitychange", onVisibility)
+    window.addEventListener("pagehide", closeAttempt)
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility)
+      window.removeEventListener("pagehide", closeAttempt)
+    }
+  }, [activeExam?.id, role, examAnswers])
 
   const submitPracticeReport = async (event: FormEvent) => {
     event.preventDefault()
@@ -743,11 +848,28 @@ export function FarmerLearning({ role, announce }: LearningProps) {
               Only released exams in their open window appear here.
             </p>
             {activeExam ? (
-              <div className="mt-4 rounded-xl bg-emerald-50 p-4">
+              <div
+                className="mt-4 rounded-xl bg-emerald-50 p-4 select-none"
+                onCopy={(event) => event.preventDefault()}
+                onCut={(event) => event.preventDefault()}
+                onPaste={(event) => event.preventDefault()}
+                onDragStart={(event) => event.preventDefault()}
+                onContextMenu={(event) => event.preventDefault()}
+                onKeyDown={(event) => {
+                  if (event.key === "PrintScreen") {
+                    event.preventDefault()
+                    void submitExam()
+                    return
+                  }
+                  if ((event.ctrlKey || event.metaKey) && ["c", "x", "v", "p", "s"].includes(event.key.toLowerCase())) event.preventDefault()
+                }}
+                tabIndex={0}
+              >
                 <p className="text-xs font-semibold">
                   Attempt active · server deadline{" "}
                   {new Date(activeExam.deadlineAt).toLocaleTimeString()}
                 </p>
+                <p className="mt-1 text-xs text-emerald-800">Answers are encrypted on this device and synchronize for automatic marking when the connection returns. Leaving this examination submits it.</p>
                 {activeExam.questions.map((q, index) => (
                   <div
                     key={q._id}
@@ -756,38 +878,63 @@ export function FarmerLearning({ role, announce }: LearningProps) {
                     <p className="font-semibold">
                       {index + 1}. {q.prompt}
                     </p>
-                    {q.options?.length ? (
-                      q.options.map((option) => (
-                        <label
-                          key={option}
-                          className="mt-2 flex gap-2 rounded-lg border p-3 text-sm"
-                        >
-                          <input
-                            type="radio"
-                            name={`exam-${q._id}`}
-                            checked={examAnswers[q._id] === option}
-                            onChange={() => void saveExamAnswer(q._id, option)}
-                          />
-                          {option}
-                        </label>
-                      ))
+                    {q.type === "matching" ? (
+                      <div className="mt-3 space-y-2">
+                        {(q.leftItems || []).map((left) => (
+                          <label key={left} className="grid gap-2 text-sm sm:grid-cols-[1fr_1fr] sm:items-center">
+                            <span>{left}</span>
+                            <select
+                              className="rounded-lg border p-2.5"
+                              value={typeof examAnswers[q._id] === "object" && !Array.isArray(examAnswers[q._id]) ? (examAnswers[q._id] as Record<string, string>)[left] || "" : ""}
+                              onChange={(e) => void saveExamAnswer(q._id, { ...(typeof examAnswers[q._id] === "object" && !Array.isArray(examAnswers[q._id]) ? examAnswers[q._id] as Record<string, string> : {}), [left]: e.target.value })}
+                            >
+                              <option value="">Choose match</option>
+                              {(q.options || []).map((option) => <option key={option} value={option}>{option}</option>)}
+                            </select>
+                          </label>
+                        ))}
+                      </div>
+                    ) : q.type === "ordering" ? (
+                      <div className="mt-3 space-y-2">
+                        <p className="text-xs text-slate-500">Arrange the steps in the correct order using the arrows.</p>
+                        {(() => {
+                          const order = Array.isArray(examAnswers[q._id]) ? examAnswers[q._id] as string[] : (q.items || q.options || [])
+                          return order.map((item, itemIndex) => (
+                            <div key={item} className="flex items-center justify-between gap-2 rounded-lg border p-3 text-sm">
+                              <span>{itemIndex + 1}. {item}</span>
+                              <span className="flex gap-1">
+                                <button type="button" disabled={itemIndex === 0} aria-label="Move item up" className="rounded border px-2 py-1 disabled:opacity-30" onClick={() => { const next=[...order];[next[itemIndex-1],next[itemIndex]]=[next[itemIndex],next[itemIndex-1]];void saveExamAnswer(q._id,next) }}>↑</button>
+                                <button type="button" disabled={itemIndex === order.length-1} aria-label="Move item down" className="rounded border px-2 py-1 disabled:opacity-30" onClick={() => { const next=[...order];[next[itemIndex+1],next[itemIndex]]=[next[itemIndex],next[itemIndex+1]];void saveExamAnswer(q._id,next) }}>↓</button>
+                              </span>
+                            </div>
+                          ))
+                        })()}
+                      </div>
+                    ) : q.type === "multiple_choice" ? (
+                      <div className="mt-3 space-y-2">
+                        {(q.options || []).map((option) => {
+                          const selected = Array.isArray(examAnswers[q._id]) ? examAnswers[q._id] as string[] : []
+                          return <label key={option} className="flex gap-2 rounded-lg border p-3 text-sm"><input type="checkbox" checked={selected.includes(option)} onChange={(e) => void saveExamAnswer(q._id, e.target.checked ? [...selected, option] : selected.filter((value) => value !== option))} />{option}</label>
+                        })}
+                      </div>
+                    ) : q.type === "true_false" || q.options?.length ? (
+                      <div className="mt-3 space-y-2">
+                        {(q.options || ["True", "False"]).map((option) => (
+                          <label key={option} className="flex gap-2 rounded-lg border p-3 text-sm">
+                            <input type="radio" name={`exam-${q._id}`} checked={examAnswers[q._id] === option} onChange={() => void saveExamAnswer(q._id, option)} />
+                            {option}
+                          </label>
+                        ))}
+                      </div>
                     ) : (
-                      <textarea
-                        value={examAnswers[q._id] || ""}
-                        onChange={(e) =>
-                          void saveExamAnswer(q._id, e.target.value)
-                        }
-                        className="mt-2 w-full rounded-lg border p-3"
-                      />
+                      <textarea value={typeof examAnswers[q._id] === "string" ? examAnswers[q._id] as string : ""} onChange={(e) => void saveExamAnswer(q._id, e.target.value)} className="mt-2 w-full rounded-lg border p-3" />
                     )}
                   </div>
                 ))}
-                <button
-                  onClick={() => void submitExam()}
-                  className="mt-4 rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white"
-                >
-                  Submit attempt
-                </button>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button type="button" onClick={() => void submitExam()} className="rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white">Submit attempt</button>
+                  <button type="button" onClick={() => void submitExam()} className="rounded-lg border border-rose-300 bg-rose-50 px-4 py-2 font-semibold text-rose-800">Close & submit</button>
+                </div>
               </div>
             ) : (
               exams.map((exam) => (
@@ -817,6 +964,27 @@ export function FarmerLearning({ role, announce }: LearningProps) {
               </p>
             )}
           </section>
+          {role === "farmer" && examAttempts.length > 0 && (
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <h2 className="text-lg font-bold text-slate-900">My examination results</h2>
+              <p className="mt-1 text-xs text-slate-500">Marks are released automatically after the Worker receives and marks your submitted answers.</p>
+              <div className="mt-3 space-y-2">
+                {examAttempts.map((attempt) => (
+                  <article key={attempt.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 p-3">
+                    <div>
+                      <b className="text-sm text-slate-900">{attempt.examTitle || "Examination"}</b>
+                      <p className="text-xs text-slate-500">{String(attempt.stage || "district").toUpperCase()} stage · {attempt.submittedAt ? new Date(attempt.submittedAt).toLocaleString() : "Submitted"}{attempt.autoSubmitted ? " · Auto-submitted" : ""}</p>
+                      {attempt.stagePercentage !== undefined && <p className="mt-1 text-xs text-slate-500">Stage aggregate: {Number(attempt.stagePercentage).toFixed(1)}% · {attempt.stagePassed ? "Stage passed" : "Stage requirements not yet met"}</p>}
+                    </div>
+                    <div className="text-right">
+                      <b className="text-sm text-emerald-800">{attempt.status === "graded" ? `${Number(attempt.percentage ?? attempt.score ?? 0).toFixed(1)}%` : "Awaiting marking"}</b>
+                      <p className="text-xs text-slate-500">{attempt.status === "graded" ? (attempt.score !== undefined && attempt.score >= 70 ? "Passed" : "Not passed") : "Synchronizes when online"}</p>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
           <form
             onSubmit={submitPracticeReport}
             className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
@@ -1052,7 +1220,7 @@ export function FarmerLearning({ role, announce }: LearningProps) {
             </article>
           </section>
 
-          <SectorLearningTools announce={announce} />
+          <SectorLearningTools announce={announce} role={role === "farmer" ? "sector" : role} />
         </>
       )}
 

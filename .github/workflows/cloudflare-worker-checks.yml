@@ -27,6 +27,7 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npm run typecheck
+      - run: npm test
       - run: node scripts/integration-test.mjs
       - run: npx wrangler deploy --dry-run
       - name: Smoke test deployed Worker
@@ -48,3 +49,4 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npm run build
+      - run: node --check public/sw.js
