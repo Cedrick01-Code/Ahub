@@ -95,6 +95,7 @@ import "leaflet/dist/leaflet.css"
 import { operationsApi } from "./lib/operationsApi"
 import { PushNotificationControl, removePushSubscriptionOnLogout } from "./components/PushNotificationControl"
 import { API_BASE_URL } from "./lib/apiBase"
+import { clearOfflineExamAuthToken } from "./lib/offlineExamStore"
 
 interface Props {
   portal: string
@@ -4760,6 +4761,7 @@ export const PortalWorkspace: React.FC<Props> = ({ portal, onExit }) => {
     } catch {
       // Local sign-out must still complete when the API is unavailable.
     } finally {
+      await clearOfflineExamAuthToken().catch(() => {})
       localStorage.removeItem("ahub_token")
       localStorage.removeItem("ahub_user")
       sessionStorage.clear()
