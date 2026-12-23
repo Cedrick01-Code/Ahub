@@ -3523,8 +3523,8 @@ async function sendWelcomeEmail(env, user) {
     await sendEmail(env, {
       to: user.email,
       subject: "Welcome to AHub",
-      text: "Hello " + user.full_name + ",\n\nYour AHub " + user.portal + " account has been created. Verify your email using the separate Firebase verification message before signing in.\n\nAHub \u2014 Rwanda agriculture and marketplace platform.",
-      html: "<p>Hello " + String(user.full_name).replace(/[&<>"]/g, "") + ",</p><p>Your AHub " + user.portal + " account has been created. Verify your email using the separate Firebase verification message before signing in.</p><p>AHub \u2014 Rwanda agriculture and marketplace platform.</p>"
+      text: "Hello " + user.full_name + ",\n\nYour AHub " + user.portal + " account has been created. You can now sign in with your registered email and password.\n\nAHub \u2014 Rwanda agriculture and marketplace platform.",
+      html: "<p>Hello " + String(user.full_name).replace(/[&<>"]/g, "") + ",</p><p>Your AHub " + user.portal + " account has been created. You can now sign in with your registered email and password.</p><p>AHub \u2014 Rwanda agriculture and marketplace platform.</p>"
     });
     return true;
   } catch (error) {
@@ -3641,7 +3641,7 @@ async function handleAuth(request, env, pathname) {
     }
     const user = await env.DB.prepare("SELECT id,full_name,email,portal FROM users WHERE id=?").bind(userId).first();
     await sendWelcomeEmail(env, user);
-    return response({ message: identity.emailVerified ? "AHub account linked successfully." : "Account created. Verify the Firebase email message before signing in.", userId, portal, verificationRequired: !identity.emailVerified, emailVerified: identity.emailVerified }, 201);
+    return response({ message: "AHub account created successfully. You can sign in immediately.", userId, portal, verificationRequired: false, emailVerified: identity.emailVerified }, 201);
   }
   if (method === "POST" && pathname === "/api/auth/firebase/login") {
     const body = await jsonBody(request);
@@ -3652,21 +3652,20 @@ async function handleAuth(request, env, pathname) {
     } catch (error) {
       return bad(error.message || "Firebase sign-in could not be verified.", 401);
     }
-    if (!identity.emailVerified) return bad("Verify your email address using the Firebase verification link, then sign in again.", 403);
     const portal = clean(body.portal).toLowerCase();
     let user = await env.DB.prepare("SELECT * FROM users WHERE firebase_uid=? AND lower(email)=lower(?) AND portal=? LIMIT 1").bind(identity.uid, identity.email, portal).first();
     if (!user) {
       const legacy = await env.DB.prepare("SELECT * FROM users WHERE lower(email)=lower(?) AND portal=? AND (firebase_uid IS NULL OR firebase_uid='') LIMIT 1").bind(identity.email, portal).first();
       if (legacy) {
-        await env.DB.prepare("UPDATE users SET firebase_uid=?,email_verified=1,updated_at=? WHERE id=? AND (firebase_uid IS NULL OR firebase_uid='')").bind(identity.uid, now(), legacy.id).run();
-        user = { ...legacy, firebase_uid: identity.uid, email_verified: 1 };
+        await env.DB.prepare("UPDATE users SET firebase_uid=?,email_verified=?,updated_at=? WHERE id=? AND (firebase_uid IS NULL OR firebase_uid='')").bind(identity.uid, identity.emailVerified ? 1 : 0, now(), legacy.id).run();
+        user = { ...legacy, firebase_uid: identity.uid, email_verified: identity.emailVerified ? 1 : 0 };
       }
     }
     if (!user) return bad("Your Firebase account is not linked to this AHub portal. Complete registration first.", 404);
     if (user.status !== "active") return bad("This AHub account is not active.", 403);
     if (user.locked_until && new Date(user.locked_until).getTime() > Date.now()) return bad("This account is temporarily locked. Try again later.", 423);
-    await env.DB.prepare("UPDATE users SET email_verified=1,failed_login_attempts=0,locked_until=NULL,updated_at=? WHERE id=?").bind(now(), user.id).run();
-    const fresh = { ...user, email_verified: 1 };
+    await env.DB.prepare("UPDATE users SET email_verified=?,failed_login_attempts=0,locked_until=NULL,updated_at=? WHERE id=?").bind(identity.emailVerified ? 1 : 0, now(), user.id).run();
+    const fresh = { ...user, email_verified: identity.emailVerified ? 1 : 0 };
     return response(await issueSession(fresh, request, env));
   }
   if (method === "POST" && pathname === "/api/auth/firebase/password-reset") {
