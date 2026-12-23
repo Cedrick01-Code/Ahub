@@ -474,7 +474,7 @@ function ProtectedRoutes() {
           />
           <Route
             path="/sector/learning"
-            element={<FarmerCourses announce={() => {}} />}
+            element={<Navigate to="/sector/overview" replace />}
           />
           <Route
             path="/sector/announcements"
@@ -519,7 +519,7 @@ function ProtectedRoutes() {
           />
           <Route
             path="/district/learning"
-            element={<FarmerCourses announce={() => {}} />}
+            element={<Navigate to="/district/overview" replace />}
           />
           <Route
             path="/district/announcements"
@@ -569,7 +569,7 @@ function ProtectedRoutes() {
           />
           <Route
             path="/province/learning"
-            element={<FarmerCourses announce={() => {}} />}
+            element={<Navigate to="/province/overview" replace />}
           />
           <Route path="/province/exam-results" element={<ExamResultsPage />} />
           <Route
@@ -625,7 +625,7 @@ function ProtectedRoutes() {
           />
           <Route
             path="/rab/learning"
-            element={<FarmerCourses announce={() => {}} />}
+            element={<Navigate to="/rab/overview" replace />}
           />
           <Route
             path="/rab/account-requests"
