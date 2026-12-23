@@ -41,7 +41,13 @@ export interface FirebaseIdentity {
 }
 
 export async function firebaseRegister(email: string, password: string) {
-  return firebaseRequest<FirebaseIdentity>("accounts:signUp", { email: email.trim().toLowerCase(), password, returnSecureToken: true })
+  try {
+    return await firebaseRequest<FirebaseIdentity>("accounts:signUp", { email: email.trim().toLowerCase(), password, returnSecureToken: true })
+  } catch (error) {
+    // Allow a registration retry to link an existing Firebase identity to D1 after a network interruption.
+    if (error instanceof Error && error.message.includes("already exists")) return firebaseSignIn(email, password)
+    throw error
+  }
 }
 
 export async function firebaseSignIn(email: string, password: string) {
