@@ -4465,6 +4465,104 @@ function extractWorkersAIText(result) {
   return String(result?.response || result?.result?.response || result?.output_text || result?.text || "").trim();
 }
 __name(extractWorkersAIText, "extractWorkersAIText");
+function validateObjectiveQuestion(q) {
+  const type = String(q?.type || "single_choice"), options = Array.isArray(q?.options) ? q.options.map(String) : [], answer = q?.answerKey;
+  if (!String(q?.prompt || "").trim()) return "Every question needs a prompt.";
+  if (!Number.isFinite(Number(q?.marks)) || Number(q.marks) <= 0) return "Every question needs a positive mark value.";
+  if (type === "single_choice" || type === "true_false") {
+    if (options.length < (type === "true_false" ? 2 : 2) || typeof answer !== "string" || !options.includes(answer)) return "A single-choice or true/false question needs valid options and one correct option.";
+  } else if (type === "multiple_choice") {
+    if (options.length < 2 || !Array.isArray(answer) || !answer.length || answer.some((value) => !options.includes(String(value)))) return "A multiple-choice question needs options and an answer-key array.";
+  } else if (type === "matching") {
+    const pairs = Array.isArray(q.pairs) ? q.pairs : [], keys = answer && typeof answer === "object" && !Array.isArray(answer) ? Object.keys(answer) : [];
+    if (pairs.length < 2 || keys.length !== pairs.length || pairs.some((pair) => !pair.left || !pair.right || String(answer[pair.left]) !== String(pair.right))) return "A matching question needs at least two pairs and a complete answer-key map.";
+  } else if (type === "ordering") {
+    const items = Array.isArray(q.items) ? q.items.map(String) : [];
+    if (items.length < 2 || !Array.isArray(answer) || answer.length !== items.length || [...items].sort().some((value, index) => value !== [...answer].map(String).sort()[index])) return "An ordering question needs at least two items and a complete correct sequence.";
+  } else return "Unsupported objective question type: " + type;
+  return "";
+}
+__name(validateObjectiveQuestion, "validateObjectiveQuestion");
+function gradeExamAnswers(questions, answers = {}) {
+  let earned = 0, total = 0;
+  const norm = /* @__PURE__ */ __name((value) => String(value ?? "").trim().toLocaleLowerCase(), "norm");
+  const sameArray = /* @__PURE__ */ __name((a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && [...a].map(norm).sort().every((v, i) => v === [...b].map(norm).sort()[i]), "sameArray");
+  for (const q of questions || []) {
+    const marks = Math.max(0, Number(q.marks) || 1);
+    total += marks;
+    const submitted = answers[q._id] ?? answers[q.id];
+    const expected = q.answerKey ?? q.correctAnswer ?? null;
+    let correct = false;
+    if (q.type === "matching") {
+      if (submitted && expected && typeof submitted === "object" && typeof expected === "object" && !Array.isArray(submitted) && !Array.isArray(expected)) {
+        const keys = Object.keys(expected);
+        correct = keys.length > 0 && keys.every((key) => norm(submitted[key]) === norm(expected[key]));
+      }
+    } else if (["ordering", "sort"].includes(q.type)) {
+      correct = Array.isArray(submitted) && Array.isArray(expected) && submitted.length === expected.length && submitted.every((v, i) => norm(v) === norm(expected[i]));
+    } else if (["multiple_choice", "multi_select"].includes(q.type)) {
+      correct = sameArray(submitted, Array.isArray(expected) ? expected : []);
+    } else if (Array.isArray(expected)) {
+      correct = sameArray(submitted, expected);
+    } else if (expected !== null && expected !== void 0) {
+      correct = norm(submitted) === norm(expected);
+    }
+    if (correct) earned += marks;
+  }
+  return { earned, total, percentage: total ? Math.round(earned / total * 1e4) / 100 : 0 };
+}
+__name(gradeExamAnswers, "gradeExamAnswers");
+function extractJsonObject(text) {
+  const source = String(text || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  const start = source.indexOf("{"), end = source.lastIndexOf("}");
+  if (start < 0 || end <= start) throw new Error("AI did not return a valid question-template object.");
+  return JSON.parse(source.slice(start, end + 1));
+}
+__name(extractJsonObject, "extractJsonObject");
+async function generateExamQuestionTemplates(env, notes, title = "Agricultural examination") {
+  const source = String(notes || "").trim();
+  if (source.length < 80) throw new Error("Provide at least 80 characters of study notes so the AI can create reliable questions.");
+  if (source.length > 24e3) throw new Error("Study notes are too long. Keep them under 24,000 characters.");
+  const prompt = ['Create exactly five distinct question templates using ONLY the supplied notes. Return strict JSON only. Schema: {"templates":[{"id":"mcq","title":"Multiple choice","questions":[{"prompt":"...","type":"single_choice","options":["...","..."],"answerKey":"exact option","marks":1,"explanation":"..."}]}]}.', "Required template IDs and types: mcq (five single_choice questions); multiple (five multiple_choice questions, answerKey array of exact option strings); true-false (five true_false questions, options True/False); matching (five matching questions with pairs [{left,right}], options as right-side choices, answerKey object mapping each left string to its right string); ordering (five ordering questions with items, options as shuffled display items, answerKey as correct ordered array).", "Make questions unambiguous, varied and factual. Answer keys must be supported by the notes. Do not add facts absent from the notes. Each question is worth 1 mark. Exam title: " + String(title).slice(0, 160) + ". Study notes:\n" + source].join("\n\n");
+  let raw = "", geminiFailure = "";
+  if (env.GEMINI_API_KEY) {
+    try {
+      const model = String(env.GEMINI_MODEL || "gemini-2.5-flash").trim();
+      const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY);
+      const response2 = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { temperature: 0.25, responseMimeType: "application/json", maxOutputTokens: 7e3 } }), signal: AbortSignal.timeout(45e3) });
+      const result = await response2.json().catch(() => ({}));
+      raw = (result.candidates || []).flatMap((x) => x.content?.parts || []).map((x) => x.text || "").join("\n");
+      if (!response2.ok || !raw) throw new Error(String(result.error?.message || "Gemini question generation failed."));
+    } catch (error) {
+      geminiFailure = String(error?.message || error);
+      if (!env.AI) throw new Error(geminiFailure);
+      console.error("AHub exam template Gemini provider unavailable; trying Workers AI:", geminiFailure);
+    }
+  }
+  if (!raw && env.AI) {
+    const result = await env.AI.run(String(env.AI_EXAM_MODEL || "@cf/meta/llama-3.1-8b-instruct"), { messages: [{ role: "system", content: "You generate accurate exam questions and return strict JSON only." }, { role: "user", content: prompt }], max_tokens: 7e3, temperature: 0.25 });
+    raw = extractWorkersAIText(result);
+  }
+  if (!raw) throw new Error(geminiFailure || "Exam question AI is not configured. Add GEMINI_API_KEY or enable the Cloudflare Workers AI binding.");
+  const parsed = extractJsonObject(raw);
+  if (!Array.isArray(parsed.templates) || parsed.templates.length !== 5) throw new Error("AI must return exactly five question templates.");
+  const required = ["mcq", "multiple", "true-false", "matching", "ordering"];
+  const templates = required.map((id2) => {
+    const template = parsed.templates.find((x) => x.id === id2);
+    if (!template || !Array.isArray(template.questions) || template.questions.length < 3) throw new Error("AI returned an incomplete " + id2 + " template.");
+    const type = { mcq: "single_choice", multiple: "multiple_choice", "true-false": "true_false", matching: "matching", ordering: "ordering" }[id2];
+    const questions = template.questions.slice(0, 10).map((q) => {
+      if (!String(q.prompt || "").trim() || q.answerKey === void 0 || q.answerKey === null) throw new Error("AI returned an incomplete question in " + id2 + ".");
+      const normalized = { _id: uid2(), prompt: String(q.prompt).slice(0, 1200), type, options: Array.isArray(q.options) ? q.options.map(String).slice(0, 12) : [], items: Array.isArray(q.items) ? q.items.map(String).slice(0, 12) : [], pairs: Array.isArray(q.pairs) ? q.pairs.slice(0, 12) : [], answerKey: q.answerKey, marks: Math.max(1, Number(q.marks) || 1), explanation: String(q.explanation || "").slice(0, 1e3) };
+      const invalid = validateObjectiveQuestion(normalized);
+      if (invalid) throw new Error("AI generated an invalid " + id2 + " question: " + invalid);
+      return normalized;
+    });
+    return { id: id2, title: String(template.title || id2), description: String(template.description || ""), questions };
+  });
+  return { templates, generatedAt: stamp2(), sourceLength: source.length };
+}
+__name(generateExamQuestionTemplates, "generateExamQuestionTemplates");
 async function generateAHubAssistantResponse(env, messages) {
   const history = cleanHistory(messages);
   if (!history.length) throw new Error("Please enter a question for AHub.");
@@ -4549,7 +4647,7 @@ var routes = [
   [/^\/api\/operations\/(plots|products|orders|favorites|issues|vet-visits|problems|visits|tasks|announcements|notifications|push-subscriptions|assistant|weather|dashboard)(?:\/([^/]+))?(?:\/(activities|messages|status|arrangement|soldout|read|unread|publish|archive|acknowledge|seen|acks|complete|snooze|review|history))?$/, "operations", ["farmer", "customer", "sector", "district", "province", "rab"]],
   [/^\/api\/(veterinary\/cases|audit-events)(?:\/([^/]+))?$/, "governance", ["farmer", "sector", "district", "province", "rab", "nsg"]],
   [/^\/api\/sector\/(overview|farmers|crop-plots|livestock-units|inspections|reports)(?:\/([^/]+))?(?:\/(.*))?$/, "sector", ["sector", "district", "province", "rab", "farmer"]],
-  [/^\/api\/learning\/(courses|assignments|notifications|submissions|exams|attempts|practice-reports|review-queue)(?:\/([^/]+))?(?:\/(.*))?$/, "learning", ["farmer", "sector", "rab"]],
+  [/^\/api\/learning\/(courses|assignments|notifications|submissions|exams|attempts|practice-reports|review-queue)(?:\/([^/]+))?(?:\/(.*))?$/, "learning", ["farmer", "sector", "district", "province", "rab"]],
   [/^\/api\/nsg\/(overview|users|events|incidents|audit-logs|sessions|alerts|policies|authentication|system-health|backups|reports)(?:\/([^/]+))?(?:\/(.*))?$/, "nsg", ["nsg"]],
   [/^\/api\/workflows\/(market\/demand|contacts|conversations|veterinary\/cases|veterinary\/visits|veterinary\/campaigns|prices|deliveries|admin\/regions|admin\/officers|admin\/catalog|admin\/programs|admin\/reports|audit\/events)(?:\/([^/]+))?(?:\/(.*))?$/, "workflows", ["farmer", "customer", "sector", "district", "province", "rab", "nsg"]]
 ];
@@ -5184,8 +5282,8 @@ async function handleData(request, env, user, path) {
       }
     }
     if (resource === "review-queue" && method === "GET" && user.portal === "rab") {
-      const rows = await env.DB.prepare("SELECT * FROM learning_courses WHERE status='pending_review' ORDER BY updated_at ASC").all();
-      return json2({ data: (rows.results || []).map((x) => ({ ...x, ...parse3(x.data_json) })) });
+      const [courseRows, examRows] = await Promise.all([env.DB.prepare("SELECT * FROM learning_courses WHERE status='pending_review' ORDER BY updated_at ASC").all(), env.DB.prepare("SELECT * FROM learning_exams WHERE status='pending_review' ORDER BY updated_at ASC").all()]);
+      return json2({ data: { courses: (courseRows.results || []).map((x) => ({ ...x, _id: x.id, ...parse3(x.data_json), ownerSectorId: x.owner_sector_id || parse3(x.data_json).ownerSectorId || "" })), exams: (examRows.results || []).map((x) => ({ ...x, _id: x.id, ...parse3(x.data_json), ownerSectorId: x.owner_sector_id || parse3(x.data_json).ownerSectorId || "" })) } });
     }
     if (resource === "assignments") {
       if (method === "POST" && !id2 && user.portal === "sector") {
@@ -5227,57 +5325,227 @@ async function handleData(request, env, user, path) {
     }
     if (resource === "exams") {
       if (method === "GET" && !id2) {
-        const rows = await env.DB.prepare("SELECT * FROM learning_exams WHERE status='published' OR owner_id=? ORDER BY created_at DESC").bind(user.id).all();
-        return json2({ data: (rows.results || []).map((x) => ({ ...x, ...parse3(x.data_json) })) });
+        const rows = await env.DB.prepare("SELECT e.*,u.province AS owner_province,u.district AS owner_district FROM learning_exams e LEFT JOIN users u ON u.id=e.owner_id WHERE e.status='published' OR e.owner_id=? ORDER BY e.created_at DESC").bind(user.id).all();
+        const visible = (rows.results || []).filter((x) => {
+          if (!["farmer", "sector"].includes(user.portal)) return x.owner_id === user.id || user.portal === "rab";
+          const d = parse3(x.data_json), stage = String(d.stage || "district").toLowerCase();
+          if (stage === "rab") return true;
+          if (stage === "province") return !!user.province && String(x.owner_province || "") === String(user.province);
+          return !!user.province && !!user.district && String(x.owner_province || "") === String(user.province) && String(x.owner_district || "") === String(user.district);
+        });
+        const mapped = visible.map((x) => {
+          const d = parse3(x.data_json);
+          return { _id: x.id, id: x.id, title: d.examPoolTitle || d.title || "Examination", templateTitle: d.templateTitle || "", reviewNote: d.reviewNote || "", examPoolId: d.examPoolId || x.id, type: d.type || "exam", stage: d.stage || "district", status: x.status, timeLimitMinutes: Number(d.timeLimitMinutes || d.durationMinutes || 30), releaseAt: d.releaseAt || d.releaseDate || d.openAt || null, expiryAt: d.expiryAt || d.expiryDate || d.closeAt || null, passMark: 70, questionCount: Array.isArray(d.questions) ? d.questions.length : 0, questions: Array.isArray(d.questions) ? d.questions.map((q, i) => ({ _id: String(q._id || q.id || "q" + i), prompt: String(q.prompt || q.question || ""), type: String(q.type || "single_choice"), marks: Number(q.marks) || 1 })) : [], maxAttempts: Number(d.retakePolicy?.enabled === false ? 1 : d.retakePolicy?.maxAttempts ?? d.maxAttempts ?? 1), retakePolicy: d.retakePolicy || { enabled: false, maxAttempts: 1 } };
+        });
+        if (!["farmer", "sector"].includes(user.portal)) return json2({ data: mapped });
+        const pools = /* @__PURE__ */ new Map();
+        for (const item of mapped) {
+          const key2 = item.examPoolId, existing = pools.get(key2);
+          if (existing) {
+            existing.variantCount = (existing.variantCount || 1) + 1;
+          } else pools.set(key2, { ...item, _id: key2, id: key2, variantCount: 1 });
+        }
+        return json2({ data: [...pools.values()] });
       }
-      if (method === "POST" && !id2 && user.portal === "sector") {
-        const key2 = uid2(), time = stamp2();
-        await env.DB.prepare("INSERT INTO learning_exams(id,owner_id,status,data_json,created_at,updated_at) VALUES(?,?,'draft',?,?,?)").bind(key2, user.id, JSON.stringify(payload), time, time).run();
-        return json2({ data: { id: key2, ...payload, status: "draft" } }, 201);
+      if (id2 === "generate-templates" && method === "POST" && ["district", "province", "rab"].includes(user.portal)) {
+        try {
+          const generated = await generateExamQuestionTemplates(env, payload.notes, payload.title);
+          return json2({ data: generated });
+        } catch (error) {
+          return fail2(String(error?.message || "AI could not generate examination templates."), 503);
+        }
       }
-      if (id2 && action === "submit-review" && method === "POST" && user.portal === "sector") {
-        const result = await env.DB.prepare("UPDATE learning_exams SET status='pending_review',updated_at=? WHERE id=? AND owner_id=?").bind(stamp2(), id2, user.id).run();
-        if (!result.meta?.changes) return fail2("Exam not found.", 404);
+      if (method === "POST" && !id2 && ["district", "province", "rab"].includes(user.portal)) {
+        if (!String(payload.title || "").trim() || !Array.isArray(payload.questions) || !payload.questions.length || payload.questions.length > 100) return fail2("Exam title and between one and 100 approved questions are required.");
+        for (const question of payload.questions) {
+          const invalid = validateObjectiveQuestion(question);
+          if (invalid) return fail2(invalid);
+        }
+        const duration = Number(payload.timeLimitMinutes || 30);
+        if (!Number.isInteger(duration) || duration < 1 || duration > 300) return fail2("Examination duration must be between 1 and 300 minutes.");
+        const release = payload.releaseAt ? new Date(payload.releaseAt).getTime() : null, expiry = payload.expiryAt ? new Date(payload.expiryAt).getTime() : null;
+        if (release !== null && !Number.isFinite(release) || expiry !== null && !Number.isFinite(expiry) || release !== null && expiry !== null && expiry <= release) return fail2("Set valid examination release and expiry dates; expiry must be after release.");
+        const key2 = uid2(), time = stamp2(), stage = user.portal;
+        const status = stage === "rab" ? "published" : "draft";
+        const data = { ...payload, stage, passMark: 70, ownerSectorId: user.sector || user.district || user.province || "national", required: payload.required !== false, shuffleQuestions: payload.shuffleQuestions !== false, shuffleOptions: payload.shuffleOptions !== false, retakePolicy: payload.retakePolicy || { enabled: false, maxAttempts: 1, scoring: "best" } };
+        await env.DB.prepare("INSERT INTO learning_exams(id,owner_id,status,data_json,created_at,updated_at) VALUES(?,?,?,?,?,?)").bind(key2, user.id, status, JSON.stringify(data), time, time).run();
+        return json2({ data: { id: key2, _id: key2, ...data, status } }, 201);
+      }
+      if (id2 && action === "submit-review" && method === "POST" && ["sector", "district", "province"].includes(user.portal)) {
+        const result = await env.DB.prepare("UPDATE learning_exams SET status='pending_review',updated_at=? WHERE id=? AND owner_id=? AND status='draft'").bind(stamp2(), id2, user.id).run();
+        if (!result.meta?.changes) return fail2("Exam not found or already submitted for review.", 404);
         return json2({ data: { id: id2, status: "pending_review" } });
       }
       if (id2 && action === "review" && method === "POST" && user.portal === "rab") {
-        const status = payload.decision === "approved" ? "published" : "rejected";
-        const result = await env.DB.prepare("UPDATE learning_exams SET status=?,updated_at=? WHERE id=? AND status='pending_review'").bind(status, stamp2(), id2).run();
-        if (!result.meta?.changes) return fail2("Exam review request not found.", 404);
-        return json2({ data: { id: id2, status } });
+        if (!["approve", "return"].includes(payload.decision)) return fail2("Review decision must be approve or return.");
+        const row = await env.DB.prepare("SELECT * FROM learning_exams WHERE id=? AND status='pending_review'").bind(id2).first();
+        if (!row) return fail2("Exam review request not found.", 404);
+        const status = payload.decision === "approve" ? "published" : "draft", data = parse3(row.data_json);
+        if (status === "draft") data.reviewNote = String(payload.reason || payload.note || "Please revise this examination.").slice(0, 1200);
+        else delete data.reviewNote;
+        await env.DB.prepare("UPDATE learning_exams SET status=?,data_json=?,updated_at=? WHERE id=? AND status='pending_review'").bind(status, JSON.stringify(data), stamp2(), id2).run();
+        return json2({ data: { id: id2, status, reviewNote: data.reviewNote || "" } });
       }
       if (id2 && action === "start" && method === "POST" && user.portal === "farmer") {
-        const exam = await env.DB.prepare("SELECT * FROM learning_exams WHERE id=? AND status='published'").bind(id2).first();
-        if (!exam) return fail2("Published exam not found.", 404);
-        const attemptId = uid2(), time = stamp2();
-        await env.DB.prepare("INSERT INTO learning_attempts(id,user_id,exam_id,status,data_json,created_at,updated_at) VALUES(?,?,?,'in_progress','{}',?,?)").bind(attemptId, user.id, id2, time, time).run();
-        return json2({ data: { id: attemptId, examId: id2, status: "in_progress" } }, 201);
+        const variantRows = await env.DB.prepare("SELECT * FROM learning_exams WHERE status='published' AND (id=? OR json_extract(data_json,'$.examPoolId')=?)").bind(id2, id2).all();
+        const variants = variantRows.results || [];
+        if (!variants.length) return fail2("Published exam not found.", 404);
+        const chosenIndex = crypto.getRandomValues(new Uint32Array(1))[0] % variants.length, exam = variants[chosenIndex];
+        const config = parse3(exam.data_json), examPoolId = String(config.examPoolId || exam.id), now2 = Date.now(), releaseAt = config.releaseAt || config.releaseDate || config.openAt, expiryAt = config.expiryAt || config.expiryDate || config.closeAt;
+        if (releaseAt && now2 < new Date(releaseAt).getTime()) return fail2("This examination has not opened yet.", 403);
+        if (expiryAt && now2 > new Date(expiryAt).getTime()) return fail2("The examination window has expired.", 403);
+        const active = await env.DB.prepare("SELECT t.* FROM learning_attempts t JOIN learning_exams e ON e.id=t.exam_id WHERE t.user_id=? AND t.status='in_progress' AND (t.exam_id=? OR json_extract(e.data_json,'$.examPoolId')=?) ORDER BY t.created_at DESC LIMIT 1").bind(user.id, id2, examPoolId).first();
+        if (active) {
+          const saved = parse3(active.data_json), deadline = new Date(saved.deadlineAt || active.created_at).getTime();
+          if (now2 >= deadline) {
+            const graded = gradeExamAnswers(saved.keys || [], saved.answers || {}), completedAt = stamp2(), result = { ...saved, ...graded, score: graded.percentage, marksEarned: graded.earned, totalMarks: graded.total, percentage: graded.percentage, passed: graded.percentage >= Number(saved.passMark || 70), autoSubmitted: true, completedAt };
+            await env.DB.prepare("UPDATE learning_attempts SET status='graded',data_json=?,updated_at=? WHERE id=? AND status='in_progress'").bind(JSON.stringify(result), completedAt, active.id).run();
+            return json2({ data: { id: active.id, status: "graded", percentage: graded.percentage, score: graded.percentage, autoSubmitted: true } });
+          }
+          return json2({ data: { id: active.id, examId: id2, status: "in_progress", questions: saved.questionSnapshot || [], answers: saved.answers || {}, startedAt: saved.startedAt, deadlineAt: saved.deadlineAt, serverNow: stamp2(), offlineAllowed: true }, resumed: true });
+        }
+        const policy = config.retakePolicy || {}, retakeEnabled = policy.enabled === true || !("enabled" in policy) && Number(config.maxAttempts ?? 1) === 0;
+        const maxAttempts = retakeEnabled ? Number(policy.maxAttempts ?? config.maxAttempts ?? 0) : 1;
+        const prior = await env.DB.prepare("SELECT COUNT(*) AS n,MAX(t.created_at) AS last_at FROM learning_attempts t JOIN learning_exams e ON e.id=t.exam_id WHERE t.user_id=? AND (t.exam_id=? OR json_extract(e.data_json,'$.examPoolId')=?)").bind(user.id, id2, examPoolId).first();
+        if (maxAttempts > 0 && Number(prior?.n || 0) >= maxAttempts) return fail2("You have used all permitted attempts.", 409);
+        const waitHours = Math.max(0, Number(policy.waitHours || config.retakeWaitHours || 0));
+        if (Number(prior?.n || 0) > 0 && waitHours > 0 && Date.now() - new Date(prior.last_at).getTime() < waitHours * 36e5) return fail2("Your retake waiting period has not ended.", 409);
+        const stage = String(config.stage || "district").toLowerCase();
+        if (!["district", "province", "rab"].includes(stage)) return fail2("Invalid examination stage.");
+        if (stage !== "district") {
+          const requiredStage = stage === "province" ? "district" : "province";
+          const priorRows = await env.DB.prepare("SELECT t.exam_id,t.data_json,e.data_json AS exam_json FROM learning_attempts t JOIN learning_exams e ON e.id=t.exam_id WHERE t.user_id=? AND t.status='graded'").bind(user.id).all();
+          const best = /* @__PURE__ */ new Map();
+          for (const priorAttempt of priorRows.results || []) {
+            const resultData = parse3(priorAttempt.data_json), examData = parse3(priorAttempt.exam_json);
+            if (String(resultData.stage || examData.stage || "district").toLowerCase() !== requiredStage) continue;
+            const key2 = String(examData.examPoolId || priorAttempt.exam_id), earned2 = Number(resultData.marksEarned ?? resultData.earned ?? 0), total2 = Number(resultData.totalMarks ?? resultData.total ?? 0), old = best.get(key2);
+            if (!old || earned2 / Math.max(1, total2) > old.earned / Math.max(1, old.total)) best.set(key2, { earned: earned2, total: total2 });
+          }
+          const requiredRows = await env.DB.prepare("SELECT e.id,e.data_json,u.province,u.district FROM learning_exams e LEFT JOIN users u ON u.id=e.owner_id WHERE e.status='published'").all();
+          const requiredIds = [...new Set((requiredRows.results || []).filter((item) => {
+            const examData = parse3(item.data_json);
+            if (String(examData.stage || "district").toLowerCase() !== requiredStage || examData.required === false) return false;
+            if (requiredStage === "district") return String(item.province || "") === String(user.province || "") && String(item.district || "") === String(user.district || "");
+            if (requiredStage === "province") return String(item.province || "") === String(user.province || "");
+            return true;
+          }).map((item) => String(parse3(item.data_json).examPoolId || item.id)))];
+          if (!requiredIds.length || requiredIds.some((examId) => !best.has(examId))) return fail2("Complete all required " + requiredStage + " examinations before progressing to the next stage.", 403);
+          let earned = 0, total = 0;
+          for (const item of best.values()) {
+            earned += item.earned;
+            total += item.total;
+          }
+          if (!total || earned / total * 100 < 70) return fail2("You must pass the " + requiredStage + " stage with at least 70% across the best attempt for each required exam before starting this stage.", 403);
+        }
+        const duration = Math.max(1, Number(config.timeLimitMinutes || config.durationMinutes || 30)), attemptId = uid2(), startedAt = new Date(now2).toISOString(), deadlineAt = new Date(now2 + duration * 6e4).toISOString();
+        const source = Array.isArray(config.questions) ? config.questions : [];
+        if (!source.length) return fail2("This examination has no questions.", 409);
+        const shuffle = /* @__PURE__ */ __name((items) => {
+          const values = [...items || []];
+          for (let i = values.length - 1; i > 0; i--) {
+            const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1);
+            [values[i], values[j]] = [values[j], values[i]];
+          }
+          return values;
+        }, "shuffle");
+        const keys = source.map((q, i) => ({ _id: String(q._id || q.id || "q" + i), type: String(q.type || "single_choice"), answerKey: q.answerKey ?? q.correctAnswer ?? q.correctAnswers ?? null, marks: Math.max(0, Number(q.marks) || 1) }));
+        const questions = shuffle(source.map((q, i) => {
+          const base = { _id: String(q._id || q.id || "q" + i), prompt: String(q.prompt || q.question || ""), type: String(q.type || "single_choice"), marks: Math.max(0, Number(q.marks) || 1) };
+          if (base.type === "matching") {
+            const pairs = Array.isArray(q.pairs) ? q.pairs : [];
+            return { ...base, leftItems: shuffle(pairs.map((x) => String(x.left || ""))), options: shuffle(pairs.map((x) => String(x.right || ""))) };
+          }
+          if (base.type === "ordering") {
+            const items = shuffle(Array.isArray(q.items) ? q.items : q.options || []);
+            return { ...base, items, options: items };
+          }
+          return { ...base, options: config.shuffleOptions === false ? q.options || [] : shuffle(q.options || []) };
+        }));
+        const snapshot = { answers: {}, keys, questionSnapshot: questions, startedAt, deadlineAt, stage, passMark: 70, examTitle: exam.title || config.title || "Examination", autoSubmitted: false };
+        await env.DB.prepare("INSERT INTO learning_attempts(id,user_id,exam_id,status,data_json,created_at,updated_at) VALUES(?,?,?,'in_progress',?,?,?)").bind(attemptId, user.id, exam.id, JSON.stringify(snapshot), startedAt, startedAt).run();
+        return json2({ data: { id: attemptId, examId: id2, status: "in_progress", questions, startedAt, deadlineAt, serverNow: startedAt, offlineAllowed: true } }, 201);
       }
     }
     if (resource === "attempts") {
       if (method === "GET") {
-        const rows = user.portal === "farmer" ? await env.DB.prepare("SELECT * FROM learning_attempts WHERE user_id=? ORDER BY created_at DESC").bind(user.id).all() : await env.DB.prepare("SELECT t.* FROM learning_attempts t JOIN learning_exams e ON e.id=t.exam_id WHERE e.owner_id=? ORDER BY t.created_at DESC").bind(user.id).all();
-        return json2({ data: (rows.results || []).map((x) => ({ ...x, ...parse3(x.data_json) })) });
+        let rows;
+        if (user.portal === "farmer") {
+          rows = await env.DB.prepare("SELECT t.*,json_extract(e.data_json,'$.title') AS exam_title FROM learning_attempts t JOIN learning_exams e ON e.id=t.exam_id WHERE t.user_id=? ORDER BY t.created_at DESC").bind(user.id).all();
+        } else if (user.portal === "sector") {
+          const scoped = regionScope(user, "u.");
+          rows = await env.DB.prepare("SELECT t.*,json_extract(e.data_json,'$.title') AS exam_title,u.full_name AS farmer_name,u.province,u.district,u.sector FROM learning_attempts t JOIN learning_exams e ON e.id=t.exam_id JOIN users u ON u.id=t.user_id WHERE u.portal='farmer' AND " + scoped.sql + " ORDER BY t.created_at DESC LIMIT 1000").bind(...scoped.params).all();
+        } else if (["sector", "district", "province"].includes(user.portal)) {
+          const scoped = regionScope(user, "u.");
+          rows = await env.DB.prepare("SELECT t.*,json_extract(e.data_json,'$.title') AS exam_title,u.full_name AS farmer_name,u.province,u.district,u.sector FROM learning_attempts t JOIN learning_exams e ON e.id=t.exam_id JOIN users u ON u.id=t.user_id WHERE u.portal='farmer' AND " + scoped.sql + " ORDER BY t.created_at DESC LIMIT 2000").bind(...scoped.params).all();
+        } else if (user.portal === "rab") {
+          rows = await env.DB.prepare("SELECT t.*,json_extract(e.data_json,'$.title') AS exam_title,u.full_name AS farmer_name,u.province,u.district,u.sector FROM learning_attempts t JOIN learning_exams e ON e.id=t.exam_id JOIN users u ON u.id=t.user_id ORDER BY t.created_at DESC LIMIT 5000").all();
+        } else return fail2("This portal cannot view exam attempts.", 403);
+        return json2({ data: (rows.results || []).map((x) => {
+          const d = parse3(x.data_json);
+          return { id: x.id, _id: x.id, examId: x.exam_id, examTitle: x.exam_title || "", status: x.status, score: d.score ?? d.percentage ?? d.grade ?? null, percentage: d.percentage ?? d.score ?? null, marksEarned: d.marksEarned ?? d.earned ?? null, totalMarks: d.totalMarks ?? d.total ?? null, stage: d.stage || void 0, stagePercentage: d.stagePercentage ?? null, stagePassed: d.stagePassed ?? null, answers: user.portal === "farmer" ? d.answers : void 0, farmerId: x.user_id, farmerName: x.farmer_name || void 0, province: x.province || void 0, district: x.district || void 0, sector: x.sector || void 0, submittedAt: x.submitted_at || d.completedAt || x.updated_at, autoSubmitted: !!d.autoSubmitted, feedback: d.feedback || "" };
+        }) });
       }
       if (id2 && action === "answers" && method === "PUT" && user.portal === "farmer") {
         const row = await env.DB.prepare("SELECT * FROM learning_attempts WHERE id=? AND user_id=? AND status='in_progress'").bind(id2, user.id).first();
         if (!row) return fail2("Active attempt not found.", 404);
-        const next = { ...parse3(row.data_json), answers: payload.answers ?? payload };
-        await env.DB.prepare("UPDATE learning_attempts SET data_json=?,updated_at=? WHERE id=?").bind(JSON.stringify(next), stamp2(), id2).run();
-        return json2({ data: { id: id2, ...next, status: "in_progress" } });
+        const current = parse3(row.data_json), deadline = new Date(current.deadlineAt || row.created_at).getTime();
+        if (Number.isFinite(deadline) && Date.now() > deadline) return fail2("The examination deadline has passed. Submit the locally saved attempt for marking.", 409);
+        const incoming = payload.answers ?? payload;
+        if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) return fail2("Answers must be an object keyed by question ID.");
+        const allowed = new Set((current.keys || []).map((q) => String(q._id)));
+        if (Object.keys(incoming).some((key2) => !allowed.has(key2))) return fail2("Answers contain an unknown question.");
+        const next = { ...current, answers: incoming, lastSavedAt: stamp2() };
+        await env.DB.prepare("UPDATE learning_attempts SET data_json=?,updated_at=? WHERE id=? AND user_id=? AND status='in_progress'").bind(JSON.stringify(next), stamp2(), id2, user.id).run();
+        return json2({ data: { id: id2, status: "in_progress", lastSavedAt: next.lastSavedAt } });
       }
       if (id2 && action === "submit" && method === "POST" && user.portal === "farmer") {
-        const result = await env.DB.prepare("UPDATE learning_attempts SET status='submitted',updated_at=? WHERE id=? AND user_id=? AND status='in_progress'").bind(stamp2(), id2, user.id).run();
-        if (!result.meta?.changes) return fail2("Active attempt not found.", 404);
-        return json2({ data: { id: id2, status: "submitted" } });
-      }
-      if (id2 && action === "grade" && method === "PATCH" && user.portal === "sector") {
-        const row = await env.DB.prepare("SELECT t.* FROM learning_attempts t JOIN learning_exams e ON e.id=t.exam_id WHERE t.id=? AND e.owner_id=?").bind(id2, user.id).first();
+        const row = await env.DB.prepare("SELECT * FROM learning_attempts WHERE id=? AND user_id=?").bind(id2, user.id).first();
         if (!row) return fail2("Attempt not found.", 404);
-        const next = { ...parse3(row.data_json), grade: payload.grade, feedback: payload.feedback || "" };
-        await env.DB.prepare("UPDATE learning_attempts SET status='graded',data_json=?,updated_at=? WHERE id=?").bind(JSON.stringify(next), stamp2(), id2).run();
-        return json2({ data: { id: id2, ...next, status: "graded" } });
+        if (row.status !== "in_progress") {
+          const saved2 = parse3(row.data_json);
+          return json2({ data: { id: id2, status: row.status, score: saved2.score, percentage: saved2.percentage, alreadySubmitted: true } });
+        }
+        const saved = parse3(row.data_json), incoming = payload.answers ?? saved.answers ?? {};
+        if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) return fail2("Answers must be an object keyed by question ID.");
+        const allowed = new Set((saved.keys || []).map((q) => String(q._id)));
+        if (Object.keys(incoming).some((key2) => !allowed.has(key2))) return fail2("Answers contain an unknown question.");
+        const answers = incoming, graded = gradeExamAnswers(saved.keys || [], answers), deadline = new Date(saved.deadlineAt || row.created_at).getTime(), autoSubmitted = Number.isFinite(deadline) && Date.now() > deadline;
+        const completedAt = stamp2(), next = { ...saved, answers, ...graded, score: graded.percentage, marksEarned: graded.earned, totalMarks: graded.total, percentage: graded.percentage, passed: graded.percentage >= 70, completedAt, autoSubmitted };
+        const result = await env.DB.prepare("UPDATE learning_attempts SET status='graded',data_json=?,updated_at=? WHERE id=? AND user_id=? AND status='in_progress'").bind(JSON.stringify(next), completedAt, id2, user.id).run();
+        if (!result.meta?.changes) return fail2("Attempt was already submitted.", 409);
+        const stageRows = await env.DB.prepare("SELECT t.exam_id,t.data_json,e.data_json AS exam_json FROM learning_attempts t JOIN learning_exams e ON e.id=t.exam_id WHERE t.user_id=? AND t.status='graded'").bind(user.id).all();
+        const best = /* @__PURE__ */ new Map();
+        for (const item of stageRows.results || []) {
+          const attemptData = parse3(item.data_json), examData = parse3(item.exam_json);
+          if (String(attemptData.stage || examData.stage || "district").toLowerCase() !== String(saved.stage || "district").toLowerCase()) continue;
+          const key2 = String(examData.examPoolId || item.exam_id), earned = Number(attemptData.marksEarned ?? attemptData.earned ?? 0), total = Number(attemptData.totalMarks ?? attemptData.total ?? 0), old = best.get(key2);
+          if (!old || earned / Math.max(1, total) > old.earned / Math.max(1, old.total)) best.set(key2, { earned, total });
+        }
+        const requiredRows = await env.DB.prepare("SELECT e.id,e.data_json,u.province,u.district FROM learning_exams e LEFT JOIN users u ON u.id=e.owner_id WHERE e.status='published'").all();
+        const requiredIds = [...new Set((requiredRows.results || []).filter((item) => {
+          const examData = parse3(item.data_json);
+          if (String(examData.stage || "district").toLowerCase() !== String(saved.stage || "district").toLowerCase() || examData.required === false) return false;
+          if (String(saved.stage || "district").toLowerCase() === "district") return String(item.province || "") === String(user.province || "") && String(item.district || "") === String(user.district || "");
+          if (String(saved.stage || "district").toLowerCase() === "province") return String(item.province || "") === String(user.province || "");
+          return true;
+        }).map((item) => String(parse3(item.data_json).examPoolId || item.id)))];
+        let stageEarned = 0, stageTotal = 0;
+        for (const item of best.values()) {
+          stageEarned += item.earned;
+          stageTotal += item.total;
+        }
+        const stagePercentage = stageTotal ? Math.round(stageEarned / stageTotal * 1e4) / 100 : 0;
+        const allRequiredDone = requiredIds.length > 0 && requiredIds.every((examId) => best.has(examId));
+        next.stageMarksEarned = stageEarned;
+        next.stageTotalMarks = stageTotal;
+        next.stagePercentage = stagePercentage;
+        next.stagePassed = allRequiredDone && stagePercentage >= 70;
+        await env.DB.prepare("UPDATE learning_attempts SET data_json=? WHERE id=? AND user_id=?").bind(JSON.stringify(next), id2, user.id).run();
+        await env.DB.prepare("INSERT INTO audit_logs(id,actor_id,action,resource_type,resource_id,details_json,created_at) VALUES(?,?,'exam_auto_marked','exam_attempt',?,?,?)").bind(uid2(), user.id, id2, JSON.stringify({ score: graded.percentage, stagePercentage, autoSubmitted }), completedAt).run();
+        return json2({ data: { id: id2, status: "graded", score: graded.percentage, marksEarned: graded.earned, totalMarks: graded.total, percentage: graded.percentage, passed: next.passed, stagePercentage, stagePassed: next.stagePassed, autoSubmitted, completedAt } });
       }
+      if (id2 && action === "grade" && method === "PATCH") return fail2("Objective examinations are automatically marked by the server. Manual grading is not available for this endpoint.", 403);
     }
     if (resource === "practice-reports") {
       if (method === "POST" && user.portal === "farmer") {
@@ -5876,7 +6144,7 @@ __name(handleData, "handleData");
 var corsHeaders = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
-  "access-control-allow-headers": "authorization,content-type",
+  "access-control-allow-headers": "authorization,content-type,idempotency-key",
   "access-control-max-age": "86400"
 };
 function json3(data, status = 200) {
