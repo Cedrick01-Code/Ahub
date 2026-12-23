@@ -74,7 +74,7 @@ export function CustomerMessagesPage() {
       setShowNew(false)
       setNewContact("")
       await loadConversations()
-      if (conv?._id) choose(conv)
+      if (conv?._id || conv?.id) choose({...conv, _id:conv._id || conv.id})
       else setError("Conversation created. Refresh the list to open it.")
     } catch (e) { setError(e instanceof Error ? e.message : "Could not start chat with this farmer.") }
   }
@@ -131,7 +131,7 @@ export function CustomerMessagesPage() {
         </div>
       </div>
 
-      {showNew && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" onClick={()=>setShowNew(false)}><div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl" onClick={(e)=>e.stopPropagation()}><h3 className="text-lg font-extrabold text-slate-900">Start a farmer chat</h3><p className="mt-1 text-sm text-slate-500">Choose an available AHub contact.</p><select className={input+" mt-4"} value={newContact} onChange={(e)=>setNewContact(e.target.value)}><option value="">Select farmer</option>{contacts.filter((c:any)=>String(c.portal||"").toLowerCase()==="farmer").map((c:any)=><option key={c._id} value={c._id}>{c.fullName || c.name || "Farmer"}{c.sector ? " · "+c.sector : ""}{c.district ? " · "+c.district : ""}</option>)}</select>{contacts.filter((c:any)=>String(c.portal||"").toLowerCase()==="farmer").length===0 && <p className="mt-2 text-xs text-slate-500">No farmer contacts are currently available.</p>}<div className="mt-5 flex justify-end gap-2"><button type="button" onClick={()=>setShowNew(false)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold">Cancel</button><button type="button" disabled={!newContact} onClick={()=>void startConversation()} className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Start chat</button></div></div></div>}
+      {showNew && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" onClick={()=>setShowNew(false)}><div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl" onClick={(e)=>e.stopPropagation()}><h3 className="text-lg font-extrabold text-slate-900">Start a farmer chat</h3><p className="mt-1 text-sm text-slate-500">Choose an available AHub contact.</p><select className={input+" mt-4"} value={newContact} onChange={(e)=>setNewContact(e.target.value)}><option value="">Select farmer</option>{contacts.filter((c:any)=>String(c.portal||"").toLowerCase()==="farmer").map((c:any)=><option key={c._id || c.id} value={c._id || c.id}>{c.fullName || c.name || "Farmer"}{c.sector ? " · "+c.sector : ""}{c.district ? " · "+c.district : ""}</option>)}</select>{contacts.filter((c:any)=>String(c.portal||"").toLowerCase()==="farmer").length===0 && <p className="mt-2 text-xs text-slate-500">No farmer contacts are currently available.</p>}<div className="mt-5 flex justify-end gap-2"><button type="button" onClick={()=>setShowNew(false)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold">Cancel</button><button type="button" disabled={!newContact} onClick={()=>void startConversation()} className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Start chat</button></div></div></div>}
     </section>
   )
 }
