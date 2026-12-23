@@ -249,7 +249,7 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
         const [assignmentResult, courseResult, examResult, attemptResult] = await Promise.all([
           learningApi<{ data: LearningAssignment[] }>("/assignments"),
           learningApi<{ data: LearningCourse[] }>("/courses"),
-          learningApi<{ data: LearningExam[] }>("/exams").catch(() => ({ data: [] })),
+          learningApi<{ data: LearningExam[] }>("/exams"),
           role === "farmer" ? learningApi<{ data: LearningExamAttempt[] }>("/attempts").catch(() => ({ data: [] })) : Promise.resolve({ data: [] as LearningExamAttempt[] }),
         ])
         if (active) {
