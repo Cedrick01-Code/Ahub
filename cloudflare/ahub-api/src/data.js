@@ -1021,7 +1021,24 @@ export async function handleData(request,env,user,path){
   }
  }
  if(match.group==="operations"&&resource==="notifications"){
-  if(method==="GET"){const rows=await env.DB.prepare("SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(user.id).all();return json({data:rows.results||[]});}
+  if(method==="GET"){
+   const rows=await env.DB.prepare("SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(user.id).all();
+   const data=(rows.results||[]).map(row=>{
+    const payload=parse(row.payload_json);
+    return {
+     ...payload,
+     _id:row.id,
+     id:row.id,
+     title:payload.title||"AHub notification",
+     body:payload.body||payload.message||"",
+     entityType:payload.entityType||row.type||"",
+     entityId:payload.entityId||payload.orderId||payload.announcementId||payload.conversationId||payload.requestId||"",
+     readAt:row.read_at||null,
+     createdAt:row.created_at||payload.createdAt||null
+    };
+   });
+   return json({data});
+  }
   if(id&&action==="read"&&method==="PATCH"){await env.DB.prepare("UPDATE notifications SET read_at=? WHERE id=? AND user_id=?").bind(stamp(),id,user.id).run();return json({data:{id,read:true}});}
   if(id&&action==="unread"&&method==="PATCH"){await env.DB.prepare("UPDATE notifications SET read_at=NULL WHERE id=? AND user_id=?").bind(id,user.id).run();return json({data:{id,read:false}});}
   if(id&&method==="DELETE"){await env.DB.prepare("DELETE FROM notifications WHERE id=? AND user_id=?").bind(id,user.id).run();return json({data:{deleted:true}});}
