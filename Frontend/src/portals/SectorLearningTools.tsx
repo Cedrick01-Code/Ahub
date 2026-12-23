@@ -413,9 +413,9 @@ export function SectorLearningTools({
             { id: "marking", label: "Farmer Marking Desk", icon: UserCheck, count: pendingSubmissionsCount },
           ] : []),
           ...(role === "sector" ? [] : [
-            { id: "quizzes", label: "AI Exam Builder", icon: ClipboardCheck },
+            { id: "quizzes", label: "Exams", icon: ClipboardCheck },
           ]),
-          { id: "exams", label: role === "sector" ? "Sector Farmer Exam Results" : "Exam Results & Status", icon: Award, count: pendingAttemptsCount },
+          { id: "exams", label: role === "sector" ? "Sector Farmer Exam Results" : "Exam Results", icon: Award, count: pendingAttemptsCount },
         ].map((tab) => {
           const Icon = tab.icon
           return (
