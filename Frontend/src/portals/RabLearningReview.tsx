@@ -38,6 +38,7 @@ type ReviewCourse = {
 type ReviewExam = {
   _id: string
   title: string
+  sourceOutcomeTitle?: string
   type: string
   ownerSectorId: string
   questions: {
@@ -278,7 +279,7 @@ export function RabLearningReview({
               <div>
                 <p className="text-xl font-black">{queue.exams.length}</p>
                 <p className="text-xs text-emerald-200">
-                  Quizzes Awaiting Review
+                  Exams Awaiting Review
                 </p>
               </div>
             </div>
@@ -334,7 +335,7 @@ export function RabLearningReview({
                 count: queue.courses.length + queue.exams.length,
               },
               { id: "courses", label: "Courses", count: queue.courses.length },
-              { id: "exams", label: "Quizzes", count: queue.exams.length },
+              { id: "exams", label: "Exams", count: queue.exams.length },
               { id: "expert", label: "Expert Audit", count: expertCount },
             ].map((tab) => (
               <button
