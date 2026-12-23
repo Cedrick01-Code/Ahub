@@ -358,33 +358,45 @@ export function FarmerProductionRegisterPage() {
     const unitId = created?.id || created?._id
     if (!unitId) throw new Error("The unit was saved, but the API did not return its identifier.")
 
-    if (plot.category === "plants" && plot.cropName.trim()) {
-      await productionApi.createCropMonitoring(unitId, {
-        cropType: plot.cropName.trim(),
-        variety: plot.cropVariety.trim(),
-        plantedAt: plot.plantingDate || null,
-        expectedHarvestAt: plot.expectedHarvest || null,
-        quantity: plot.expectedYield ? Number(plot.expectedYield) : null,
-        unit: plot.yieldUnit,
-        status: isDraft ? "planned" : "growing",
-        ...metadata.crop,
-      })
-    } else if (
-      plot.category === "animals" &&
-      plot.animalType &&
-      (!isDraft || plot.population.trim())
-    ) {
-      await productionApi.createLivestockPopulation(unitId, {
-        species: plot.animalType,
-        breed: plot.breed.trim(),
-        quantity: Number.parseInt(plot.population, 10) || 1,
-        healthStatus: "healthy",
-        ...metadata.livestock,
-      })
+    let detailSaveWarning = ""
+    try {
+      if (plot.category === "plants" && plot.cropName.trim()) {
+        await productionApi.createCropMonitoring(unitId, {
+          cropType: plot.cropName.trim(),
+          variety: plot.cropVariety.trim(),
+          plantedAt: plot.plantingDate || null,
+          expectedHarvestAt: plot.expectedHarvest || null,
+          quantity: plot.expectedYield ? Number(plot.expectedYield) : null,
+          unit: plot.yieldUnit,
+          status: isDraft ? "planned" : "growing",
+          ...metadata.crop,
+        })
+      } else if (
+        plot.category === "animals" &&
+        plot.animalType &&
+        (!isDraft || plot.population.trim())
+      ) {
+        await productionApi.createLivestockPopulation(unitId, {
+          species: plot.animalType,
+          breed: plot.breed.trim(),
+          quantity: Number.parseInt(plot.population, 10) || 1,
+          healthStatus: "healthy",
+          ...metadata.livestock,
+        })
+      }
+    } catch (error) {
+      detailSaveWarning = error instanceof Error
+        ? error.message
+        : "Some crop or livestock details could not be saved."
     }
 
     announce(
-      isDraft ? "Production unit draft saved" : "Production unit registered successfully",
+      detailSaveWarning
+        ? `Unit saved, but its detailed crop/livestock record needs attention: ${detailSaveWarning}`
+        : isDraft
+          ? "Production unit draft saved"
+          : "Production unit registered successfully",
+      detailSaveWarning ? "warning" : "success",
     )
     navigate("/farmer/plots", { replace: true })
   }
