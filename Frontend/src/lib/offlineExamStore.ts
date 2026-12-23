@@ -28,21 +28,25 @@ const toBase64 = (bytes: Uint8Array) => {
   return btoa(binary)
 }
 const fromBase64 = (value: string) => Uint8Array.from(atob(value), (character) => character.charCodeAt(0))
+let deviceKeyPromise: Promise<CryptoKey> | undefined
 async function getDeviceKey(db: IDBDatabase) {
-  const existing = await new Promise<CryptoKey | undefined>((resolve, reject) => {
-    const request = db.transaction(KEY_STORE, "readonly").objectStore(KEY_STORE).get("exam-answer-key")
-    request.onsuccess = () => resolve(request.result?.key)
-    request.onerror = () => reject(request.error)
-  })
-  if (existing) return existing
-  const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"])
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(KEY_STORE, "readwrite")
-    tx.objectStore(KEY_STORE).put({ id: "exam-answer-key", key })
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-  })
-  return key
+  if (!deviceKeyPromise) deviceKeyPromise = (async () => {
+    const existing = await new Promise<CryptoKey | undefined>((resolve, reject) => {
+      const request = db.transaction(KEY_STORE, "readonly").objectStore(KEY_STORE).get("exam-answer-key")
+      request.onsuccess = () => resolve(request.result?.key)
+      request.onerror = () => reject(request.error)
+    })
+    if (existing) return existing
+    const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"])
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(KEY_STORE, "readwrite")
+      tx.objectStore(KEY_STORE).put({ id: "exam-answer-key", key })
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(tx.error)
+    })
+    return key
+  })()
+  try { return await deviceKeyPromise } catch (error) { deviceKeyPromise = undefined; throw error }
 }
 async function encryptAnswers(db: IDBDatabase, answers: OfflineExamDraft["answers"]) {
   const key = await getDeviceKey(db)
