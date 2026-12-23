@@ -3517,20 +3517,8 @@ async function verifyFirebaseIdentity(idToken, env) {
   return { uid: payload.sub, email: payload.email.toLowerCase(), emailVerified: payload.email_verified === true };
 }
 __name(verifyFirebaseIdentity, "verifyFirebaseIdentity");
-async function sendWelcomeEmail(env, user) {
-  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) return false;
-  try {
-    await sendEmail(env, {
-      to: user.email,
-      subject: "Welcome to AHub",
-      text: "Hello " + user.full_name + ",\n\nYour AHub " + user.portal + " account has been created. You can now sign in with your registered email and password.\n\nAHub \u2014 Rwanda agriculture and marketplace platform.",
-      html: "<p>Hello " + String(user.full_name).replace(/[&<>"]/g, "") + ",</p><p>Your AHub " + user.portal + " account has been created. You can now sign in with your registered email and password.</p><p>AHub \u2014 Rwanda agriculture and marketplace platform.</p>"
-    });
-    return true;
-  } catch (error) {
-    console.error("AHub welcome email failed:", String(error?.message || error));
-    return false;
-  }
+async function sendWelcomeEmail(_env, _user) {
+  return false;
 }
 __name(sendWelcomeEmail, "sendWelcomeEmail");
 async function issueSession(user, request, env) {
@@ -3560,19 +3548,8 @@ async function authenticated(request, env) {
   }
 }
 __name(authenticated, "authenticated");
-async function sendEmail(env, { to, subject, text, html }) {
-  if (env.ENVIRONMENT === "test" && env.EMAIL_TEST_MODE === "true") return;
-  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) throw new Error("Email delivery is not configured. Set RESEND_API_KEY and EMAIL_FROM.");
-  const mail = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { authorization: "Bearer " + env.RESEND_API_KEY, "content-type": "application/json" },
-    body: JSON.stringify({ from: env.EMAIL_FROM, to: [to], subject, text, ...html ? { html } : {} })
-  });
-  if (!mail.ok) {
-    const detail = await mail.text().catch(() => "");
-    console.error("Resend delivery failed:", mail.status, detail.slice(0, 300));
-    throw new Error("Unable to deliver the email. Check the Resend sender domain and Worker email settings.");
-  }
+async function sendEmail(_env, _message) {
+  return false;
 }
 __name(sendEmail, "sendEmail");
 async function issueEmailToken(env, { type, subjectId, email, subject, intro, path: linkPath, ttlMs = 30 * 6e4 }) {
