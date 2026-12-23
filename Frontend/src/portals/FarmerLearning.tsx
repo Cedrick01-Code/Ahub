@@ -478,9 +478,9 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
     if (!attemptId || role !== "farmer") return
     return () => {
       const latest = latestExamRef.current
-      if (latest.activeExam?.id !== attemptId || latest.userId !== userId || submitInFlight.current) return
-      submitInFlight.current = true
       const snapshot = latest.activeExam
+      if (!snapshot || snapshot.id !== attemptId || latest.userId !== userId || submitInFlight.current) return
+      submitInFlight.current = true
       void saveOfflineExam({ userId, attemptId, examId: attemptId, questions: snapshot.questions, deadlineAt: snapshot.deadlineAt, answers: latest.examAnswers, updatedAt: new Date().toISOString(), status: "submitted" }).catch(() => {}).then(async () => {
         const result = await learningApi<{ queued?: boolean }>(`/attempts/${attemptId}/submit`, "POST", { answers: latest.examAnswers, offlineCapturedAt: new Date().toISOString() })
         if (!result.queued) await deleteOfflineExam(attemptId)
