@@ -199,13 +199,18 @@ export function SectorLearningTools({
     }
     setBusy(true)
     const saved: string[] = []
+    const examPoolId = crypto.randomUUID()
     try {
       for (const template of chosen) {
         const result = await learningApi<{ data: { id?: string; _id?: string } }>(
           "/exams",
           "POST",
           {
-            title: chosen.length === 1 ? examTitle.trim() : `${examTitle.trim()} — ${template.title}`,
+            title: examTitle.trim(),
+            examPoolId,
+            examPoolTitle: examTitle.trim(),
+            templateTitle: template.title,
+            randomSelectionCount: 1,
             type: "module_test",
             status: "draft",
             timeLimitMinutes: Math.max(1, Number(durationMinutes) || 30),
