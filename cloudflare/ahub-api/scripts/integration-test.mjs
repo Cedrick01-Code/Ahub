@@ -240,7 +240,7 @@ try {
   assert.equal(orderDetail.data.productId.title, "CI Test Eggs");
   assert.equal(orderDetail.data.messages.length, 1);
   const customerOrders = await req("/api/operations/orders?limit=10&page=1", "GET", undefined, customerToken);
-  assert.equal(customerOrders.data.items.length, 1);
+  assert.equal(customerOrders.data.items.length, 2, "Customer should see both the accepted demand order and direct marketplace order.");
   assert.equal(customerOrders.data.items[0]._id, order.data.id);
   const farmerOrders = await req("/api/operations/orders", "GET", undefined, farmerToken);
   assert.equal(farmerOrders.data.items[0].customerId.fullName, "AHub Integration Customer");
