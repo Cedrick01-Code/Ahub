@@ -353,6 +353,7 @@ export function FarmerLearning({ role, announce }: LearningProps) {
         }
       }>(`/exams/${exam._id}/start`, "POST", {})
       setActiveExam(result.data)
+      await saveOfflineExam({ attemptId: result.data.id, examId: exam._id, questions: result.data.questions || [], deadlineAt: result.data.deadlineAt, answers: {}, updatedAt: new Date().toISOString(), status: "active" })
     } catch (error) {
       announce(
         error instanceof Error ? error.message : "Exam could not be started.",
@@ -365,6 +366,7 @@ export function FarmerLearning({ role, announce }: LearningProps) {
     const nextAnswers = { ...examAnswers, [questionId]: value }
     setExamAnswers(nextAnswers)
     try {
+      await saveOfflineExam({ attemptId: activeExam.id, examId: activeExam.id, questions: activeExam.questions, deadlineAt: activeExam.deadlineAt, answers: nextAnswers, updatedAt: new Date().toISOString(), status: "active" })
       await learningApi(`/attempts/${activeExam.id}/answers`, "PUT", {
         answers: nextAnswers,
       })
