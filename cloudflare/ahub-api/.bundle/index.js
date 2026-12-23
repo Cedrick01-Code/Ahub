@@ -3807,7 +3807,7 @@ async function handleAuth(request, env, pathname) {
     return response({ message: "Signed out successfully." });
   }
   if (method === "GET" && pathname === "/api/auth/email/status") {
-    return response({ configured: !!env.FIREBASE_PROJECT_ID, enabled: true, paused: false, provider: "firebase", transactionalEmailProvider: env.RESEND_API_KEY && env.EMAIL_FROM ? "resend" : "resend_sender_not_configured", mfaEnabled: false });
+    return response({ configured: !!env.FIREBASE_PROJECT_ID, enabled: false, paused: true, provider: "paused", transactionalEmailProvider: "paused", mfaEnabled: false, emailVerificationRequired: false });
   }
   const suspendRoute = pathname.match(new RegExp("^/api/auth/users/([^/]+)/suspend$"));
   if (method === "POST" && suspendRoute) {
@@ -5102,7 +5102,7 @@ async function handleData(request, env, user, path) {
     return json2({ data: rows.results || [] });
   }
   if (match.group === "nsg" && resource === "authentication" && method === "GET") {
-    return json2({ data: { emailMfaEnabled: false, emailVerificationEnabled: true, emailVerificationProvider: "firebase", transactionalEmailProvider: env.RESEND_API_KEY && env.EMAIL_FROM ? "resend" : "sender_address_required", paused: false, nsgMfaRequired: false, hierarchyApprovalEnabled: false, sessionDays: { farmer: 365, customer: 365, official: 7 }, failedLoginLimit: 5, lockoutMinutes: 15 } });
+    return json2({ data: { emailMfaEnabled: false, emailVerificationEnabled: false, emailVerificationProvider: "paused", transactionalEmailProvider: "paused", paused: true, nsgMfaRequired: false, hierarchyApprovalEnabled: false, sessionDays: { farmer: 365, customer: 365, official: 7 }, failedLoginLimit: 5, lockoutMinutes: 15 } });
   }
   if (match.group === "nsg" && resource === "system-health" && method === "GET") {
     const db = await env.DB.prepare("SELECT 1 AS ok").first();
@@ -6278,8 +6278,8 @@ var index_default = {
           workersAI: !!env.AI,
           weather: { openMeteoForecast: true, weatherApiAgriculture: !!env.WEATHERAPI_KEY, weatherApiHistory: !!env.WEATHERAPI_KEY },
           emailMfa: false,
-          emailVerification: true,
-          resendTransactionalEmail: !!(env.RESEND_API_KEY && env.EMAIL_FROM),
+          emailVerification: false,
+          resendTransactionalEmail: env.EMAILS_ENABLED === "true" && !!(env.RESEND_API_KEY && env.EMAIL_FROM),
           translation: !!env.GOOGLE_TRANSLATE_API_KEY,
           mediaStorage: "inline-d1-limited-size"
         },
