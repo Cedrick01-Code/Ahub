@@ -236,6 +236,7 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
               </button>
             </form>
           ) : (
+            <>
             <form onSubmit={handleLoginSubmit}>
               <label>
                 <span>Email Address</span>
@@ -270,6 +271,7 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
               <span className="text-lg font-bold text-blue-600" aria-hidden="true">G</span>
               {loading ? "Connecting to Google..." : "Continue with Google"}
             </button>
+            </>
           )}
         </div>
       </section>
