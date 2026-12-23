@@ -1,4 +1,4 @@
-const CACHE_NAME = "ahub-shell-v4";
+const CACHE_NAME = "ahub-shell-v5";
 const API_BASE = "https://ahub-api.ahub-api.workers.dev";
 const APP_SHELL = ["/", "/manifest.webmanifest", "/icons/ahub-icon.svg"];
 
