@@ -101,7 +101,11 @@ async function syncQueuedLearningRequests() {
       if (!response.ok) {
         const error = new Error(responseBody.message || "Exam synchronization failed (" + response.status + ").");
         if (response.status >= 500 || response.status === 429) throw error;
-        item.status = "failed"; item.error = error.message;
+        if (response.status === 409 && item.method === "PUT" && String(item.path).endsWith("/answers")) {
+          item.status = "sent"; item.error = "Late answer sync skipped; final submission contains saved answers."; delete item.body; delete item.bodyCipher; delete item.bodyIv;
+        } else {
+          item.status = "failed"; item.error = error.message;
+        }
       } else {
         item.status = "sent"; delete item.error; delete item.body; delete item.bodyCipher; delete item.bodyIv;
         const pathParts = String(item.path).split("/");
