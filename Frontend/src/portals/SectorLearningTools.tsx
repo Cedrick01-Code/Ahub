@@ -37,17 +37,24 @@ type AttemptRow = {
   status: string
   farmerId?: string
   farmerName?: string
+  province?: string
+  district?: string
+  sector?: string
   score?: number
-  answers?: Record<string, string>
+  percentage?: number
+  autoSubmitted?: boolean
   submittedAt?: string
 }
 
 type ExamRow = {
   _id: string
   title: string
-  resultsReleased: boolean
+  resultsReleased?: boolean
   status: string
+  stage?: string
+  questionCount?: number
 }
+type ExamTemplate = { id: string; title: string; description?: string; questions: Array<Record<string, unknown>> }
 
 type QuizQuestion = {
   prompt: string
@@ -61,11 +68,13 @@ const input =
 
 export function SectorLearningTools({
   announce,
+  role = "sector",
 }: {
   announce: (message: string) => void
+  role?: "sector" | "district" | "province" | "rab"
 }) {
   const [activeTab, setActiveTab] =
-    useState<"courses" | "quizzes" | "marking" | "exams">("courses")
+    useState<"courses" | "quizzes" | "marking" | "exams">(role === "sector" ? "exams" : "quizzes")
 
   // Course builder state
   const [title, setTitle] = useState("")
@@ -77,10 +86,16 @@ export function SectorLearningTools({
 
   // Quiz builder state
   const [examTitle, setExamTitle] = useState("")
-  const [prompt, setPrompt] = useState("")
-  const [options, setOptions] = useState("")
-  const [answerKey, setAnswerKey] = useState("")
-  const [examId, setExamId] = useState("")
+  const [notes, setNotes] = useState("")
+  const [templates, setTemplates] = useState<ExamTemplate[]>([])
+  const [selectedTemplates, setSelectedTemplates] = useState<string[]>([])
+  const [createdExamIds, setCreatedExamIds] = useState<string[]>([])
+  const [durationMinutes, setDurationMinutes] = useState("30")
+  const [releaseAt, setReleaseAt] = useState("")
+  const [expiryAt, setExpiryAt] = useState("")
+  const [retakesEnabled, setRetakesEnabled] = useState(false)
+  const [maxAttempts, setMaxAttempts] = useState("2")
+  const [retakeWaitHours, setRetakeWaitHours] = useState("0")
 
   // Search & Filters for Marking Desk
   const [farmerSearch, setFarmerSearch] = useState("")
@@ -155,54 +170,81 @@ export function SectorLearningTools({
     event.preventDefault()
     setBusy(true)
     try {
-      const questionOptions = options
-        .split(",")
-        .map((value) => value.trim())
-        .filter(Boolean)
-      if (
-        questionOptions.length < 2 ||
-        !questionOptions.includes(answerKey.trim())
-      )
-        throw new Error(
-          "Add at least two options and choose an answer key matching one option.",
-        )
-      const result = await learningApi<{ data: { _id: string } }>(
-        "/exams",
+      const result = await learningApi<{ data: { templates: ExamTemplate[] } }>(
+        "/exams/generate-templates",
         "POST",
-        {
-          title: examTitle,
-          type: "quiz",
-          status: "draft",
-          timeLimitMinutes: 15,
-          maxAttempts: 0,
-          questions: [
-            {
-              prompt,
-              type: "single_choice",
-              options: questionOptions,
-              answerKey: answerKey.trim(),
-              marks: 1,
-            },
-          ],
-        },
+        { title: examTitle.trim(), notes: notes.trim() },
       )
-      setExamId(result.data._id)
-      announce("Quiz draft saved! Submit it to RAB for review.")
+      setTemplates(result.data.templates || [])
+      setSelectedTemplates((result.data.templates || []).map((item) => item.id))
+      setCreatedExamIds([])
+      announce("Five question templates generated. Review and select the templates you want to use.")
     } catch (e) {
-      announce(e instanceof Error ? e.message : "Quiz draft failed.")
+      announce(e instanceof Error ? e.message : "AI question generation failed.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const saveSelectedExams = async () => {
+    const chosen = templates.filter((item) => selectedTemplates.includes(item.id))
+    if (!examTitle.trim() || !chosen.length) {
+      announce("Enter an exam title and select at least one template.")
+      return
+    }
+    setBusy(true)
+    const saved: string[] = []
+    try {
+      for (const template of chosen) {
+        const result = await learningApi<{ data: { id?: string; _id?: string } }>(
+          "/exams",
+          "POST",
+          {
+            title: chosen.length === 1 ? examTitle.trim() : `${examTitle.trim()} — ${template.title}`,
+            type: "module_test",
+            status: "draft",
+            timeLimitMinutes: Math.max(1, Number(durationMinutes) || 30),
+            releaseAt: releaseAt ? new Date(releaseAt).toISOString() : null,
+            expiryAt: expiryAt ? new Date(expiryAt).toISOString() : null,
+            passMark: 70,
+            shuffleQuestions: true,
+            shuffleOptions: true,
+            retakePolicy: {
+              enabled: retakesEnabled,
+              maxAttempts: retakesEnabled ? Math.max(2, Number(maxAttempts) || 2) : 1,
+              waitHours: Math.max(0, Number(retakeWaitHours) || 0),
+              scoring: "best",
+            },
+            questions: template.questions,
+          },
+        )
+        const id = result.data.id || result.data._id
+        if (id) saved.push(id)
+      }
+      setCreatedExamIds(saved)
+      announce(`${saved.length} examination template(s) saved as ${role === "rab" ? "published" : "draft"}.`)
+      await refresh()
+    } catch (e) {
+      setCreatedExamIds(saved)
+      announce(e instanceof Error ? e.message : "Some examination templates could not be saved.")
     } finally {
       setBusy(false)
     }
   }
 
   const submitExam = async () => {
-    if (!examId) return
+    if (!createdExamIds.length) return
+    if (role === "rab") {
+      announce("RAB-stage examinations are published immediately after creation.")
+      return
+    }
     try {
-      await learningApi(`/exams/${examId}/submit-review`, "POST", {})
-      setExamId("")
-      announce("Quiz sent to RAB for review.")
+      for (const id of createdExamIds) await learningApi(`/exams/${id}/submit-review`, "POST", {})
+      setCreatedExamIds([])
+      announce("Examinations submitted to RAB for review.")
+      await refresh()
     } catch (e) {
-      announce(e instanceof Error ? e.message : "Quiz review request failed.")
+      announce(e instanceof Error ? e.message : "Examination review request failed.")
     }
   }
 
