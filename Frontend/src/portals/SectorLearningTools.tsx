@@ -770,6 +770,22 @@ export function SectorLearningTools({
                 ))
             )}
 
+            <section className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4">
+              <h3 className="text-sm font-bold text-slate-900">Automatically marked farmer results in your sector</h3>
+              <div className="mt-3 space-y-2">
+                {attempts.filter((item) => item.status === "graded").map((attempt) => (
+                  <div key={attempt.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-100 bg-white p-3 text-xs">
+                    <div>
+                      <b>{attempt.farmerName || attempt.farmerId || "Farmer"}</b>
+                      <p className="text-slate-500">{attempt.examTitle} · {attempt.submittedAt ? new Date(attempt.submittedAt).toLocaleString() : "Submitted"}</p>
+                    </div>
+                    <span className="font-bold text-emerald-800">{Number(attempt.score || 0).toFixed(1)}% · {Number(attempt.score || 0) >= 70 ? "Passed" : "Not passed"}</span>
+                  </div>
+                ))}
+                {!attempts.some((item) => item.status === "graded") && <p className="text-xs text-slate-500">No automatically marked results are available for farmers in your sector yet.</p>}
+              </div>
+            </section>
+
             {/* Results Release Buttons */}
             <div className="mt-8 border-t border-slate-100 pt-5 space-y-3">
               <h3 className="text-sm font-bold text-slate-900">
