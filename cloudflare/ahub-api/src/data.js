@@ -599,7 +599,7 @@ export async function handleData(request,env,user,path){
   if(id&&action==="soldout"&&method==="PATCH"&&user.portal==="farmer"){await env.DB.prepare("UPDATE products SET status='soldout',updated_at=? WHERE id=? AND farmer_id=?").bind(stamp(),id,user.id).run();return json({data:{_id:id,id,status:"soldout"}});}
  }
  if(match.group==="operations"&&resource==="orders"){
-  if(method==="POST"&&user.portal==="customer"){
+  if(method==="POST"&&user.portal==="customer"&&!id){
    const productId=String(payload.productId||""),quantity=Number(payload.quantity);if(!productId||!(quantity>0))return fail("A product and positive quantity are required.");
    const product=await env.DB.prepare("SELECT p.*,u.full_name AS farmer_name,u.phone AS farmer_phone,u.sector AS farmer_sector,u.district AS farmer_district FROM products p JOIN users u ON u.id=p.farmer_id WHERE p.id=? AND p.status IN ('available','active')").bind(productId).first();if(!product)return fail("Product not found.",404);
    if(quantity>Number(product.quantity))return fail("The requested quantity is no longer available.",409);
