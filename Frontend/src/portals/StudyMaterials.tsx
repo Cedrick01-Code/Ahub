@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
-import { BookOpen, CheckCircle2, ChevronDown, ChevronRight, FileText, Folder, Plus, Send, ShieldCheck } from "lucide-react"
+import { BookOpen, CheckCircle2, ChevronDown, ChevronRight, Edit3, FileText, Folder, Plus, Send } from "lucide-react"
 import { learningApi } from "../lib/learningApi"
 
 type StudyNote = { id: string; title: string; content: string; order: number }
@@ -22,6 +22,7 @@ export function StudyMaterials({ portal, announce }: { portal: "farmer" | "distr
   const [progress, setProgress] = useState<Progress[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [editingId, setEditingId] = useState("")
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [openNote, setOpenNote] = useState("")
   const [title, setTitle] = useState("")
@@ -71,12 +72,24 @@ export function StudyMaterials({ portal, announce }: { portal: "farmer" | "distr
     if (!draftContents.length || !draftContents.some(x => x.notes.length)) return announce("Add at least one indicative content folder containing a note.")
     setSaving(true)
     try {
-      await learningApi("/study-materials", "POST", { title: title.trim(), subject: subject.trim(), description: description.trim(), indicativeContents: draftContents, stage: portal === "district" ? "district" : portal === "province" ? "province" : "national" })
-      setTitle(""); setSubject(""); setDescription(""); setDraftContents([])
-      announce(portal === "district" ? "Learning outcome saved as a draft. Submit it for Province approval." : "Province study material published for farmers in your province.")
+      const payload = { title: title.trim(), subject: subject.trim(), description: description.trim(), indicativeContents: draftContents, stage: portal === "district" ? "district" : "province" }
+      if (editingId) await learningApi(`/study-materials/${editingId}`, "PATCH", payload)
+      else await learningApi("/study-materials", "POST", payload)
+      setTitle(""); setSubject(""); setDescription(""); setDraftContents([]); setEditingId("")
+      announce(portal === "district" ? "Learning outcome draft saved. Submit it for Province approval." : "Province study material published for farmers in your province.")
       await refresh()
     } catch (error) { announce(error instanceof Error ? error.message : "Study outcome could not be saved.") }
     finally { setSaving(false) }
+  }
+
+  const editOutcome = (item: StudyOutcome) => {
+    setEditingId(item.id)
+    setTitle(item.title)
+    setSubject(item.subject || "")
+    setDescription(item.description || "")
+    setDraftContents(item.indicativeContents || [])
+    setExpanded(current => ({ ...current, [item.id]: true }))
+    window.scrollTo({ top: 0, behavior: "smooth" })
   }
 
   const submitReview = async (id: string) => {
@@ -106,7 +119,7 @@ export function StudyMaterials({ portal, announce }: { portal: "farmer" | "distr
     </header>
 
     {!farmer && <form onSubmit={saveOutcome} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
-      <h3 className="font-bold text-slate-900"><Plus className="mr-2 inline" size={17}/>Create learning outcome folder</h3>
+      <h3 className="font-bold text-slate-900"><Plus className="mr-2 inline" size={17}/>{editingId ? "Edit returned learning outcome" : "Create learning outcome folder"}</h3>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-xs font-semibold">Learning outcome title<input required value={title} onChange={e=>setTitle(e.target.value)} className={field} placeholder="e.g. Maintain healthy poultry"/></label>
         <label className="text-xs font-semibold">Subject / enterprise<input required value={subject} onChange={e=>setSubject(e.target.value)} className={field} placeholder="e.g. Poultry production"/></label>
@@ -120,7 +133,7 @@ export function StudyMaterials({ portal, announce }: { portal: "farmer" | "distr
         <button type="button" onClick={addNoteToFolder} className="rounded-xl border border-emerald-700 px-4 py-2 text-xs font-bold text-emerald-800">Add note to folder</button>
         {draftContents.map(folder=><div key={folder.id} className="rounded-lg bg-white p-3 text-xs"><b><Folder className="mr-1 inline" size={14}/>{folder.title}</b><ul className="ml-5 mt-2 list-disc">{folder.notes.map(note=><li key={note.id}>{note.title}</li>)}</ul></div>)}
       </div>
-      <button disabled={saving} className="rounded-xl bg-emerald-700 px-5 py-3 text-sm font-bold text-white disabled:opacity-50">{saving ? "Saving…" : portal === "district" ? "Save district draft" : "Publish province learning outcome"}</button>
+      <button disabled={saving} className="rounded-xl bg-emerald-700 px-5 py-3 text-sm font-bold text-white disabled:opacity-50">{saving ? "Saving…" : editingId ? "Save changes" : portal === "district" ? "Save district draft" : "Publish province learning outcome"}</button>
       {portal === "province" && <p className="text-xs text-slate-500">Province-authored outcomes publish immediately to farmers in this province. District submissions require Province approval.</p>}
     </form>}
 
@@ -131,7 +144,7 @@ export function StudyMaterials({ portal, announce }: { portal: "farmer" | "distr
       {loading ? <p className="text-sm text-slate-500">Loading study folders…</p> : items.length === 0 ? <p className="rounded-xl border border-dashed p-5 text-sm text-slate-500">No published study material is available yet.</p> : items.map(outcome=><article key={outcome.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <button onClick={()=>setExpanded(current=>({...current,[outcome.id]:!current[outcome.id]}))} className="flex w-full items-center gap-3 p-4 text-left"><Folder className="text-emerald-700" size={20}/><span className="min-w-0 flex-1"><b className="block">{outcome.title}</b><small className="text-slate-500">{outcome.subject} · {outcome.indicativeContents?.length || 0} indicative content folders</small></span><span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-bold">{outcome.status}</span>{expanded[outcome.id]?<ChevronDown size={18}/>:<ChevronRight size={18}/>}</button>
         {expanded[outcome.id] && <div className="space-y-3 border-t bg-slate-50 p-3 sm:p-4">{outcome.description && <p className="text-sm text-slate-600">{outcome.description}</p>}{outcome.indicativeContents?.map(folder=><div key={folder.id} className="rounded-xl border border-slate-200 bg-white p-3"><h4 className="flex items-center gap-2 text-sm font-bold"><Folder size={16} className="text-sky-700"/>{folder.title}</h4><div className="mt-2 space-y-2">{folder.notes.map(note=>{const done=completed.has(note.id);const previous=allNotes.filter(x=>x.outcome.id===outcome.id).find(x=>!completed.has(x.note.id));const locked=farmer && !done && previous?.note.id!==note.id;return <div key={note.id} className="rounded-lg border border-slate-100 p-3"><button onClick={()=>setOpenNote(openNote===note.id?"":note.id)} className="flex w-full items-center gap-2 text-left text-sm"><FileText size={15}/><span className="flex-1 font-semibold">{note.title}</span>{done?<CheckCircle2 size={17} className="text-emerald-600"/>:locked?<span className="text-[10px] text-slate-400">Complete previous note first</span>:<ChevronDown size={15}/>}</button>{openNote===note.id && <div className="mt-3 whitespace-pre-wrap border-t pt-3 text-sm leading-6 text-slate-700">{note.content}{farmer && <button disabled={done || locked} onClick={()=>void markComplete(outcome.id,note.id)} className="mt-4 flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white disabled:bg-slate-300"><CheckCircle2 size={15}/>{done?"Completed":"Mark as complete"}</button>}</div>}</div>})}</div></div>)}
-          {!farmer && outcome.status === "draft" && portal === "district" && <button onClick={()=>void submitReview(outcome.id)} className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white"><Send size={14}/>Submit to Province for approval</button>}
+          {!farmer && outcome.status === "draft" && portal === "district" && <div className="flex flex-wrap gap-2"><button onClick={()=>editOutcome(outcome)} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700"><Edit3 size={14}/>Edit draft</button><button onClick={()=>void submitReview(outcome.id)} className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white"><Send size={14}/>Submit to Province for approval</button></div>}
           {outcome.reviewNote && <p className="text-xs text-amber-800">Review feedback: {outcome.reviewNote}</p>}
         </div>}
       </article>)}
