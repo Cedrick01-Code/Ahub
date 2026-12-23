@@ -386,7 +386,6 @@ export function SectorLearningTools({
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
         {[
           ...(role === "sector" ? [
-            { id: "courses", label: "Course & Lesson Builder", icon: BookOpen },
             { id: "marking", label: "Farmer Marking Desk", icon: UserCheck, count: pendingSubmissionsCount },
           ] : []),
           ...(role === "sector" ? [] : [

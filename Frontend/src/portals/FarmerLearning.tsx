@@ -32,6 +32,7 @@ import {
   type OutboxItem,
 } from "../lib/learningOutbox"
 import { SectorLearningTools } from "./SectorLearningTools"
+import { StudyMaterials } from "./StudyMaterials"
 import { saveOfflineExam, getActiveOfflineExam, getPendingOfflineExamIds, deleteOfflineExam } from "../lib/offlineExamStore"
 
 type LearningProps = {
@@ -599,6 +600,7 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
       )}
       {role === "farmer" ? (
         <>
+          <StudyMaterials portal="farmer" announce={announce} />
           <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -1238,6 +1240,7 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
             </article>
           </section>
 
+          {(role === "district" || role === "province") && <StudyMaterials portal={role} announce={announce} />}
           <SectorLearningTools announce={announce} role={role === "farmer" ? "sector" : role} />
         </>
       )}
