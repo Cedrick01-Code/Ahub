@@ -32,7 +32,7 @@ import {
   type OutboxItem,
 } from "../lib/learningOutbox"
 import { SectorLearningTools } from "./SectorLearningTools"
-import { saveOfflineExam, getActiveOfflineExam, deleteOfflineExam } from "../lib/offlineExamStore"
+import { saveOfflineExam, getActiveOfflineExam, getPendingOfflineExamIds, deleteOfflineExam } from "../lib/offlineExamStore"
 
 type LearningProps = {
   role: "farmer" | "sector" | "district" | "province" | "rab"
@@ -110,8 +110,10 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
   const [outbox, setOutbox] = useState<OutboxItem[]>([])
   const [exams, setExams] = useState<LearningExam[]>([])
   const [examAttempts, setExamAttempts] = useState<LearningExamAttempt[]>([])
+  const [pendingOfflineExamIds, setPendingOfflineExamIds] = useState<string[]>([])
   const [activeExam, setActiveExam] = useState<{
     id: string
+    examId: string
     questions: LearningExam["questions"]
     deadlineAt: string
   } | null>(null)
@@ -276,11 +278,16 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
     if (role !== "farmer" || activeExam) return
     void getActiveOfflineExam(userId).then((saved) => {
       if (saved) {
-        setActiveExam({ id: saved.attemptId, questions: saved.questions, deadlineAt: saved.deadlineAt })
+        setActiveExam({ id: saved.attemptId, examId: saved.examId, questions: saved.questions, deadlineAt: saved.deadlineAt })
         setExamAnswers(saved.answers || {})
       }
     }).catch(() => {})
   }, [role, activeExam, userId])
+
+  useEffect(() => {
+    if (role !== "farmer" || !userId) return
+    void getPendingOfflineExamIds(userId).then(setPendingOfflineExamIds).catch(() => {})
+  }, [role, userId])
 
   useEffect(() => {
     const refresh = async () => {
@@ -290,6 +297,7 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
         if (role === "farmer") {
           const result = await learningApi<{ data: LearningExamAttempt[] }>("/attempts")
           setExamAttempts(result.data || [])
+          if (userId) setPendingOfflineExamIds(await getPendingOfflineExamIds(userId))
         }
       } catch {
         /* IndexedDB may be disabled in private browsing. */
@@ -298,7 +306,7 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
     void refresh()
     window.addEventListener("online", refresh)
     return () => window.removeEventListener("online", refresh)
-  }, [role])
+  }, [role, userId])
 
   const submitAssignment = (id: string) => {
     const response = responses[id]?.trim() || ""
@@ -378,10 +386,17 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
   }
 
   const startExam = async (exam: LearningExam) => {
+    const localPending = userId ? await getPendingOfflineExamIds(userId).catch(() => []) : []
+    if (pendingOfflineExamIds.includes(exam._id) || localPending.includes(exam._id)) {
+      setPendingOfflineExamIds((current) => [...new Set([...current, exam._id])])
+      announce("This exam has already been submitted on this device and is waiting for synchronization. It cannot be reopened.")
+      return
+    }
     try {
       const result = await learningApi<{
         data: {
           id: string
+          examId: string
           status?: string
           percentage?: number
           score?: number
@@ -417,7 +432,7 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
     const nextAnswers = { ...examAnswers, [questionId]: value }
     setExamAnswers(nextAnswers)
     try {
-      await saveOfflineExam({ userId, attemptId: activeExam.id, examId: activeExam.id, questions: activeExam.questions, deadlineAt: activeExam.deadlineAt, answers: nextAnswers, updatedAt: new Date().toISOString(), status: "active" })
+      await saveOfflineExam({ userId, attemptId: activeExam.id, examId: activeExam.examId, questions: activeExam.questions, deadlineAt: activeExam.deadlineAt, answers: nextAnswers, updatedAt: new Date().toISOString(), status: "active" })
     } catch (error) {
       if (!navigator.onLine) {
         announce(error instanceof Error ? error.message : "Encrypted offline answer storage is unavailable.")
@@ -443,13 +458,15 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
         offlineCapturedAt: new Date().toISOString(),
       })
       if (result.queued) {
-        await saveOfflineExam({ userId, attemptId: activeExam.id, examId: activeExam.id, questions: activeExam.questions, deadlineAt: activeExam.deadlineAt, answers: examAnswers, updatedAt: new Date().toISOString(), status: "submitted" }).catch(() => {})
+        await saveOfflineExam({ userId, attemptId: activeExam.id, examId: activeExam.examId, questions: activeExam.questions, deadlineAt: activeExam.deadlineAt, answers: examAnswers, updatedAt: new Date().toISOString(), status: "submitted" }).catch(() => {})
+        setPendingOfflineExamIds((current) => [...new Set([...current, activeExam.examId])])
         setActiveExam(null)
         setExamAnswers({})
         announce("Exam locked and submitted on this device. It will be marked automatically when your connection returns.")
         return
       }
       await deleteOfflineExam(activeExam.id)
+      setPendingOfflineExamIds((current) => current.filter((examId) => examId !== activeExam.examId))
       setActiveExam(null)
       setExamAnswers({})
       announce(
@@ -481,7 +498,7 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
       const snapshot = latest.activeExam
       if (!snapshot || snapshot.id !== attemptId || latest.userId !== userId || submitInFlight.current) return
       submitInFlight.current = true
-      void saveOfflineExam({ userId, attemptId, examId: attemptId, questions: snapshot.questions, deadlineAt: snapshot.deadlineAt, answers: latest.examAnswers, updatedAt: new Date().toISOString(), status: "submitted" }).catch(() => {}).then(async () => {
+      void saveOfflineExam({ userId, attemptId, examId: snapshot.examId, questions: snapshot.questions, deadlineAt: snapshot.deadlineAt, answers: latest.examAnswers, updatedAt: new Date().toISOString(), status: "submitted" }).catch(() => {}).then(async () => {
         const result = await learningApi<{ queued?: boolean }>(`/attempts/${attemptId}/submit`, "POST", { answers: latest.examAnswers, offlineCapturedAt: new Date().toISOString() })
         if (!result.queued) await deleteOfflineExam(attemptId)
       }).catch(() => { submitInFlight.current = false })
@@ -950,10 +967,11 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
                     </p>
                   </div>
                   <button
+                    disabled={pendingOfflineExamIds.includes(exam._id)}
                     onClick={() => void startExam(exam)}
-                    className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white"
+                    className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-400"
                   >
-                    Start
+                    {pendingOfflineExamIds.includes(exam._id) ? "Submitted · waiting to sync" : "Start"}
                   </button>
                 </article>
               ))
