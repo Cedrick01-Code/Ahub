@@ -437,7 +437,7 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
         offlineCapturedAt: new Date().toISOString(),
       })
       if (result.queued) {
-        await saveOfflineExam({ attemptId: activeExam.id, examId: activeExam.id, questions: activeExam.questions, deadlineAt: activeExam.deadlineAt, answers: examAnswers, updatedAt: new Date().toISOString(), status: "submitted" }).catch(() => {})
+        await saveOfflineExam({ userId, attemptId: activeExam.id, examId: activeExam.id, questions: activeExam.questions, deadlineAt: activeExam.deadlineAt, answers: examAnswers, updatedAt: new Date().toISOString(), status: "submitted" }).catch(() => {})
         setActiveExam(null)
         setExamAnswers({})
         announce("Exam locked and submitted on this device. It will be marked automatically when your connection returns.")
