@@ -48,3 +48,14 @@ export async function deleteOfflineExam(attemptId: string) {
   })
   db.close()
 }
+
+export async function getActiveOfflineExam() {
+  const db = await openDb()
+  const values = await new Promise<OfflineExamDraft[]>((resolve, reject) => {
+    const request = db.transaction(STORE, "readonly").objectStore(STORE).getAll()
+    request.onsuccess = () => resolve(request.result || [])
+    request.onerror = () => reject(request.error)
+  })
+  db.close()
+  return values.filter((item) => item.status === "active").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]
+}
