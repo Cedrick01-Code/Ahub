@@ -629,6 +629,7 @@ export function RabLearningReview({
 
                       <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
                         <span className="text-xs text-slate-400">
+                          {exam.sourceOutcomeTitle && <span className="mt-1 block text-xs text-emerald-800">Source notes: {exam.sourceOutcomeTitle}</span>}
                           {exam.questions.length} total questions
                         </span>
 
@@ -738,6 +739,7 @@ export function RabLearningReview({
                   </p>
                   <p className="mt-1">
                     <b>Author Sector:</b> {previewItem.exam.ownerSectorId}
+                    {previewItem.exam.sourceOutcomeTitle && <><br /><b>Source notes:</b> {previewItem.exam.sourceOutcomeTitle}</>}
                   </p>
                 </div>
 
