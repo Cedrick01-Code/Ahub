@@ -69,7 +69,7 @@ async function syncQueuedLearningRequests() {
     const tx = authDb.transaction(["auth", "crypto"], "readonly");
     const tokenRequest = tx.objectStore("auth").get("session");
     const keyRequest = tx.objectStore("crypto").get("exam-answer-key");
-    tx.oncomplete = () => resolve({ token: tokenRequest.result?.token || "", key: keyRequest.result?.key });
+    tx.oncomplete = () => resolve({ token: tokenRequest.result?.token || "", key: keyRequest.result?.key, apiBase: tokenRequest.result?.apiBase || "", userId: tokenRequest.result?.userId || "" });
     tx.onerror = () => reject(tx.error);
   });
   authDb.close();
