@@ -1132,11 +1132,18 @@ export async function handleData(request,env,user,path){
   if(id&&method==="PATCH"){await env.DB.prepare("INSERT INTO security_policies(key,value_json,updated_by,updated_at) VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_by=excluded.updated_by,updated_at=excluded.updated_at").bind(id,JSON.stringify(payload),user.id,stamp()).run();return json({data:{key:id,...payload,updatedAt:stamp()}});}
  }
  if(match.group==="workflows"&&resource==="contacts"&&method==="GET"){
-  const rows=await env.DB.prepare("SELECT id,full_name AS fullName,email,portal,province,district,sector FROM users WHERE status='active' AND id!=? ORDER BY full_name LIMIT 300").bind(user.id).all();return json({data:rows.results||[]});
+  const rows=await env.DB.prepare("SELECT id AS _id,id,full_name AS fullName,email,portal,province,district,sector FROM users WHERE status='active' AND id!=? ORDER BY full_name LIMIT 300").bind(user.id).all();return json({data:rows.results||[]});
  }
  if(match.group==="workflows"&&resource==="conversations"){
   if(method==="GET"){
-   const rows=await env.DB.prepare("SELECT c.* FROM conversations c JOIN conversation_members m ON m.conversation_id=c.id WHERE m.user_id=? ORDER BY c.updated_at DESC LIMIT 200").bind(user.id).all();return json({data:rows.results||[]});
+   const rows=await env.DB.prepare("SELECT c.* FROM conversations c JOIN conversation_members m ON m.conversation_id=c.id WHERE m.user_id=? ORDER BY c.updated_at DESC LIMIT 200").bind(user.id).all();
+   const data=[];
+   for(const row of rows.results||[]){
+    const members=await env.DB.prepare("SELECT u.id AS _id,u.full_name AS fullName,u.portal,u.province,u.district,u.sector FROM conversation_members m JOIN users u ON u.id=m.user_id WHERE m.conversation_id=? ORDER BY u.full_name").bind(row.id).all();
+    const last=await env.DB.prepare("SELECT body,created_at FROM messages WHERE conversation_id=? ORDER BY created_at DESC LIMIT 1").bind(row.id).first();
+    data.push({...row,_id:row.id,participants:members.results||[],lastMessagePreview:last?.body||"",lastMessageAt:last?.created_at||row.updated_at});
+   }
+   return json({data});
   }
   if(method==="POST"&&!id){
    const recipient=String(payload.recipientId||payload.userId||"");if(!recipient||recipient===user.id)return fail("Choose another active user.");
@@ -1145,11 +1152,11 @@ export async function handleData(request,env,user,path){
     env.DB.prepare("INSERT INTO conversations(id,kind,metadata_json,created_at,updated_at) VALUES(?,'direct',?, ?,?)").bind(convId,JSON.stringify({createdBy:user.id}),time,time),
     env.DB.prepare("INSERT INTO conversation_members(conversation_id,user_id) VALUES(?,?)").bind(convId,user.id),
     env.DB.prepare("INSERT INTO conversation_members(conversation_id,user_id) VALUES(?,?)").bind(convId,recipient)
-   ]);return json({data:{id:convId,kind:"direct",members:[user.id,recipient],createdAt:time}},201);
+   ]);return json({data:{id:convId,_id:convId,kind:"direct",members:[user.id,recipient],createdAt:time}},201);
   }
   if(id&&action==="messages"&&method==="GET"){
    const member=await env.DB.prepare("SELECT 1 AS ok FROM conversation_members WHERE conversation_id=? AND user_id=?").bind(id,user.id).first();if(!member)return fail("Conversation not found.",404);
-   const rows=await env.DB.prepare("SELECT m.*,u.full_name AS sender_name FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? ORDER BY m.created_at ASC LIMIT 500").bind(id).all();return json({data:rows.results||[]});
+   const rows=await env.DB.prepare("SELECT m.id AS _id,m.id,m.conversation_id AS conversationId,m.sender_id AS senderId,m.body,m.attachments_json AS attachmentsJson,m.created_at AS createdAt,u.full_name AS senderName FROM messages m JOIN users u ON u.id=m.sender_id WHERE m.conversation_id=? ORDER BY m.created_at ASC LIMIT 500").bind(id).all();return json({data:rows.results||[]});
   }
   if(id&&action==="messages"&&method==="POST"){
    const member=await env.DB.prepare("SELECT 1 AS ok FROM conversation_members WHERE conversation_id=? AND user_id=?").bind(id,user.id).first();if(!member)return fail("Conversation not found.",404);
@@ -1165,7 +1172,7 @@ export async function handleData(request,env,user,path){
     const targetUrl=recipient.portal==="customer"?"/customer/orders":recipient.portal==="farmer"?"/farmer/messages":"/";
     await notifyUserDevices(env,recipient.id,{title,body:textBody.slice(0,180),url:targetUrl,tag:"conversation-"+id});
    }
-   return json({data:{id:messageId,conversationId:id,senderId:user.id,body:textBody,createdAt:time}},201);
+   return json({data:{id:messageId,_id:messageId,conversationId:id,senderId:user.id,body:textBody,createdAt:time}},201);
   }
  }
 
