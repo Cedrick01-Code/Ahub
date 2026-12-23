@@ -253,6 +253,16 @@ export function FarmerLearning({ role, announce }: LearningProps) {
   }, [role])
 
   useEffect(() => {
+    if (role !== "farmer" || activeExam) return
+    void getActiveOfflineExam().then((saved) => {
+      if (saved) {
+        setActiveExam({ id: saved.attemptId, questions: saved.questions, deadlineAt: saved.deadlineAt })
+        setExamAnswers(saved.answers || {})
+      }
+    }).catch(() => {})
+  }, [role, activeExam])
+
+  useEffect(() => {
     const refresh = async () => {
       try {
         await syncLearningOutbox()
