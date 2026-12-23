@@ -206,7 +206,9 @@ export function PlotRegistrationWizard({
       if (!formData.name.trim()) newErrors.name = "Plot name is required"
       if (!formData.category) newErrors.category = "Category is required"
       if (!formData.ownership) newErrors.ownership = "Ownership is required"
-      if (!formData.area) newErrors.area = "Area is required"
+      if (!formData.area || !Number.isFinite(Number(formData.area)) || Number(formData.area) <= 0) {
+        newErrors.area = "Enter an area greater than zero"
+      }
       if (!formData.unit) newErrors.unit = "Unit is required"
     } else if (step === 1) {
       if (!formData.village.trim()) newErrors.village = "Village is required"
@@ -393,6 +395,12 @@ export function PlotRegistrationWizard({
           className="bg-white rounded-2xl border p-6 md:p-8 shadow-sm"
           style={{ borderColor: COLORS.borderSubtle }}
         >
+          {errors.form && (
+            <div role="alert" className="mb-5 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{errors.form}</span>
+            </div>
+          )}
           {renderStepContent()}
         </div>
 
