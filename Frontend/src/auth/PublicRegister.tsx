@@ -2,7 +2,7 @@ import React, { useState } from "react"
 import { ArrowRight } from "lucide-react"
 import { Navbar } from "../components/Navbar"
 import { ChatbotWidget } from "../components/ChatbotWidget"
-import { exchangeFirebaseToken, firebaseRegister, firebaseSendVerification } from "../lib/firebaseAuth"
+import { exchangeFirebaseToken, firebaseRegister } from "../lib/firebaseAuth"
 import {
   getDistrictsWithProvince,
   getProvinceForDistrict,
@@ -60,9 +60,8 @@ export const PublicRegister: React.FC<PublicRegisterProps> = ({
         customerType: role === "customer" ? customerType : undefined,
       }
       const identity = await firebaseRegister(email, password)
-      // Send Firebase's verification link immediately after identity creation.
-      // Do not let a later Worker/D1 profile-sync failure prevent the email from being sent.
-      await firebaseSendVerification(identity.idToken)
+      // Email verification is temporarily paused; Firebase still validates credentials
+      // and the Worker creates the matching D1 account before the user signs in.
       await exchangeFirebaseToken(identity.idToken, "register", profile)
       setSubmitted(true)
     } catch (requestError) {
@@ -126,16 +125,16 @@ export const PublicRegister: React.FC<PublicRegisterProps> = ({
               <span className="public-register-success-mark" aria-hidden="true">
                 ✓
               </span>
-              <h3>Check your email to verify your account.</h3>
+              <h3>Your account is ready.</h3>
               <p>
-                We created your {role} account. Open the verification link sent by Firebase, then sign in using your email and password.
+                Your {role} account has been created. Email verification is temporarily paused, so you can sign in immediately using your email and password.
               </p>
               <button
                 className="primary-button dark mt-5"
                 type="button"
                 onClick={() => onNavigate("/sign-in")}
               >
-                I have verified my email — sign in <ArrowRight size={18} />
+                Continue to sign in <ArrowRight size={18} />
               </button>
             </section>
           ) : (
