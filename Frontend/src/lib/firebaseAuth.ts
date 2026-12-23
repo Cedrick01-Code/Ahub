@@ -80,7 +80,7 @@ export async function exchangeFirebaseToken(idToken: string, mode: "register" | 
   const response = await fetch(`${API_BASE_URL}/api/auth/firebase/${mode}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ idToken, ...(profile ? { profile } : {}) }),
+    body: JSON.stringify({ idToken, ...(mode === "login" ? { portal: profile?.portal } : profile ? { profile } : {}) }),
   })
   const result = await response.json().catch(() => ({}))
   if (!response.ok) throw new Error(result.message || "AHub could not verify your Firebase account.")
