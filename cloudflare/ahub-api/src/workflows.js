@@ -18,7 +18,7 @@ async function notify(env,userId,type,title,message,url){
  await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,?,?,?)").bind(id,userId,type,JSON.stringify({title,message}),time).run();
  await notifyUserDevices(env,userId,{title,body:message,url,tag:type+"-"+id});
  const user=await env.DB.prepare("SELECT email,full_name FROM users WHERE id=?").bind(userId).first();
- if(user?.email&&env.RESEND_API_KEY&&env.EMAIL_FROM){
+ if(env.EMAILS_ENABLED==="true"&&user?.email&&env.RESEND_API_KEY&&env.EMAIL_FROM){
   try{const r=await fetch("https://api.resend.com/emails",{method:"POST",headers:{authorization:"Bearer "+env.RESEND_API_KEY,"content-type":"application/json"},body:JSON.stringify({from:env.EMAIL_FROM,to:[user.email],subject:title,text:"Hello "+user.full_name+",\n\n"+message+"\n\nAHub — Rwanda agriculture and marketplace."})});if(!r.ok)console.error("Resend workflow notification failed",r.status,(await r.text()).slice(0,160));}
   catch(error){console.error("Resend workflow notification failed",String(error?.message||error));}
  }
