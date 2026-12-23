@@ -138,6 +138,7 @@ try {
   const provinceLogin = await registerOfficer("province", "Province Test Officer", `province-${suffix}@ahub.test`, `+25073${suffix.slice(0,7)}`, { province: "Eastern Province" });
   const districtLogin = await registerOfficer("district", "District Test Officer", `district-${suffix}@ahub.test`, `+25072${suffix.slice(0,7)}`, { province: "Eastern Province", district: "Kayonza" });
   const rabLogin = await registerOfficer("rab", "RAB Test Officer", `rab-${suffix}@ahub.test`, `+25071${suffix.slice(0,7)}`, {});
+  const rabApproverLogin = await registerOfficer("rab", "RAB Approver Test Officer", `rab-approver-${suffix}@ahub.test`, `+25070${suffix.slice(0,7)}`, {});
   const sectorOverview = await req("/api/sector/overview", "GET", undefined, officerToken);
   const districtOverview = await req("/api/sector/overview", "GET", undefined, districtLogin.token);
   const provinceOverview = await req("/api/sector/overview", "GET", undefined, provinceLogin.token);
@@ -178,7 +179,9 @@ try {
     province: "Eastern Province", district: "Kayonza", sector: "Kayonza",
     effectiveFrom: new Date().toISOString().slice(0, 10)
   }, rabLogin.token);
-  assert.equal(officialPrice.data.status, "published");
+  assert.equal(officialPrice.data.status, "draft");
+  const approvedPrice = await req(`/api/workflows/prices/${officialPrice.data.id}`, "PATCH", { status: "published" }, rabApproverLogin.token);
+  assert.equal(approvedPrice.data.status, "published");
   const visiblePrices = await req("/api/workflows/prices", "GET", undefined, farmerToken);
   assert.ok(visiblePrices.data.some(x => x.id === officialPrice.data.id));
   const immutablePrice = await fetch(base + `/api/workflows/prices/${officialPrice.data.id}`, {
