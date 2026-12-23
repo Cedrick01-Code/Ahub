@@ -1,3 +1,5 @@
+import { API_BASE_URL } from "./apiBase"
+
 export type OutboxItem = {
   key: string
   path: string
@@ -66,7 +68,6 @@ export const syncLearningOutbox = async () => {
   if (!navigator.onLine) return
   const token = localStorage.getItem("ahub_token")
   if (!token) return
-  const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:4000"
   for (const item of await readLearningOutbox()) {
     if (item.status === "sent") continue
     await updateOutboxItem(item.key, { status: "sending", error: undefined })
