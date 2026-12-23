@@ -626,6 +626,15 @@ export async function handleData(request,env,user,path){
     await env.DB.prepare("INSERT INTO app_records(id,domain,owner_id,region_scope,province,district,sector,status,data_json,created_at,updated_at) VALUES(?,'study_materials',?,?,?,?,?,?,?, ?,?)").bind(key,user.id,user.region_scope||"",user.province||"",user.portal==="district"?(user.district||""):"",user.sector||"",status,JSON.stringify(data),time,time).run();
     return json({data:{id:key,_id:key,...data,status}},201);
    }
+   if(id&&method==="PATCH"&&user.portal==="district"){
+    const row=await env.DB.prepare("SELECT * FROM app_records WHERE id=? AND domain='study_materials' AND owner_id=? AND status='draft'").bind(id,user.id).first();
+    if(!row)return fail("Editable district draft not found.",404);
+    const folders=Array.isArray(payload.indicativeContents)?payload.indicativeContents:[];
+    if(!String(payload.title||"").trim()||!folders.length||folders.some(folder=>!String(folder.title||"").trim()||!Array.isArray(folder.notes)||!folder.notes.length||folder.notes.some(note=>!String(note.title||"").trim()||!String(note.content||"").trim())))return fail("A learning outcome must contain indicative content folders and complete notes.",400);
+    const data={...parse(row.data_json),...payload,ownerPortal:"district",ownerId:user.id};
+    await env.DB.prepare("UPDATE app_records SET data_json=?,updated_at=? WHERE id=?").bind(JSON.stringify(data),stamp(),id).run();
+    return json({data:{id,_id:id,...data,status:"draft"}});
+   }
    if(id&&action==="submit-review"&&method==="POST"&&user.portal==="district"){
     const row=await env.DB.prepare("SELECT * FROM app_records WHERE id=? AND domain='study_materials' AND owner_id=? AND status='draft'").bind(id,user.id).first();
     if(!row)return fail("District draft not found.",404);
