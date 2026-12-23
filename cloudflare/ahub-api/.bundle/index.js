@@ -4647,7 +4647,7 @@ var routes = [
   [/^\/api\/operations\/(plots|products|orders|favorites|issues|vet-visits|problems|visits|tasks|announcements|notifications|push-subscriptions|assistant|weather|dashboard)(?:\/([^/]+))?(?:\/(activities|messages|status|arrangement|soldout|read|unread|publish|archive|acknowledge|seen|acks|complete|snooze|review|history))?$/, "operations", ["farmer", "customer", "sector", "district", "province", "rab"]],
   [/^\/api\/(veterinary\/cases|audit-events)(?:\/([^/]+))?$/, "governance", ["farmer", "sector", "district", "province", "rab", "nsg"]],
   [/^\/api\/sector\/(overview|farmers|crop-plots|livestock-units|inspections|reports)(?:\/([^/]+))?(?:\/(.*))?$/, "sector", ["sector", "district", "province", "rab", "farmer"]],
-  [/^\/api\/learning\/(courses|assignments|notifications|submissions|exams|attempts|practice-reports|review-queue)(?:\/([^/]+))?(?:\/(.*))?$/, "learning", ["farmer", "sector", "district", "province", "rab"]],
+  [/^\/api\/learning\/(courses|assignments|notifications|submissions|exams|attempts|practice-reports|review-queue|study-materials|study-progress)(?:\/([^/]+))?(?:\/(.*))?$/, "learning", ["farmer", "sector", "district", "province", "rab"]],
   [/^\/api\/nsg\/(overview|users|events|incidents|audit-logs|sessions|alerts|policies|authentication|system-health|backups|reports)(?:\/([^/]+))?(?:\/(.*))?$/, "nsg", ["nsg"]],
   [/^\/api\/workflows\/(market\/demand|contacts|conversations|veterinary\/cases|veterinary\/visits|veterinary\/campaigns|prices|deliveries|admin\/regions|admin\/officers|admin\/catalog|admin\/programs|admin\/reports|audit\/events)(?:\/([^/]+))?(?:\/(.*))?$/, "workflows", ["farmer", "customer", "sector", "district", "province", "rab", "nsg"]]
 ];
@@ -5245,6 +5245,74 @@ async function handleData(request, env, user, path) {
     return json2({ data: rows.results || [] });
   }
   if (match.group === "learning") {
+    if (resource === "study-materials") {
+      if (method === "GET" && !id2) {
+        const rows = await env.DB.prepare("SELECT * FROM app_records WHERE domain='study_materials' AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 500").all();
+        const visible = (rows.results || []).filter((row) => {
+          if (user.portal === "district") return row.owner_id === user.id;
+          if (user.portal === "province") return row.province === String(user.province || "") && (row.owner_id === user.id || row.status === "pending_review" || row.status === "published");
+          if (user.portal === "farmer") return row.status === "published" && row.province === String(user.province || "") && (!row.district || row.district === String(user.district || ""));
+          return false;
+        });
+        return json2({ data: visible.map((row) => ({ id: row.id, _id: row.id, ...parse3(row.data_json), status: row.status, province: row.province, district: row.district })) });
+      }
+      if (method === "POST" && !id2 && ["district", "province"].includes(user.portal)) {
+        const title = String(payload.title || "").trim(), folders = Array.isArray(payload.indicativeContents) ? payload.indicativeContents : [];
+        if (!title || !folders.length || folders.some((folder) => !String(folder.title || "").trim() || !Array.isArray(folder.notes) || !folder.notes.length || folder.notes.some((note) => !String(note.title || "").trim() || !String(note.content || "").trim()))) return fail2("A learning outcome must contain indicative content folders and at least one complete note in each folder.", 400);
+        const key2 = uid2(), time = stamp2(), status = user.portal === "province" ? "published" : "draft";
+        const data = { ...payload, ownerPortal: user.portal, ownerId: user.id, province: user.province || "", district: user.portal === "district" ? user.district || "" : "", createdAt: time };
+        await env.DB.prepare("INSERT INTO app_records(id,domain,owner_id,region_scope,province,district,sector,status,data_json,created_at,updated_at) VALUES(?,'study_materials',?,?,?,?,?,?,?, ?,?)").bind(key2, user.id, user.region_scope || "", user.province || "", user.portal === "district" ? user.district || "" : "", user.sector || "", status, JSON.stringify(data), time, time).run();
+        return json2({ data: { id: key2, _id: key2, ...data, status } }, 201);
+      }
+      if (id2 && method === "PATCH" && user.portal === "district") {
+        const row = await env.DB.prepare("SELECT * FROM app_records WHERE id=? AND domain='study_materials' AND owner_id=? AND status='draft'").bind(id2, user.id).first();
+        if (!row) return fail2("Editable district draft not found.", 404);
+        const folders = Array.isArray(payload.indicativeContents) ? payload.indicativeContents : [];
+        if (!String(payload.title || "").trim() || !folders.length || folders.some((folder) => !String(folder.title || "").trim() || !Array.isArray(folder.notes) || !folder.notes.length || folder.notes.some((note) => !String(note.title || "").trim() || !String(note.content || "").trim()))) return fail2("A learning outcome must contain indicative content folders and complete notes.", 400);
+        const data = { ...parse3(row.data_json), ...payload, ownerPortal: "district", ownerId: user.id };
+        await env.DB.prepare("UPDATE app_records SET data_json=?,updated_at=? WHERE id=?").bind(JSON.stringify(data), stamp2(), id2).run();
+        return json2({ data: { id: id2, _id: id2, ...data, status: "draft" } });
+      }
+      if (id2 && action === "submit-review" && method === "POST" && user.portal === "district") {
+        const row = await env.DB.prepare("SELECT * FROM app_records WHERE id=? AND domain='study_materials' AND owner_id=? AND status='draft'").bind(id2, user.id).first();
+        if (!row) return fail2("District draft not found.", 404);
+        await env.DB.prepare("UPDATE app_records SET status='pending_review',updated_at=? WHERE id=?").bind(stamp2(), id2).run();
+        return json2({ data: { id: id2, status: "pending_review" } });
+      }
+      if (id2 && action === "review" && method === "POST" && user.portal === "province") {
+        const row = await env.DB.prepare("SELECT * FROM app_records WHERE id=? AND domain='study_materials' AND province=? AND status='pending_review'").bind(id2, user.province || "").first();
+        if (!row) return fail2("District submission not found in your province.", 404);
+        const approve = payload.decision === "approve", status = approve ? "published" : "draft", data = { ...parse3(row.data_json), reviewNote: approve ? "" : String(payload.note || "Returned for revision.").slice(0, 1200), reviewedBy: user.id, reviewedAt: stamp2() };
+        await env.DB.prepare("UPDATE app_records SET status=?,data_json=?,updated_at=? WHERE id=?").bind(status, JSON.stringify(data), stamp2(), id2).run();
+        return json2({ data: { id: id2, status, reviewNote: data.reviewNote } });
+      }
+    }
+    if (resource === "study-progress") {
+      if (method === "GET" && !id2 && user.portal === "farmer") {
+        const rows = await env.DB.prepare("SELECT id,data_json,created_at FROM app_records WHERE domain='study_progress' AND owner_id=? AND deleted_at IS NULL ORDER BY created_at ASC").bind(user.id).all();
+        return json2({ data: (rows.results || []).map((row) => ({ ...parse3(row.data_json), id: row.id })) });
+      }
+      if (id2 && method === "POST" && user.portal === "farmer") {
+        const outcomeId = String(payload.outcomeId || "");
+        const material = await env.DB.prepare("SELECT * FROM app_records WHERE id=? AND domain='study_materials' AND status='published' AND province=?").bind(outcomeId, user.province || "").first();
+        if (!material) return fail2("Published learning outcome not found.", 404);
+        const data = parse3(material.data_json), notes = (data.indicativeContents || []).flatMap((folder) => folder.notes || []);
+        const target = notes.findIndex((note) => String(note.id) === id2);
+        if (target < 0) return fail2("Study note not found.", 404);
+        const recordId2 = user.id + "_" + id2;
+        const existing = await env.DB.prepare("SELECT id FROM app_records WHERE id=? AND domain='study_progress' AND owner_id=?").bind(recordId2, user.id).first();
+        if (existing) return json2({ data: { noteId: id2, outcomeId, completed: true, alreadyCompleted: true } });
+        const prior = notes.slice(0, target).map((note) => String(note.id));
+        if (prior.length) {
+          const marks = await env.DB.prepare("SELECT data_json FROM app_records WHERE domain='study_progress' AND owner_id=?").bind(user.id).all();
+          const done = new Set((marks.results || []).map((row) => String(parse3(row.data_json).noteId)));
+          if (prior.some((noteId) => !done.has(noteId))) return fail2("Complete the previous note in this learning outcome first.", 409);
+        }
+        const time = stamp2(), progressData = { noteId: id2, outcomeId, completed: true, completedAt: time };
+        await env.DB.prepare("INSERT INTO app_records(id,domain,owner_id,region_scope,province,district,sector,status,data_json,created_at,updated_at) VALUES(?,'study_progress',?,?,?,?,?,'completed',?,?,?)").bind(recordId2, user.id, user.region_scope || "", user.province || "", user.district || "", user.sector || "", JSON.stringify(progressData), time, time).run();
+        return json2({ data: progressData }, 201);
+      }
+    }
     if (resource === "courses") {
       if (method === "GET" && !id2) {
         const rows = await env.DB.prepare("SELECT * FROM learning_courses WHERE status='published' OR owner_id=? ORDER BY created_at DESC LIMIT 200").bind(user.id).all();
