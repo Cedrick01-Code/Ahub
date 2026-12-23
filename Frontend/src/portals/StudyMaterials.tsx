@@ -21,6 +21,7 @@ export function StudyMaterials({ portal, announce }: { portal: "farmer" | "distr
   const [items, setItems] = useState<StudyOutcome[]>([])
   const [progress, setProgress] = useState<Progress[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState("")
   const [saving, setSaving] = useState(false)
   const [editingId, setEditingId] = useState("")
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
@@ -43,8 +44,11 @@ export function StudyMaterials({ portal, announce }: { portal: "farmer" | "distr
       ])
       setItems(materialResult.data || [])
       setProgress(progressResult.data || [])
+      setLoadError("")
     } catch (error) {
-      announceRef.current(error instanceof Error ? error.message : "Study materials could not be loaded.")
+      const message = error instanceof Error ? error.message : "Study materials could not be loaded."
+      setLoadError(message)
+      announceRef.current(message)
     } finally { setLoading(false) }
   }, [farmer])
 
@@ -124,6 +128,8 @@ export function StudyMaterials({ portal, announce }: { portal: "farmer" | "distr
       {farmer && <div className="mt-4"><div className="flex justify-between text-xs font-bold text-emerald-900"><span>Overall progress</span><span>{completedCount}/{allNotes.length} notes · {percent}%</span></div><div className="mt-2 h-2.5 overflow-hidden rounded-full bg-white"><div className="h-full rounded-full bg-emerald-600 transition-all" style={{width:`${percent}%`}}/></div></div>}
     </header>
 
+    {loadError && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900"><span>{loadError}</span><button type="button" onClick={() => void refresh()} className="rounded-lg border border-rose-300 bg-white px-3 py-2 text-xs font-bold">Retry loading notes</button></div>}
+
     {!farmer && <form onSubmit={saveOutcome} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5">
       <h3 className="font-bold text-slate-900"><Plus className="mr-2 inline" size={17}/>{editingId ? "Edit returned learning outcome" : "Create learning outcome folder"}</h3>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -137,7 +143,7 @@ export function StudyMaterials({ portal, announce }: { portal: "farmer" | "distr
         <label className="block text-xs font-semibold">Note title<input value={noteTitle} onChange={e=>setNoteTitle(e.target.value)} className={field} placeholder="e.g. Preparing a clean poultry house"/></label>
         <label className="block text-xs font-semibold">Study note<textarea value={noteBody} onChange={e=>setNoteBody(e.target.value)} rows={5} className={field} placeholder="Write the verified learning material here…"/></label>
         <button type="button" onClick={addNoteToFolder} className="rounded-xl border border-emerald-700 px-4 py-2 text-xs font-bold text-emerald-800">{editingNoteId ? "Save note changes" : "Add note to folder"}</button>
-        {draftContents.map(folder=><div key={folder.id} className="rounded-lg bg-white p-3 text-xs"><b><Folder className="mr-1 inline" size={14}/>{folder.title}</b><ul className="mt-2 space-y-1">{folder.notes.map(note=><li key={note.id} className="flex items-center justify-between gap-2"><span>{note.title}</span><button type="button" onClick={()=>{setContentTitle(folder.title);setNoteTitle(note.title);setNoteBody(note.content);setEditingNoteId(note.id)}} className="font-bold text-emerald-800 underline">Edit</button></li>)}</ul></div>)}
+        {draftContents.map(folder=><div key={folder.id} className="rounded-lg bg-white p-3 text-xs"><b><Folder className="mr-1 inline" size={14}/>{folder.title}</b><ul className="mt-2 space-y-1">{folder.notes.map(note=><li key={note.id} className="flex flex-wrap items-center justify-between gap-2"><span>{note.title}</span><span className="flex items-center gap-3"><button type="button" onClick={()=>{setContentTitle(folder.title);setNoteTitle(note.title);setNoteBody(note.content);setEditingNoteId(note.id)}} className="font-bold text-emerald-800 underline">Edit</button><button type="button" onClick={()=>{if(confirm("Remove this note from the learning outcome?"))setDraftContents(current=>current.map(item=>({...item,notes:item.notes.filter(entry=>entry.id!==note.id)})).filter(item=>item.notes.length))}} className="font-bold text-rose-700 underline">Remove</button></span></li>)}</ul><button type="button" onClick={()=>{if(confirm("Remove this indicative content folder and all its notes?"))setDraftContents(current=>current.filter(item=>item.id!==folder.id))}} className="mt-2 text-[11px] font-bold text-rose-700 underline">Remove folder</button></div>)}
       </div>
       <button disabled={saving} className="rounded-xl bg-emerald-700 px-5 py-3 text-sm font-bold text-white disabled:opacity-50">{saving ? "Saving…" : editingId ? "Save changes" : portal === "district" ? "Save district draft" : "Publish province learning outcome"}</button>
       {portal === "province" && <p className="text-xs text-slate-500">Province-authored outcomes publish immediately to farmers in this province. District submissions require Province approval.</p>}
