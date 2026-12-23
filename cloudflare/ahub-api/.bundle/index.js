@@ -3693,6 +3693,18 @@ function announcementVisibleTo(user, row) {
   return true;
 }
 __name(announcementVisibleTo, "announcementVisibleTo");
+function serializeOrder(row, messages = []) {
+  const delivery = parse2(row.delivery_json), productMeta = parse2(row.product_metadata);
+  const address = delivery.deliveryAddress;
+  const deliveryAddress = address && typeof address === "object" ? address : address ? { instructions: String(address) } : {};
+  const images = Array.isArray(productMeta.images) ? productMeta.images : [];
+  const productId = { _id: row.product_id || "", title: row.title_snapshot || row.product_title || "Product", enterprise: productMeta.enterprise || "", price: Number(row.unit_price || 0), unit: row.product_unit || productMeta.priceUnit || "unit", images };
+  const customerId = row.customer_id ? { _id: row.customer_id, fullName: row.customer_name || "", sector: row.customer_sector || "", district: row.customer_district || "", phone: row.customer_phone || "" } : void 0;
+  const farmerId = row.farmer_id ? { _id: row.farmer_id, fullName: row.farmer_name || "", sector: row.farmer_sector || "", district: row.farmer_district || "", phone: row.farmer_phone || "" } : void 0;
+  const events = (Array.isArray(delivery.events) ? delivery.events : []).map((event) => ({ _id: event.id || event._id || "", status: event.status || row.status, note: event.note || "", actorId: event.actorName ? { fullName: event.actorName } : void 0, createdAt: event.at || event.createdAt || row.created_at }));
+  return { _id: row.id, id: row.id, productId, customerId, farmerId, quantity: Number(row.item_quantity || 0), unit: row.product_unit || productMeta.priceUnit || "unit", unitPrice: Number(row.unit_price || 0), totalAmount: Number(row.total_amount || 0), currency: row.currency || "RWF", deliveryMethod: ["pickup", "delivery", "meetup"].includes(delivery.deliveryMethod) ? delivery.deliveryMethod : "pickup", deliveryAddress, paymentMethod: ["cash_on_delivery", "mobile_money", "bank_transfer", "card"].includes(delivery.paymentMethod) ? delivery.paymentMethod : "cash_on_delivery", paymentStatus: row.payment_status || "pending", status: row.status || "requested", rejectionReason: delivery.rejectionReason || void 0, cancellationReason: delivery.cancellationReason || void 0, agreedAt: delivery.agreedAt || void 0, collectionAt: delivery.collectionAt || void 0, deliveredAt: delivery.deliveredAt || void 0, completedAt: delivery.completedAt || void 0, createdAt: row.created_at, messages, events, deliveryFee: Number(delivery.deliveryFee || 0) };
+}
+__name(serializeOrder, "serializeOrder");
 var routes = [
   [/^\/api\/operations\/weather\/(agriculture)$/, "weather_agriculture", ["farmer"]],
   [/^\/api\/operations\/weather\/(history)$/, "weather_history", ["farmer"]],
@@ -4436,9 +4448,34 @@ async function handleData(request, env, user, path) {
   }
   if (match.group === "operations" && resource === "products") {
     if (method === "GET") {
-      const mine = user.portal === "farmer";
-      const rows = mine ? await env.DB.prepare("SELECT p.*,u.full_name AS farmer_name,u.sector,u.district,u.province FROM products p JOIN users u ON u.id=p.farmer_id WHERE p.farmer_id=? AND p.status!='deleted' ORDER BY p.created_at DESC LIMIT 200").bind(user.id).all() : await env.DB.prepare("SELECT p.*,u.full_name AS farmer_name,u.sector,u.district,u.province FROM products p JOIN users u ON u.id=p.farmer_id WHERE p.status IN ('active','available') ORDER BY p.created_at DESC LIMIT 200").all();
-      const items = (rows.results || []).map((x) => ({ ...x, metadata: parse2(x.metadata_json), imageUrl: parse2(x.metadata_json).imageUrl || "" }));
+      const mine = user.portal === "farmer", filters = mine ? ["p.farmer_id=?", "p.status!='deleted'"] : ["p.status IN ('active','available')"], params = mine ? [user.id] : [];
+      if (!mine) {
+        const q = String(url.searchParams.get("q") || "").trim(), sector = String(url.searchParams.get("sector") || "").trim(), district = String(url.searchParams.get("district") || "").trim(), enterprise = String(url.searchParams.get("enterprise") || "").trim();
+        if (q) {
+          filters.push("(p.title LIKE ? OR p.description LIKE ? OR p.category LIKE ?)");
+          params.push("%" + q + "%", "%" + q + "%", "%" + q + "%");
+        }
+        if (sector) {
+          filters.push("u.sector=?");
+          params.push(sector);
+        }
+        if (district) {
+          filters.push("u.district=?");
+          params.push(district);
+        }
+        if (enterprise) {
+          filters.push("json_extract(p.metadata_json,'$.enterprise') LIKE ?");
+          params.push("%" + enterprise + "%");
+        }
+      }
+      const favoriteExpr = mine ? "0 AS is_favorite" : "EXISTS(SELECT 1 FROM favorites f WHERE f.customer_id=? AND f.product_id=p.id) AS is_favorite";
+      const query = "SELECT p.*,u.full_name AS farmer_name,u.sector,u.district,u.province," + favoriteExpr + " FROM products p JOIN users u ON u.id=p.farmer_id WHERE " + filters.join(" AND ") + " ORDER BY p.created_at DESC LIMIT 200";
+      const rows = await env.DB.prepare(query).bind(...mine ? params : [user.id, ...params]).all();
+      const items = (rows.results || []).map((x) => {
+        const meta = parse2(x.metadata_json), images = Array.isArray(meta.images) ? meta.images : [];
+        const attributes = typeof meta.attributes === "string" ? parse2(meta.attributes) : meta.attributes || {};
+        return { ...meta, ...x, _id: x.id, id: x.id, metadata: meta, images, attributes, imageUrl: meta.imageUrl || images[0]?.url || "", primaryImage: meta.primaryImage || images[0] || null, enterprise: meta.enterprise || "", subcategory: meta.subcategory || "", priceUnit: meta.priceUnit || x.unit, availableAt: meta.availableAt || null, isFavorite: Boolean(x.is_favorite), farmerId: { _id: x.farmer_id, fullName: x.farmer_name || "Farmer", sector: x.sector || "", district: x.district || "", province: x.province || "" } };
+      });
       return json({ data: { items, total: items.length, pages: 1, page: 1, limit: 200 } });
     }
     if (method === "POST" && user.portal === "farmer") {
@@ -4446,16 +4483,16 @@ async function handleData(request, env, user, path) {
       if (!title || !(quantity > 0) || !(price >= 0) || !payload.category || !payload.priceUnit) return fail("Product name, category, positive quantity, price and price unit are required.");
       const allowed = ["crops", "vegetables", "fruits", "eggs", "milk", "poultry", "livestock", "other"];
       if (!allowed.includes(payload.category)) return fail("Choose a valid product category.");
-      const productId = uid(), time = stamp(), metadata = { ...payload, images: payload.images || [], imageUrl: payload.imageUrl || "" };
+      const productId = uid(), time = stamp(), images = Array.isArray(payload.images) ? payload.images : [], metadata = { ...payload, attributes: typeof payload.attributes === "string" ? parse2(payload.attributes) : payload.attributes || {}, images, imageUrl: payload.imageUrl || images[0]?.url || "" };
       await env.DB.prepare("INSERT INTO products(id,farmer_id,title,description,category,price,currency,quantity,unit,status,image_key,metadata_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,'available',?,?,?,?)").bind(productId, user.id, title, payload.description || "", payload.category, price, payload.currency || "RWF", quantity, payload.unit || payload.priceUnit || "unit", payload.imageKey || null, JSON.stringify(metadata), time, time).run();
-      return json({ data: { id: productId, farmerId: user.id, title, description: payload.description || "", category: payload.category, price, currency: payload.currency || "RWF", quantity, unit: payload.unit || "unit", status: "available", ...metadata, createdAt: time } }, 201);
+      return json({ data: { _id: productId, id: productId, farmerId: user.id, title, description: payload.description || "", category: payload.category, price, currency: payload.currency || "RWF", quantity, unit: payload.unit || "unit", status: "available", ...metadata, createdAt: time } }, 201);
     }
     if (id2 && method === "PATCH" && user.portal === "farmer") {
       const row = await env.DB.prepare("SELECT * FROM products WHERE id=? AND farmer_id=?").bind(id2, user.id).first();
       if (!row) return fail("Product not found.", 404);
-      const next = { ...parse2(row.metadata_json), ...payload };
+      const next = { ...parse2(row.metadata_json), ...payload, attributes: typeof payload.attributes === "string" ? parse2(payload.attributes) : payload.attributes ?? parse2(row.metadata_json).attributes ?? {} };
       await env.DB.prepare("UPDATE products SET title=?,description=?,category=?,price=?,quantity=?,unit=?,status=?,metadata_json=?,updated_at=? WHERE id=? AND farmer_id=?").bind(payload.title ?? row.title, payload.description ?? row.description, payload.category ?? row.category, payload.price === void 0 ? row.price : Number(payload.price), payload.quantity === void 0 ? row.quantity : Number(payload.quantity), payload.unit ?? row.unit, payload.status ?? row.status, JSON.stringify(next), stamp(), id2, user.id).run();
-      return json({ data: { id: id2, ...row, ...next } });
+      return json({ data: { _id: id2, id: id2, ...row, ...next } });
     }
     if (id2 && method === "DELETE" && user.portal === "farmer") {
       await env.DB.prepare("UPDATE products SET status='deleted',updated_at=? WHERE id=? AND farmer_id=?").bind(stamp(), id2, user.id).run();
@@ -4463,43 +4500,52 @@ async function handleData(request, env, user, path) {
     }
     if (id2 && action === "soldout" && method === "PATCH" && user.portal === "farmer") {
       await env.DB.prepare("UPDATE products SET status='soldout',updated_at=? WHERE id=? AND farmer_id=?").bind(stamp(), id2, user.id).run();
-      return json({ data: { id: id2, status: "soldout" } });
+      return json({ data: { _id: id2, id: id2, status: "soldout" } });
     }
   }
   if (match.group === "operations" && resource === "orders") {
-    if (method === "POST" && user.portal === "customer") {
+    if (method === "POST" && user.portal === "customer" && !id2) {
       const productId = String(payload.productId || ""), quantity = Number(payload.quantity);
       if (!productId || !(quantity > 0)) return fail("A product and positive quantity are required.");
-      const product = await env.DB.prepare("SELECT * FROM products WHERE id=? AND status IN ('available','active')").bind(productId).first();
+      const product = await env.DB.prepare("SELECT p.*,u.full_name AS farmer_name,u.phone AS farmer_phone,u.sector AS farmer_sector,u.district AS farmer_district FROM products p JOIN users u ON u.id=p.farmer_id WHERE p.id=? AND p.status IN ('available','active')").bind(productId).first();
       if (!product) return fail("Product not found.", 404);
       if (quantity > Number(product.quantity)) return fail("The requested quantity is no longer available.", 409);
       const orderId = uid(), itemId = uid(), time = stamp(), deliveryFee = Math.max(0, Number(payload.deliveryFee) || 0), total = Number(product.price) * quantity + deliveryFee;
-      const delivery = { deliveryAddress: payload.deliveryAddress || "", deliveryMethod: payload.deliveryMethod || "pickup", paymentMethod: payload.paymentMethod || "cash_on_delivery", deliveryFee, events: [{ status: "requested", note: "Request sent to farmer", actorId: user.id, at: time }] };
+      const deliveryMethod = ["pickup", "delivery", "meetup"].includes(payload.deliveryMethod) ? payload.deliveryMethod : "pickup";
+      const paymentMethod = ["cash_on_delivery", "mobile_money", "bank_transfer", "card"].includes(payload.paymentMethod) ? payload.paymentMethod : "cash_on_delivery";
+      const delivery = { deliveryAddress: payload.deliveryAddress || {}, deliveryMethod, paymentMethod, deliveryFee, events: [{ status: "requested", note: "Request sent to farmer", actorId: user.id, at: time }] };
       await env.DB.batch([
         env.DB.prepare("INSERT INTO orders(id,customer_id,farmer_id,status,total_amount,currency,delivery_json,created_at,updated_at) VALUES(?,?,?,'requested',?,'RWF',?,?,?)").bind(orderId, user.id, product.farmer_id, total, JSON.stringify(delivery), time, time),
-        env.DB.prepare("INSERT INTO order_items(id,order_id,product_id,title_snapshot,quantity,unit_price,line_total) VALUES(?,?,?,?,?,?,?)").bind(itemId, orderId, productId, product.title, quantity, product.price, total - deliveryFee),
+        env.DB.prepare("INSERT INTO order_items(id,order_id,product_id,title_snapshot,quantity,unit_price,line_total) VALUES(?,?,?,?,?,?,?)").bind(itemId, orderId, productId, product.title, quantity, product.price, Number(product.price) * quantity),
         env.DB.prepare("UPDATE products SET quantity=quantity-?,status=CASE WHEN quantity-?<=0 THEN 'soldout' ELSE status END,updated_at=? WHERE id=? AND quantity>=?").bind(quantity, quantity, time, productId, quantity),
         env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,'order',?,?)").bind(uid(), product.farmer_id, JSON.stringify({ orderId, title: "New product request", message: user.full_name + " requested " + quantity + " " + (product.unit || "units") + " of " + product.title }), time)
       ]);
       await notifyUserDevices(env, product.farmer_id, { title: "New product request", body: user.full_name + " requested " + quantity + " " + (product.unit || "units") + " of " + product.title, url: "/farmer/orders", tag: "order-" + orderId });
-      return json({ data: { id: orderId, customerId: user.id, farmerId: product.farmer_id, productId, productTitle: product.title, quantity, unit: product.unit, unitPrice: product.price, deliveryFee, totalAmount: total, status: "requested", ...delivery, createdAt: time } }, 201);
+      const productMeta = parse2(product.metadata_json);
+      const row = { id: orderId, customer_id: user.id, farmer_id: product.farmer_id, status: "requested", total_amount: total, currency: "RWF", delivery_json: JSON.stringify(delivery), created_at: time, customer_name: user.full_name, customer_phone: user.phone, customer_sector: user.sector, customer_district: user.district, farmer_name: product.farmer_name, farmer_phone: product.farmer_phone, farmer_sector: product.farmer_sector, farmer_district: product.farmer_district, product_id: productId, title_snapshot: product.title, item_quantity: quantity, unit_price: Number(product.price), product_unit: product.unit, product_metadata: product.metadata_json, payment_status: "pending" };
+      return json({ data: serializeOrder(row, []) }, 201);
     }
-    if (method === "GET") {
-      const sql = user.portal === "farmer" ? "SELECT o.*,u.full_name AS customer_name FROM orders o LEFT JOIN users u ON u.id=o.customer_id WHERE o.farmer_id=? ORDER BY o.created_at DESC LIMIT 200" : "SELECT o.*,u.full_name AS farmer_name FROM orders o LEFT JOIN users u ON u.id=o.farmer_id WHERE o.customer_id=? ORDER BY o.created_at DESC LIMIT 200";
-      const rows = await env.DB.prepare(sql).bind(user.id).all();
-      const items = [];
-      for (const row of rows.results || []) {
-        const line = await env.DB.prepare("SELECT * FROM order_items WHERE order_id=? LIMIT 1").bind(row.id).first();
-        items.push({ ...row, ...parse2(row.delivery_json), item: line || null });
+    const orderSelect = "SELECT o.*,c.full_name AS customer_name,c.phone AS customer_phone,c.sector AS customer_sector,c.district AS customer_district,f.full_name AS farmer_name,f.phone AS farmer_phone,f.sector AS farmer_sector,f.district AS farmer_district,oi.product_id,oi.title_snapshot,oi.quantity AS item_quantity,oi.unit_price,p.unit AS product_unit,p.metadata_json AS product_metadata,(SELECT py.status FROM payments py WHERE py.order_id=o.id ORDER BY py.created_at DESC LIMIT 1) AS payment_status FROM orders o LEFT JOIN users c ON c.id=o.customer_id LEFT JOIN users f ON f.id=o.farmer_id LEFT JOIN order_items oi ON oi.order_id=o.id LEFT JOIN products p ON p.id=oi.product_id";
+    if (method === "GET" && !id2) {
+      const owner = user.portal === "farmer" ? "o.farmer_id" : "o.customer_id", filters = [owner + "=?"], params = [user.id];
+      const allowedStatuses = /* @__PURE__ */ new Set(["requested", "confirmed", "processing", "ready", "out_for_delivery", "completed", "cancelled", "rejected"]);
+      const requested = (url.searchParams.get("status") || "").split(",").filter((x) => allowedStatuses.has(x));
+      if (requested.length) {
+        filters.push("o.status IN (" + requested.map(() => "?").join(",") + ")");
+        params.push(...requested);
       }
-      return json({ data: { items, total: items.length, pages: 1, page: 1, limit: 200 } });
+      const totalRow = await env.DB.prepare("SELECT COUNT(*) AS total FROM orders o WHERE " + filters.join(" AND ")).bind(...params).first();
+      const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit")) || 100)), page = Math.max(1, Number(url.searchParams.get("page")) || 1), offset = (page - 1) * limit;
+      const rows = await env.DB.prepare(orderSelect + " WHERE " + filters.join(" AND ") + " ORDER BY o.created_at DESC LIMIT ? OFFSET ?").bind(...params, limit, offset).all();
+      const items = (rows.results || []).map((row) => serializeOrder(row, [])), total = Number(totalRow?.total || 0);
+      return json({ data: { items, total, pages: Math.max(1, Math.ceil(total / limit)), page, limit } });
     }
     if (id2 && method === "GET") {
-      const row = await env.DB.prepare("SELECT * FROM orders WHERE id=? AND (customer_id=? OR farmer_id=?)").bind(id2, user.id, user.id).first();
+      const row = await env.DB.prepare(orderSelect + " WHERE o.id=? AND (o.customer_id=? OR o.farmer_id=?) LIMIT 1").bind(id2, user.id, user.id).first();
       if (!row) return fail("Order not found.", 404);
-      const item = await env.DB.prepare("SELECT * FROM order_items WHERE order_id=?").bind(id2).first();
       const events = await env.DB.prepare("SELECT * FROM app_events WHERE domain='order_messages' AND record_id=? ORDER BY created_at").bind(id2).all();
-      return json({ data: { ...row, ...parse2(row.delivery_json), item, messages: (events.results || []).map((x) => parse2(x.data_json)) } });
+      const messages = (events.results || []).map((x) => ({ ...parse2(x.data_json), _id: parse2(x.data_json).id || x.id }));
+      return json({ data: serializeOrder(row, messages) });
     }
     if (id2 && action === "arrangement" && method === "PATCH") {
       const row = await env.DB.prepare("SELECT * FROM orders WHERE id=? AND (customer_id=? OR farmer_id=?)").bind(id2, user.id, user.id).first();
@@ -4511,6 +4557,8 @@ async function handleData(request, env, user, path) {
         if (Number.isNaN(collectionAt.getTime())) return fail("Provide a valid collection date and time.");
       }
       const status = payload.status === "completed" ? "completed" : row.status;
+      if (status === "completed" && user.portal !== "customer") return fail("Only the customer can confirm completion.", 403);
+      if (status === "completed" && !["ready", "out_for_delivery"].includes(row.status)) return fail("Confirm receipt only after the order is ready or out for delivery.", 409);
       meta.collectionAt = collectionAt ? collectionAt.toISOString() : meta.collectionAt;
       meta.events = [...meta.events || [], { status, note: collectionAt ? "Collection proposed for " + collectionAt.toISOString() : "Order marked complete", actorId: user.id, at: stamp() }];
       await env.DB.prepare("UPDATE orders SET status=?,delivery_json=?,updated_at=? WHERE id=?").bind(status, JSON.stringify(meta), stamp(), id2).run();
@@ -4520,16 +4568,20 @@ async function handleData(request, env, user, path) {
         await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'order',?)").bind(uid(), recipient, JSON.stringify({ orderId: id2, title: "Order arrangement updated", message: message2 })).run();
         await notifyUserDevices(env, recipient, { title: "Order arrangement updated", body: message2, url: recipient === row.customer_id ? "/customer/orders" : "/farmer/orders", tag: "order-update-" + id2 });
       }
-      return json({ data: { id: id2, status, ...meta } });
+      return json({ data: { _id: id2, id: id2, status, ...meta } });
     }
     if (id2 && method === "PATCH") {
       const row = await env.DB.prepare("SELECT * FROM orders WHERE id=? AND (customer_id=? OR farmer_id=?)").bind(id2, user.id, user.id).first();
       if (!row) return fail("Order not found.", 404);
-      const allowed = user.portal === "farmer" ? ["confirmed", "processing", "ready", "out_for_delivery", "cancelled"] : ["cancelled", "completed"];
       const status = String(payload.status || "");
+      const allowed = user.portal === "farmer" ? ["confirmed", "processing", "ready", "out_for_delivery", "cancelled", "rejected"] : ["cancelled", "completed"];
       if (!allowed.includes(status)) return fail("This order status change is not permitted.", 403);
+      if (user.portal === "farmer" && status === "rejected" && row.status !== "requested") return fail("Only a new request can be rejected.", 409);
+      if (user.portal === "customer" && status === "completed" && !["ready", "out_for_delivery"].includes(row.status)) return fail("Confirm receipt only after the order is ready or out for delivery.", 409);
       const meta = parse2(row.delivery_json);
-      meta.events = [...meta.events || [], { status, note: payload.note || "", actorId: user.id, at: stamp() }];
+      if (status === "rejected") meta.rejectionReason = String(payload.reason || payload.note || "").slice(0, 500);
+      if (status === "cancelled") meta.cancellationReason = String(payload.reason || payload.note || "").slice(0, 500);
+      meta.events = [...meta.events || [], { status, note: payload.note || payload.reason || "", actorId: user.id, at: stamp() }];
       await env.DB.prepare("UPDATE orders SET status=?,delivery_json=?,updated_at=? WHERE id=?").bind(status, JSON.stringify(meta), stamp(), id2).run();
       const recipient = user.portal === "farmer" ? row.customer_id : row.farmer_id;
       if (recipient) {
@@ -4537,13 +4589,14 @@ async function handleData(request, env, user, path) {
         await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json) VALUES(?,?,'order',?)").bind(uid(), recipient, JSON.stringify({ orderId: id2, title: "Order status updated", message: message2 })).run();
         await notifyUserDevices(env, recipient, { title: "Order status updated", body: message2, url: recipient === row.customer_id ? "/customer/orders" : "/farmer/orders", tag: "order-status-" + id2 });
       }
-      return json({ data: { id: id2, status, ...meta } });
+      return json({ data: { _id: id2, id: id2, status, ...meta } });
     }
     if (id2 && action === "messages" && method === "POST") {
       if (!String(payload.text || "").trim()) return fail("Message text is required.");
       const row = await env.DB.prepare("SELECT * FROM orders WHERE id=? AND (customer_id=? OR farmer_id=?)").bind(id2, user.id, user.id).first();
       if (!row) return fail("Order not found.", 404);
-      const msg = { id: uid(), senderId: user.id, text: String(payload.text).trim(), createdAt: stamp() };
+      const msg = { id: uid(), _id: "", senderId: user.id, text: String(payload.text).trim(), createdAt: stamp() };
+      msg._id = msg.id;
       await env.DB.prepare("INSERT INTO app_events(id,domain,record_id,actor_id,action,data_json) VALUES(?,'order_messages',?,?,'message',?)").bind(uid(), id2, user.id, JSON.stringify(msg)).run();
       const recipient = user.portal === "farmer" ? row.customer_id : row.farmer_id;
       if (recipient) {
@@ -4557,8 +4610,12 @@ async function handleData(request, env, user, path) {
     if (user.portal !== "customer") return fail("Only customer accounts can manage favorites.", 403);
     const productId = id2;
     if (method === "GET") {
-      const rows = await env.DB.prepare("SELECT p.*,f.created_at AS favorited_at FROM favorites f JOIN products p ON p.id=f.product_id WHERE f.customer_id=? ORDER BY f.created_at DESC").bind(user.id).all();
-      return json({ data: rows.results || [] });
+      const rows = await env.DB.prepare("SELECT p.*,f.created_at AS favorited_at,u.full_name AS farmer_name,u.sector,u.district,u.province FROM favorites f JOIN products p ON p.id=f.product_id JOIN users u ON u.id=p.farmer_id WHERE f.customer_id=? ORDER BY f.created_at DESC").bind(user.id).all();
+      const data = (rows.results || []).map((x) => {
+        const meta = parse2(x.metadata_json), images = Array.isArray(meta.images) ? meta.images : [];
+        return { ...meta, ...x, _id: x.id, id: x.id, images, imageUrl: meta.imageUrl || images[0]?.url || "", farmerId: { _id: x.farmer_id, fullName: x.farmer_name || "Farmer", sector: x.sector || "", district: x.district || "", province: x.province || "" } };
+      });
+      return json({ data });
     }
     if (productId && method === "PUT") {
       await env.DB.prepare("INSERT OR IGNORE INTO favorites(customer_id,product_id) SELECT ?,id FROM products WHERE id=? AND status IN ('active','available')").bind(user.id, productId).run();
