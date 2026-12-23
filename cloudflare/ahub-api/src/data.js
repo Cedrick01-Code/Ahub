@@ -64,7 +64,25 @@ export async function generateAHubAssistantResponse(env,messages){
 const roles={farmer:["farmer"],customer:["customer"],sector:["sector"],district:["district"],province:["province"],rab:["rab"],nsg:["nsg"]};
 const officer=["sector","district","province","rab"];
 function scope(user){if(user.portal==="rab"||user.portal==="nsg")return {};if(user.portal==="province")return {province:user.province};if(user.portal==="district")return {province:user.province,district:user.district};if(user.portal==="sector")return {province:user.province,district:user.district,sector:user.sector};return {owner_id:user.id};}
-function inScope(user,row){if(user.portal==="nsg"||user.portal==="rab")return true;if(user.portal==="farmer"||user.portal==="customer")return row.owner_id===user.id||row.farmer_id===user.id||row.customer_id===user.id;return ["province","district","sector"].every(k=>!user[k]||String(user[k])===String(row[k]||""));}
+function inScope(user,row){
+ if(user.portal==="nsg"||user.portal==="rab")return true;
+ if(user.portal==="farmer"||user.portal==="customer")return row.owner_id===user.id||row.farmer_id===user.id||row.customer_id===user.id;
+ if(user.portal==="province")return !!user.province&&String(user.province)===String(row.province||"");
+ if(user.portal==="district")return !!user.province&&!!user.district&&String(user.province)===String(row.province||"")&&String(user.district)===String(row.district||"");
+ if(user.portal==="sector")return !!user.province&&!!user.district&&!!user.sector&&String(user.province)===String(row.province||"")&&String(user.district)===String(row.district||"")&&String(user.sector)===String(row.sector||"");
+ return false;
+}
+function announcementVisibleTo(user,row){
+ if(row.author_id===user.id)return true;
+ if(row.status!=="published")return false;
+ const audience=parse(row.audience_json);
+ const portals=Array.isArray(audience.portals)?audience.portals:["farmer"];
+ if(!portals.includes(user.portal))return false;
+ for(const key of ["province","district","sector"]){
+  if(audience[key]&&String(audience[key])!==String(user[key]||""))return false;
+ }
+ return true;
+}
 const routes=[
  [/^\/api\/(production-units)(?:\/([^/]+))?(?:\/(activities|crop-monitoring|livestock-health|livestock-population|harvest|animal-production|expenses))?$/,"production_units",["farmer"]],
  [/^\/api\/operations\/(plots|products|orders|favorites|issues|vet-visits|problems|visits|tasks|announcements|notifications|push-subscriptions|assistant|weather|dashboard|guides)(?:\/([^/]+))?(?:\/(activities|messages|status|arrangement|soldout|read|unread|publish|archive|acknowledge|seen|acks|complete|snooze|review|history|generate))?$/,"operations",["farmer","customer","sector","district","province","rab"]],
@@ -601,18 +619,27 @@ export async function handleData(request,env,user,path){
 
  if(match.group==="operations"&&resource==="announcements"){
   if(method==="GET"&&!id){
-   const rows=await env.DB.prepare("SELECT * FROM announcements WHERE status='published' OR author_id=? ORDER BY created_at DESC LIMIT 200").bind(user.id).all();
-   return json({data:rows.results||[]});
+   const rows=await env.DB.prepare("SELECT * FROM announcements WHERE status='published' OR author_id=? ORDER BY created_at DESC LIMIT 500").bind(user.id).all();
+   return json({data:(rows.results||[]).filter(row=>announcementVisibleTo(user,row))});
   }
   if(method==="POST"&&!id){
    if(!["sector","district","province","rab"].includes(user.portal))return fail("Your portal cannot publish announcements.",403);
    if(!String(payload.title||"").trim()||!String(payload.body||"").trim())return fail("Announcement title and message are required.");
-   const announcementId=uid(),time=stamp(),audience=payload.audience||{portals:["farmer","customer"]};
+   const announcementId=uid(),time=stamp();
+   const audience={...(payload.audience||{portals:["farmer","customer"]})};
+   if(!Array.isArray(audience.portals)||!audience.portals.length)return fail("Select at least one recipient portal.");
+   const allowedPortals=new Set(["farmer","customer","sector","district","province","rab","nsg"]);
+   if(audience.portals.some(portal=>!allowedPortals.has(portal)))return fail("The announcement contains an invalid recipient portal.");
+   // An officer cannot widen an announcement beyond their own administrative jurisdiction.
+   if(user.portal==="province")audience.province=user.province;
+   if(user.portal==="district"){audience.province=user.province;audience.district=user.district;}
+   if(user.portal==="sector"){audience.province=user.province;audience.district=user.district;audience.sector=user.sector;}
    await env.DB.prepare("INSERT INTO announcements(id,author_id,title,body,audience_json,status,published_at,created_at) VALUES(?,?,?,?,?,'draft',NULL,?)").bind(announcementId,user.id,String(payload.title).trim(),String(payload.body).trim(),JSON.stringify(audience),time).run();
    return json({data:{id:announcementId,title:payload.title,body:payload.body,audience,status:"draft",createdAt:time}},201);
   }
   if(id&&method==="GET"){
-   const row=await env.DB.prepare("SELECT * FROM announcements WHERE id=?").bind(id).first();if(!row)return fail("Announcement not found.",404);
+   const row=await env.DB.prepare("SELECT * FROM announcements WHERE id=?").bind(id).first();
+   if(!row||!announcementVisibleTo(user,row))return fail("Announcement not found.",404);
    return json({data:row});
   }
   if(id&&method==="PATCH"&&["sector","district","province","rab"].includes(user.portal)){
@@ -623,7 +650,11 @@ export async function handleData(request,env,user,path){
   if(id&&action==="publish"&&method==="POST"&&["sector","district","province","rab"].includes(user.portal)){
    const row=await env.DB.prepare("SELECT * FROM announcements WHERE id=? AND author_id=?").bind(id,user.id).first();if(!row)return fail("Announcement not found.",404);
    const audience=parse(row.audience_json),portals=Array.isArray(audience.portals)?audience.portals:["farmer"],time=stamp();
-   const users=await env.DB.prepare("SELECT id FROM users WHERE status='active' AND portal IN ("+portals.map(()=>"?").join(",")+")").bind(...portals).all();
+   const allowedPortals=new Set(["farmer","customer","sector","district","province","rab","nsg"]);
+   if(!portals.length||portals.some(portal=>!allowedPortals.has(portal)))return fail("The announcement audience is invalid.");
+   const filters=["status='active'","portal IN ("+portals.map(()=>"?").join(",")+")"],params=[...portals];
+   for(const key of ["province","district","sector"]){if(audience[key]){filters.push(key+"=?");params.push(String(audience[key]));}}
+   const users=await env.DB.prepare("SELECT id,portal FROM users WHERE "+filters.join(" AND ")).bind(...params).all();
    await env.DB.prepare("UPDATE announcements SET status='published',published_at=? WHERE id=?").bind(time,id).run();
    for(const target of users.results||[]){
     await env.DB.prepare("INSERT OR IGNORE INTO announcement_receipts(announcement_id,user_id) VALUES(?,?)").bind(id,target.id).run();
@@ -640,12 +671,13 @@ export async function handleData(request,env,user,path){
   }
   if(id&&["seen","acknowledge"].includes(action)&&method==="POST"){
    const field=action==="seen"?"seen_at":"acknowledged_at";
-   const row=await env.DB.prepare("SELECT id FROM announcements WHERE id=? AND status='published'").bind(id).first();if(!row)return fail("Announcement not found.",404);
+   const row=await env.DB.prepare("SELECT * FROM announcements WHERE id=? AND status='published'").bind(id).first();if(!row||!announcementVisibleTo(user,row))return fail("Announcement not found.",404);
    await env.DB.prepare("INSERT OR IGNORE INTO announcement_receipts(announcement_id,user_id) VALUES(?,?)").bind(id,user.id).run();
    await env.DB.prepare("UPDATE announcement_receipts SET "+field+"=? WHERE announcement_id=? AND user_id=?").bind(stamp(),id,user.id).run();
    return json({data:{announcementId:id,[action]:true}});
   }
   if(id&&action==="acks"&&method==="GET"&&["sector","district","province","rab"].includes(user.portal)){
+   const announcement=await env.DB.prepare("SELECT * FROM announcements WHERE id=? AND author_id=?").bind(id,user.id).first();if(!announcement)return fail("Announcement not found.",404);
    const rows=await env.DB.prepare("SELECT r.*,u.full_name,u.email FROM announcement_receipts r JOIN users u ON u.id=r.user_id WHERE r.announcement_id=?").bind(id).all();return json({data:rows.results||[]});
   }
  }
