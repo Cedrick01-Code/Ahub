@@ -72,6 +72,12 @@ function inScope(user,row){
  if(user.portal==="sector")return !!user.province&&!!user.district&&!!user.sector&&String(user.province)===String(row.province||"")&&String(user.district)===String(row.district||"")&&String(user.sector)===String(row.sector||"");
  return false;
 }
+function regionScope(user,alias=""){
+ if(user.portal==="rab"||user.portal==="nsg")return {sql:"1=1",params:[]};
+ const fields=user.portal==="province"?["province"]:user.portal==="district"?["province","district"]:user.portal==="sector"?["province","district","sector"]:[];
+ if(!fields.length||fields.some(key=>!String(user[key]||"").trim()))return {sql:"0=1",params:[]};
+ return {sql:fields.map(key=>alias+key+"=?").join(" AND "),params:fields.map(key=>String(user[key]))};
+}
 function announcementVisibleTo(user,row){
  if(row.author_id===user.id)return true;
  if(row.status!=="published")return false;
@@ -350,21 +356,26 @@ export async function handleData(request,env,user,path){
 
  if(match.group==="sector"){
   if(resource==="overview"&&method==="GET"){
-   const farmers=await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE portal='farmer' AND status='active' AND province=? AND district=? AND sector=?").bind(user.province||"",user.district||"",user.sector||"").first();
-   const units=await env.DB.prepare("SELECT COUNT(*) AS n FROM production_units p JOIN users u ON u.id=p.farmer_id WHERE u.province=? AND u.district=? AND u.sector=?").bind(user.province||"",user.district||"",user.sector||"").first();
-   const cases=await env.DB.prepare("SELECT COUNT(*) AS n FROM veterinary_cases WHERE province=? AND district=? AND sector=? AND status NOT IN ('resolved','closed')").bind(user.province||"",user.district||"",user.sector||"").first();
-   return json({data:{farmers:farmers?.n||0,productionUnits:units?.n||0,openVeterinaryCases:cases?.n||0,province:user.province,district:user.district,sector:user.sector}});
+   const usersScope=regionScope(user,"u."),casesScope=regionScope(user,"c.");
+   const [farmers,units,cases,products,orders]=await Promise.all([
+    env.DB.prepare("SELECT COUNT(*) AS n FROM users u WHERE u.portal='farmer' AND u.status='active' AND "+usersScope.sql).bind(...usersScope.params).first(),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM production_units p JOIN users u ON u.id=p.farmer_id WHERE "+usersScope.sql).bind(...usersScope.params).first(),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM veterinary_cases c WHERE "+casesScope.sql+" AND c.status NOT IN ('resolved','closed')").bind(...casesScope.params).first(),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM products p JOIN users u ON u.id=p.farmer_id WHERE "+usersScope.sql+" AND p.status IN ('active','available')").bind(...usersScope.params).first(),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM orders o JOIN users u ON u.id=o.farmer_id WHERE "+usersScope.sql+" AND o.status NOT IN ('completed','cancelled')").bind(...usersScope.params).first()
+   ]);
+   return json({data:{farmers:farmers?.n||0,productionUnits:units?.n||0,openVeterinaryCases:cases?.n||0,activeProducts:products?.n||0,openOrders:orders?.n||0,province:user.province||null,district:user.district||null,sector:user.sector||null,scope:user.portal}});
   }
-  if(resource==="farmers"&&method==="GET"&&!id){const rows=await env.DB.prepare("SELECT id,full_name AS fullName,email,phone,province,district,sector,organization FROM users WHERE portal='farmer' AND status='active' AND province=? AND district=? AND sector=? ORDER BY full_name").bind(user.province||"",user.district||"",user.sector||"").all();return json({data:rows.results||[]});}
+  if(resource==="farmers"&&method==="GET"&&!id){const scoped=regionScope(user);const rows=await env.DB.prepare("SELECT id,full_name AS fullName,email,phone,province,district,sector,organization FROM users WHERE portal='farmer' AND status='active' AND "+scoped.sql+" ORDER BY full_name LIMIT 1000").bind(...scoped.params).all();return json({data:rows.results||[]});}
   if(resource==="farmers"&&id&&action==="production-units"&&method==="GET"){
-   const farmer=await env.DB.prepare("SELECT id FROM users WHERE id=? AND portal='farmer' AND province=? AND district=? AND sector=?").bind(id,user.province||"",user.district||"",user.sector||"").first();if(!farmer)return fail("Farmer not found in your sector.",404);
+   const scoped=regionScope(user);const farmer=await env.DB.prepare("SELECT id FROM users WHERE id=? AND portal='farmer' AND "+scoped.sql).bind(id,...scoped.params).first();if(!farmer)return fail("Farmer not found in your jurisdiction.",404);
    const rows=await env.DB.prepare("SELECT * FROM production_units WHERE farmer_id=? ORDER BY created_at DESC").bind(id).all();return json({data:rows.results||[]});
   }
   if(resource==="crop-plots"&&method==="GET"){
-   const rows=await env.DB.prepare("SELECT c.*,p.name AS unit_name,p.farmer_id,u.full_name AS farmer_name FROM crops c JOIN production_units p ON p.id=c.production_unit_id JOIN users u ON u.id=p.farmer_id WHERE u.province=? AND u.district=? AND u.sector=? ORDER BY c.planted_at DESC LIMIT 300").bind(user.province||"",user.district||"",user.sector||"").all();return json({data:rows.results||[]});
+   const scoped=regionScope(user,"u.");const rows=await env.DB.prepare("SELECT c.*,p.name AS unit_name,p.farmer_id,u.full_name AS farmer_name FROM crops c JOIN production_units p ON p.id=c.production_unit_id JOIN users u ON u.id=p.farmer_id WHERE "+scoped.sql+" ORDER BY c.planted_at DESC LIMIT 1000").bind(...scoped.params).all();return json({data:rows.results||[]});
   }
   if(resource==="livestock-units"&&method==="GET"){
-   const rows=await env.DB.prepare("SELECT l.*,p.name AS unit_name,p.farmer_id,u.full_name AS farmer_name FROM livestock l JOIN production_units p ON p.id=l.production_unit_id JOIN users u ON u.id=p.farmer_id WHERE u.province=? AND u.district=? AND u.sector=? ORDER BY l.acquired_at DESC LIMIT 300").bind(user.province||"",user.district||"",user.sector||"").all();return json({data:rows.results||[]});
+   const scoped=regionScope(user,"u.");const rows=await env.DB.prepare("SELECT l.*,p.name AS unit_name,p.farmer_id,u.full_name AS farmer_name FROM livestock l JOIN production_units p ON p.id=l.production_unit_id JOIN users u ON u.id=p.farmer_id WHERE "+scoped.sql+" ORDER BY l.acquired_at DESC LIMIT 1000").bind(...scoped.params).all();return json({data:rows.results||[]});
   }
   if(resource==="reports"&&method==="GET"&&action==="crops"){
    const row=await env.DB.prepare("SELECT COUNT(*) AS total,COUNT(DISTINCT p.farmer_id) AS farmers FROM crops c JOIN production_units p ON p.id=c.production_unit_id JOIN users u ON u.id=p.farmer_id WHERE u.province=? AND u.district=? AND u.sector=?").bind(user.province||"",user.district||"",user.sector||"").first();return json({data:row||{total:0,farmers:0}});
