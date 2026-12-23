@@ -369,7 +369,11 @@ export function FarmerProductionRegisterPage() {
         status: isDraft ? "planned" : "growing",
         ...metadata.crop,
       })
-    } else if (plot.category === "animals" && plot.animalType) {
+    } else if (
+      plot.category === "animals" &&
+      plot.animalType &&
+      (!isDraft || plot.population.trim())
+    ) {
       await productionApi.createLivestockPopulation(unitId, {
         species: plot.animalType,
         breed: plot.breed.trim(),
