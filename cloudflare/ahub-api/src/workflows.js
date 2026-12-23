@@ -286,9 +286,9 @@ export async function handleWorkflow(request,env,user,resource,id,action,payload
   if(type==="farmers"){
    const r=await env.DB.prepare("SELECT id,full_name,email,phone,province,district,sector,status,created_at FROM users WHERE portal='farmer' ORDER BY created_at DESC LIMIT 10000").all();rows=r.results||[];
   }else if(type==="production"){
-   const r=await env.DB.prepare("SELECT p.id,p.name,p.unit_type,p.area,p.area_unit,p.status,p.created_at,u.full_name AS farmer,u.province,u.district,u.sector FROM production_units p JOIN users u ON u.id=p.farmer_id ORDER BY p.created_at DESC LIMIT 10000").all();rows=r.results||[];
+   const r=await env.DB.prepare("SELECT p.id,p.farmer_id,p.name,p.unit_type,p.area,p.area_unit,p.status,p.created_at,u.full_name AS farmer,u.province,u.district,u.sector FROM production_units p JOIN users u ON u.id=p.farmer_id ORDER BY p.created_at DESC LIMIT 10000").all();rows=r.results||[];
   }else if(type==="marketplace"){
-   const r=await env.DB.prepare("SELECT o.id,o.status,o.total_amount,o.currency,o.created_at,c.full_name AS customer,f.full_name AS farmer,oi.title_snapshot AS product,oi.quantity,oi.unit_price,oi.line_total FROM orders o LEFT JOIN users c ON c.id=o.customer_id LEFT JOIN users f ON f.id=o.farmer_id LEFT JOIN order_items oi ON oi.order_id=o.id ORDER BY o.created_at DESC LIMIT 10000").all();rows=r.results||[];
+   const r=await env.DB.prepare("SELECT o.id,o.customer_id,o.farmer_id,o.status,o.total_amount,o.currency,o.created_at,c.full_name AS customer,f.full_name AS farmer,oi.title_snapshot AS product,oi.quantity,oi.unit_price,oi.line_total FROM orders o LEFT JOIN users c ON c.id=o.customer_id LEFT JOIN users f ON f.id=o.farmer_id LEFT JOIN order_items oi ON oi.order_id=o.id ORDER BY o.created_at DESC LIMIT 10000").all();rows=r.results||[];
   }else if(type==="veterinary"){
    const r=await env.DB.prepare("SELECT v.id,v.status,v.severity,v.province,v.district,v.sector,v.created_at,u.full_name AS farmer,v.data_json FROM veterinary_cases v JOIN users u ON u.id=v.farmer_id ORDER BY v.created_at DESC LIMIT 10000").all();rows=(r.results||[]).map(x=>({...x,...parse(x.data_json),data_json:undefined}));
   }else if(type==="prices"){
@@ -296,7 +296,7 @@ export async function handleWorkflow(request,env,user,resource,id,action,payload
   }else if(type==="incidents"&&user.portal==="nsg"){
    const r=await env.DB.prepare("SELECT id,reporter_id,status,severity,created_at,updated_at,data_json FROM incidents ORDER BY created_at DESC LIMIT 10000").all();rows=(r.results||[]).map(x=>({...x,...parse(x.data_json),data_json:undefined}));
   }else return fail("Choose a supported report type for this portal.",400);
-  rows=rows.filter(row=>user.portal==="rab"||user.portal==="nsg"||user.portal==="farmer"&&type==="production"&&row.farmer_id===user.id||user.portal==="farmer"&&type==="marketplace"&&(row.farmer_id===user.id||row.customer_id===user.id)||user.portal!=="farmer"&&inScope(user,row));
+  rows=rows.filter(row=>user.portal==="rab"||user.portal==="nsg"||user.portal==="farmer"&&type==="production"&&row.farmer_id===user.id||user.portal==="farmer"&&type==="marketplace"&&(row.farmer_id===user.id||row.customer_id===user.id)||user.portal==="farmer"&&type==="veterinary"&&row.farmer_id===user.id||user.portal!=="farmer"&&inScope(user,row));
   if(format==="csv"){
    const columns=[...new Set(rows.flatMap(row=>Object.keys(row)))];
    const cell=value=>{const text=Array.isArray(value)||value&&typeof value==="object"?JSON.stringify(value):String(value??"");return '"'+text.replace(/"/g,'""')+'"';};
