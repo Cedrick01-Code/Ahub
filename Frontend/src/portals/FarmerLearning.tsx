@@ -912,6 +912,27 @@ export function FarmerLearning({ role, announce }: LearningProps) {
               </p>
             )}
           </section>
+          {role === "farmer" && examAttempts.length > 0 && (
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <h2 className="text-lg font-bold text-slate-900">My examination results</h2>
+              <p className="mt-1 text-xs text-slate-500">Marks are released automatically after the Worker receives and marks your submitted answers.</p>
+              <div className="mt-3 space-y-2">
+                {examAttempts.map((attempt) => (
+                  <article key={attempt.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 p-3">
+                    <div>
+                      <b className="text-sm text-slate-900">{attempt.examTitle || "Examination"}</b>
+                      <p className="text-xs text-slate-500">{String(attempt.stage || "district").toUpperCase()} stage · {attempt.submittedAt ? new Date(attempt.submittedAt).toLocaleString() : "Submitted"}{attempt.autoSubmitted ? " · Auto-submitted" : ""}</p>
+                      {attempt.stagePercentage !== undefined && <p className="mt-1 text-xs text-slate-500">Stage aggregate: {Number(attempt.stagePercentage).toFixed(1)}%</p>}
+                    </div>
+                    <div className="text-right">
+                      <b className="text-sm text-emerald-800">{attempt.status === "graded" ? `${Number(attempt.percentage ?? attempt.score ?? 0).toFixed(1)}%` : "Awaiting marking"}</b>
+                      <p className="text-xs text-slate-500">{attempt.status === "graded" ? (attempt.score !== undefined && attempt.score >= 70 ? "Passed" : "Not passed") : "Synchronizes when online"}</p>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
           <form
             onSubmit={submitPracticeReport}
             className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
