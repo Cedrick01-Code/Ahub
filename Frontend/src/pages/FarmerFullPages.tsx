@@ -1,4 +1,8 @@
 import { FarmerProductionDashboard } from "../portals/FarmerProductionDashboard"
+import { PlotRegistrationWizard, type PlotData } from "../portals/PlotRegistrationWizard"
+import { productionApi } from "../lib/productionApi"
+import { useAnnounce } from "../lib/announce"
+import { useNavigate } from "react-router-dom"
 import { AgricultureWeatherPanel } from "../portals/AgricultureWeatherPanel"
 import { FarmerCourses } from "../portals/FarmerCourses"
 import { FarmerLearning } from "../portals/FarmerLearning"
@@ -300,6 +304,82 @@ export function FarmerPlotsPage() {
       activeHref="/farmer/plots"
     >
       <FarmerProductionDashboard />
+    </FullPageLayout>
+  )
+}
+
+export function FarmerProductionRegisterPage() {
+  const navigate = useNavigate()
+  const announce = useAnnounce()
+
+  const handleRegister = async (plot: PlotData) => {
+    const isDraft = Boolean(plot.isDraft)
+    const payload: Record<string, unknown> = {
+      name: plot.name.trim(),
+      category: plot.category,
+      purpose: "mixed",
+      description: plot.description.trim(),
+      status: isDraft ? "draft" : plot.status,
+      isDraft,
+      location: {
+        village: plot.village.trim(),
+        cell: plot.cell.trim(),
+        ...(plot.gpsLatitude && plot.gpsLongitude
+          ? {
+              gpsCoordinates: {
+                latitude: Number(plot.gpsLatitude),
+                longitude: Number(plot.gpsLongitude),
+              },
+            }
+          : {}),
+      },
+    }
+
+    if (plot.category === "plants") {
+      payload.plantData = {
+        cropName: plot.cropName.trim(),
+        cropVariety: plot.cropVariety.trim(),
+        productionPurpose: "food",
+        landSize: Number(plot.area),
+        landUnit: plot.unit,
+        soilType: plot.soilType,
+        soilFertility: "good",
+        landOwnership: plot.ownership,
+        plantingDate: plot.plantingDate || undefined,
+        expectedHarvestDate: plot.expectedHarvest || undefined,
+        expectedHarvestQuantity: plot.expectedYield
+          ? Number(plot.expectedYield)
+          : undefined,
+        expectedYieldUnit: plot.yieldUnit,
+        irrigationMethod: plot.irrigation,
+        currentGrowthStage: "prepared",
+      }
+    } else {
+      payload.livestockData = {
+        animalType: plot.animalType,
+        breed: plot.breed.trim(),
+        productionPurpose: "meat",
+        population: { total: Number.parseInt(plot.population, 10) || 0 },
+      }
+    }
+
+    await productionApi.createUnit(payload)
+    announce(
+      isDraft ? "Production unit draft saved" : "Production unit registered successfully",
+    )
+    navigate("/farmer/plots", { replace: true })
+  }
+
+  return (
+    <FullPageLayout
+      title="Register Production Unit"
+      subtitle="Add a crop plot or livestock unit to your farm"
+      activeHref="/farmer/plots"
+    >
+      <PlotRegistrationWizard
+        onSubmit={handleRegister}
+        onCancel={() => navigate("/farmer/plots")}
+      />
     </FullPageLayout>
   )
 }
