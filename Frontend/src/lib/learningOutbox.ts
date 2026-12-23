@@ -3,6 +3,7 @@ import { deleteOfflineExam, encryptOfflinePayload, decryptOfflinePayload } from 
 
 export type OutboxItem = {
   key: string
+  userId?: string
   path: string
   method: string
   body?: Record<string, unknown>
@@ -29,10 +30,16 @@ export const queueLearningRequest = async (
 ) => {
   const db = await openDb()
   try {
-    let stored: OutboxItem = { ...item, status: "waiting" }
+    let userId = item.userId
+    try {
+      const storedUser = localStorage.getItem("ahub_user")
+      const parsedUser = storedUser ? JSON.parse(storedUser) : null
+      userId = userId || parsedUser?.id || parsedUser?._id
+    } catch { /* A request without a local user identity remains unsynchronized until sign-in. */ }
+    let stored: OutboxItem = { ...item, userId, status: "waiting" }
     if (item.path.startsWith("/attempts/") && item.body) {
       const encrypted = await encryptOfflinePayload(item.body)
-      stored = { ...item, body: undefined, bodyCipher: encrypted.cipher, bodyIv: encrypted.iv, status: "waiting" }
+      stored = { ...item, userId, body: undefined, bodyCipher: encrypted.cipher, bodyIv: encrypted.iv, status: "waiting" }
     }
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE, "readwrite")
@@ -86,9 +93,15 @@ export const updateOutboxItem = async (
 export const syncLearningOutbox = async () => {
   if (!navigator.onLine) return
   const token = localStorage.getItem("ahub_token")
+  let userId: string | undefined
+  try {
+    const storedUser = localStorage.getItem("ahub_user")
+    const parsedUser = storedUser ? JSON.parse(storedUser) : null
+    userId = parsedUser?.id || parsedUser?._id
+  } catch { userId = undefined }
   if (!token) return
   for (const item of await readLearningOutbox()) {
-    if (item.status === "sent") continue
+    if (item.status === "sent" || (item.userId && item.userId !== userId)) continue
     await updateOutboxItem(item.key, { status: "sending", error: undefined })
     try {
       const response = await fetch(`${API_BASE_URL}/api/learning${item.path}`, {
