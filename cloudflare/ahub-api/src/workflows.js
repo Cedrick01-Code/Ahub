@@ -280,7 +280,7 @@ export async function handleWorkflow(request,env,user,resource,id,action,payload
  }
 
  if(resource==="admin/reports"&&method==="GET"){
-  if(!["rab","province","district","sector","farmer","nsg"].includes(user.portal))return fail("This portal cannot export these reports.",403);
+  if(!["rab","province","district","sector","farmer","customer","nsg"].includes(user.portal))return fail("This portal cannot export these reports.",403);
   const type=String(new URL(request.url).searchParams.get("type")||"production"),format=String(new URL(request.url).searchParams.get("format")||"json");
   let rows=[];
   if(type==="farmers"){
@@ -296,7 +296,7 @@ export async function handleWorkflow(request,env,user,resource,id,action,payload
   }else if(type==="incidents"&&user.portal==="nsg"){
    const r=await env.DB.prepare("SELECT id,reporter_id,status,severity,created_at,updated_at,data_json FROM incidents ORDER BY created_at DESC LIMIT 10000").all();rows=(r.results||[]).map(x=>({...x,...parse(x.data_json),data_json:undefined}));
   }else return fail("Choose a supported report type for this portal.",400);
-  rows=rows.filter(row=>user.portal==="rab"||user.portal==="nsg"||user.portal==="farmer"&&type==="production"&&row.farmer_id===user.id||user.portal==="farmer"&&type==="marketplace"&&(row.farmer_id===user.id||row.customer_id===user.id)||user.portal==="farmer"&&type==="veterinary"&&row.farmer_id===user.id||user.portal!=="farmer"&&inScope(user,row));
+  rows=rows.filter(row=>user.portal==="rab"||user.portal==="nsg"||user.portal==="farmer"&&type==="production"&&row.farmer_id===user.id||user.portal==="farmer"&&type==="marketplace"&&(row.farmer_id===user.id||row.customer_id===user.id)||user.portal==="farmer"&&type==="veterinary"&&row.farmer_id===user.id||user.portal==="customer"&&type==="marketplace"&&row.customer_id===user.id||!["farmer","customer"].includes(user.portal)&&inScope(user,row));
   if(format==="csv"){
    const columns=[...new Set(rows.flatMap(row=>Object.keys(row)))];
    const cell=value=>{const text=Array.isArray(value)||value&&typeof value==="object"?JSON.stringify(value):String(value??"");return '"'+text.replace(/"/g,'""')+'"';};
