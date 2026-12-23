@@ -90,6 +90,11 @@ const CustomerOrdersPage = lazy(() =>
     default: m.CustomerOrdersPage,
   })),
 )
+const CustomerMessagesPage = lazy(() =>
+  import("./pages/customer/CustomerMessagesPage").then((m) => ({
+    default: m.CustomerMessagesPage,
+  })),
+)
 
 const FarmerWeatherPage = lazy(() =>
   import("./pages/FarmerFullPages").then((m) => ({
@@ -670,6 +675,7 @@ function ProtectedRoutes() {
         <Route element={<CustomerLayout />}>
           <Route path="/customer/browse" element={<CustomerBrowsePage />} />
           <Route path="/customer/orders" element={<CustomerOrdersPage />} />
+          <Route path="/customer/messages" element={<CustomerMessagesPage />} />
         </Route>
 
         {/* Farmer Portal Routes */}
