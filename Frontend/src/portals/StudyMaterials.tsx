@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { BookOpen, CheckCircle2, ChevronDown, ChevronRight, FileText, Folder, Plus, Send, ShieldCheck } from "lucide-react"
 import { learningApi } from "../lib/learningApi"
 
@@ -16,6 +16,8 @@ const uid = () => crypto.randomUUID()
 
 export function StudyMaterials({ portal, announce }: { portal: "farmer" | "district" | "province" | "rab"; announce: (message: string) => void }) {
   const farmer = portal === "farmer"
+  const announceRef = useRef(announce)
+  announceRef.current = announce
   const [items, setItems] = useState<StudyOutcome[]>([])
   const [progress, setProgress] = useState<Progress[]>([])
   const [loading, setLoading] = useState(true)
@@ -40,9 +42,9 @@ export function StudyMaterials({ portal, announce }: { portal: "farmer" | "distr
       setItems(materialResult.data || [])
       setProgress(progressResult.data || [])
     } catch (error) {
-      announce(error instanceof Error ? error.message : "Study materials could not be loaded.")
+      announceRef.current(error instanceof Error ? error.message : "Study materials could not be loaded.")
     } finally { setLoading(false) }
-  }, [farmer, announce])
+  }, [farmer])
 
   useEffect(() => { void refresh() }, [refresh])
 
