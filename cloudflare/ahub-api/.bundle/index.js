@@ -5224,7 +5224,7 @@ async function handleData(request, env, user, path) {
       if (method === "GET" && !id2) {
         const rows = await env.DB.prepare("SELECT * FROM app_records WHERE domain='study_materials' AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 500").all();
         const visible = (rows.results || []).filter((row) => {
-          if (user.portal === "district") return row.owner_id === user.id;
+          if (user.portal === "district") return row.owner_id === user.id || row.status === "published" && row.province === String(user.province || "") && (!row.district || row.district === String(user.district || ""));
           if (user.portal === "province") return row.province === String(user.province || "") && (row.owner_id === user.id || row.status === "pending_review" || row.status === "published");
           if (user.portal === "farmer") return row.status === "published" && row.province === String(user.province || "") && (!row.district || row.district === String(user.district || ""));
           return false;
@@ -5403,6 +5403,12 @@ async function handleData(request, env, user, path) {
         for (const question of payload.questions) {
           const invalid = validateObjectiveQuestion(question);
           if (invalid) return fail2(invalid);
+        }
+        if (payload.sourceOutcomeId) {
+          const source = await env.DB.prepare("SELECT * FROM app_records WHERE id=? AND domain='study_materials' AND status='published' AND province=? AND deleted_at IS NULL").bind(String(payload.sourceOutcomeId), user.province || "").first();
+          if (!source) return fail2("Examinations can only be linked to published learning notes in your province.", 409);
+          if (user.portal === "district" && source.district && source.district !== String(user.district || "")) return fail2("The selected learning notes are outside your district.", 403);
+          payload.sourceOutcomeTitle = String(parse3(source.data_json).title || "");
         }
         const duration = Number(payload.timeLimitMinutes || 30);
         if (!Number.isInteger(duration) || duration < 1 || duration > 300) return fail2("Examination duration must be between 1 and 300 minutes.");
