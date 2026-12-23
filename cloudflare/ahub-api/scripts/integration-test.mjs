@@ -149,6 +149,81 @@ try {
   const nationalDashboard = await req("/api/operations/dashboard", "GET", undefined, rabLogin.token);
   assert.ok(nationalDashboard.data.farmers >= provinceOverview.data.farmers);
 
+  const demand = await req("/api/workflows/market/demand", "POST", {
+    title: "Fresh eggs", quantity: 4, unit: "trays", province: "Eastern Province",
+    district: "Kayonza", sector: "Kayonza", requiredDate: new Date(Date.now() + 86400000).toISOString()
+  }, customerToken);
+  assert.equal(demand.data.status, "open");
+  const offer = await req(`/api/workflows/market/demand/${demand.data.id}/offers`, "POST", {
+    productId: product.data.id, quantity: 4, unitPrice: 2800, currency: "RWF", deliveryMethod: "pickup"
+  }, farmerToken);
+  assert.equal(offer.data.status, "pending");
+  const demandDetail = await req(`/api/workflows/market/demand/${demand.data.id}`, "GET", undefined, customerToken);
+  assert.equal(demandDetail.data.offers.length, 1);
+  const accepted = await req(`/api/workflows/market/demand/${demand.data.id}/offers/${offer.data.id}/accept`, "POST", {}, customerToken);
+  assert.ok(accepted.data.orderId);
+  const demandOrder = accepted.data.orderId;
+  await req(`/api/operations/orders/${demandOrder}/status`, "PATCH", { status: "confirmed" }, farmerToken);
+  const delivery = await req(`/api/workflows/deliveries/${demandOrder}`, "POST", { carrierName: "AHub test courier", trackingCode: "CI-DELIVERY-01" }, farmerToken);
+  assert.equal(delivery.data.status, "preparing");
+  const readyDelivery = await req(`/api/workflows/deliveries/${demandOrder}`, "PATCH", { status: "ready" }, farmerToken);
+  assert.equal(readyDelivery.data.status, "ready");
+  const collected = await req(`/api/workflows/deliveries/${demandOrder}`, "PATCH", { status: "collected" }, customerToken);
+  assert.equal(collected.data.status, "collected");
+  const completedOrder = await req(`/api/operations/orders/${demandOrder}`, "GET", undefined, customerToken);
+  assert.equal(completedOrder.data.status, "completed");
+
+  const officialPrice = await req("/api/workflows/prices", "POST", {
+    productName: "Eggs", category: "eggs", unit: "tray", price: 3200, currency: "RWF",
+    province: "Eastern Province", district: "Kayonza", sector: "Kayonza",
+    effectiveFrom: new Date().toISOString().slice(0, 10)
+  }, rabLogin.token);
+  assert.equal(officialPrice.data.status, "published");
+  const visiblePrices = await req("/api/workflows/prices", "GET", undefined, farmerToken);
+  assert.ok(visiblePrices.data.some(x => x.id === officialPrice.data.id));
+  const immutablePrice = await fetch(base + `/api/workflows/prices/${officialPrice.data.id}`, {
+    method: "PATCH", headers: { "content-type": "application/json", authorization: `Bearer ${rabLogin.token}` },
+    body: JSON.stringify({ price: 1 })
+  });
+  assert.equal(immutablePrice.status, 400, "Published official prices must not be silently edited.");
+
+  const region = await req("/api/workflows/admin/regions", "POST", {
+    level: "province", name: "CI Test Province", province: "CI Test Province"
+  }, rabLogin.token);
+  assert.equal(region.data.status, "active");
+  const catalog = await req("/api/workflows/admin/catalog", "POST", {
+    kind: "crop", name: "CI Test Sorghum", description: "Integration test catalogue item"
+  }, rabLogin.token);
+  assert.equal(catalog.data.name, "CI Test Sorghum");
+  const program = await req("/api/workflows/admin/programs", "POST", {
+    title: "CI Test Farmer Support Program", province: "Eastern Province", district: "Kayonza", sector: "Kayonza"
+  }, rabLogin.token);
+  const publishedProgram = await req(`/api/workflows/admin/programs/${program.data.id}`, "PATCH", { status: "published" }, rabLogin.token);
+  assert.equal(publishedProgram.data.status, "published");
+
+  const campaign = await req("/api/workflows/veterinary/campaigns", "POST", {
+    title: "CI Test Poultry Vaccination", species: ["poultry"], startDate: "2026-12-24",
+    endDate: "2026-12-30", province: "Eastern Province", district: "Kayonza", sector: "Kayonza"
+  }, officerToken);
+  assert.equal(campaign.data.status, "planned");
+  const campaignList = await req("/api/workflows/veterinary/campaigns", "GET", undefined, officerToken);
+  assert.ok(campaignList.data.some(x => x.id === campaign.data.id));
+
+  const veterinaryCase = await req("/api/veterinary/cases", "POST", {
+    title: "CI Test poultry health report", description: "Test report only", severity: "normal"
+  }, farmerToken);
+  assert.ok(veterinaryCase.data.id);
+  const assignedCase = await req(`/api/workflows/veterinary/cases/${veterinaryCase.data.id}/assign`, "POST", {
+    officerId: officerLogin.user.id, note: "Assign integration test case"
+  }, districtLogin.token);
+  assert.equal(assignedCase.data.status, "assigned");
+  const escalatedCase = await req(`/api/workflows/veterinary/cases/${veterinaryCase.data.id}/escalate`, "POST", {
+    note: "Escalation integration test"
+  }, officerToken);
+  assert.equal(escalatedCase.data.escalatedTo, "district");
+  const caseHistory = await req(`/api/workflows/veterinary/cases/${veterinaryCase.data.id}/history`, "GET", undefined, rabLogin.token);
+  assert.ok(caseHistory.data.some(x => x.action === "assigned"));
+
   const order = await req("/api/operations/orders", "POST", { productId: product.data.id, quantity: 2, deliveryMethod: "pickup" }, customerToken);
   assert.equal(order.data.status, "requested");
   assert.equal(order.data._id, order.data.id);
@@ -180,7 +255,7 @@ try {
   await req("/api/auth/logout", "POST", {}, farmerToken);
   const revoked = await fetch(base + "/api/auth/me", { headers: { authorization: `Bearer ${farmerToken}` } });
   assert.equal(revoked.status, 401);
-  console.log("AHub Worker integration tests passed: roles, registration, login, session revocation, production units, crops, products, orders, notifications and messaging.");
+  console.log("AHub Worker integration tests passed: auth, regional dashboards, products, demand offers, order conversion, delivery transitions, effective official prices, RAB regions/catalog/programs, veterinary assignments/escalation, vaccination campaigns, notifications and messaging.");
 } catch (error) {
   console.error(error);
   process.exitCode = 1;
