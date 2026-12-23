@@ -34,7 +34,7 @@ import { SectorLearningTools } from "./SectorLearningTools"
 import { saveOfflineExam, getActiveOfflineExam, deleteOfflineExam } from "../lib/offlineExamStore"
 
 type LearningProps = {
-  role: "farmer" | "sector"
+  role: "farmer" | "sector" | "district" | "province" | "rab"
   announce: (message: string) => void
 }
 
@@ -71,7 +71,7 @@ type LearningExam = {
   title: string
   type: string
   timeLimitMinutes: number
-  questions: { _id: string; prompt: string; options?: string[] }[]
+  questions: { _id: string; prompt: string; type?: string; options?: string[]; items?: string[]; leftItems?: string[]; marks?: number }[]
 }
 
 export function FarmerLearning({ role, announce }: LearningProps) {
@@ -98,7 +98,7 @@ export function FarmerLearning({ role, announce }: LearningProps) {
     questions: LearningExam["questions"]
     deadlineAt: string
   } | null>(null)
-  const [examAnswers, setExamAnswers] = useState<Record<string, string>>({})
+  const [examAnswers, setExamAnswers] = useState<Record<string, string | string[] | Record<string, string>>>({})
   const [practiceTitle, setPracticeTitle] = useState("")
   const [practiceText, setPracticeText] = useState("")
   const [practiceCourse, setPracticeCourse] = useState("")
@@ -371,7 +371,7 @@ export function FarmerLearning({ role, announce }: LearningProps) {
     }
   }
 
-  const saveExamAnswer = async (questionId: string, value: string) => {
+  const saveExamAnswer = async (questionId: string, value: string | string[] | Record<string, string>) => {
     if (!activeExam) return
     const nextAnswers = { ...examAnswers, [questionId]: value }
     setExamAnswers(nextAnswers)
@@ -390,12 +390,13 @@ export function FarmerLearning({ role, announce }: LearningProps) {
   const submitExam = async () => {
     if (!activeExam) return
     try {
-      await learningApi(`/attempts/${activeExam.id}/answers`, "PUT", {
-        answers: examAnswers,
-      })
       const result = await learningApi<{
-        data: { receiptCode: string; score?: number }
-      }>(`/attempts/${activeExam.id}/submit`, "POST", { answers: examAnswers })
+        data?: { receiptCode?: string; score?: number; percentage?: number }
+        queued?: boolean
+      }>(`/attempts/${activeExam.id}/submit`, "POST", {
+        answers: examAnswers,
+        offlineCapturedAt: new Date().toISOString(),
+      })
       if (result.queued) {
         await saveOfflineExam({ attemptId: activeExam.id, examId: activeExam.id, questions: activeExam.questions, deadlineAt: activeExam.deadlineAt, answers: examAnswers, updatedAt: new Date().toISOString(), status: "submitted" })
         setActiveExam(null)
@@ -808,29 +809,56 @@ export function FarmerLearning({ role, announce }: LearningProps) {
                     <p className="font-semibold">
                       {index + 1}. {q.prompt}
                     </p>
-                    {q.options?.length ? (
-                      q.options.map((option) => (
-                        <label
-                          key={option}
-                          className="mt-2 flex gap-2 rounded-lg border p-3 text-sm"
-                        >
-                          <input
-                            type="radio"
-                            name={`exam-${q._id}`}
-                            checked={examAnswers[q._id] === option}
-                            onChange={() => void saveExamAnswer(q._id, option)}
-                          />
-                          {option}
-                        </label>
-                      ))
+                    {q.type === "matching" ? (
+                      <div className="mt-3 space-y-2">
+                        {(q.leftItems || []).map((left) => (
+                          <label key={left} className="grid gap-2 text-sm sm:grid-cols-[1fr_1fr] sm:items-center">
+                            <span>{left}</span>
+                            <select
+                              className="rounded-lg border p-2.5"
+                              value={typeof examAnswers[q._id] === "object" && !Array.isArray(examAnswers[q._id]) ? (examAnswers[q._id] as Record<string, string>)[left] || "" : ""}
+                              onChange={(e) => void saveExamAnswer(q._id, { ...(typeof examAnswers[q._id] === "object" && !Array.isArray(examAnswers[q._id]) ? examAnswers[q._id] as Record<string, string> : {}), [left]: e.target.value })}
+                            >
+                              <option value="">Choose match</option>
+                              {(q.options || []).map((option) => <option key={option} value={option}>{option}</option>)}
+                            </select>
+                          </label>
+                        ))}
+                      </div>
+                    ) : q.type === "ordering" ? (
+                      <div className="mt-3 space-y-2">
+                        <p className="text-xs text-slate-500">Arrange the steps in the correct order using the arrows.</p>
+                        {(() => {
+                          const order = Array.isArray(examAnswers[q._id]) ? examAnswers[q._id] as string[] : (q.items || q.options || [])
+                          return order.map((item, itemIndex) => (
+                            <div key={item} className="flex items-center justify-between gap-2 rounded-lg border p-3 text-sm">
+                              <span>{itemIndex + 1}. {item}</span>
+                              <span className="flex gap-1">
+                                <button type="button" disabled={itemIndex === 0} aria-label="Move item up" className="rounded border px-2 py-1 disabled:opacity-30" onClick={() => { const next=[...order];[next[itemIndex-1],next[itemIndex]]=[next[itemIndex],next[itemIndex-1]];void saveExamAnswer(q._id,next) }}>↑</button>
+                                <button type="button" disabled={itemIndex === order.length-1} aria-label="Move item down" className="rounded border px-2 py-1 disabled:opacity-30" onClick={() => { const next=[...order];[next[itemIndex+1],next[itemIndex]]=[next[itemIndex],next[itemIndex+1]];void saveExamAnswer(q._id,next) }}>↓</button>
+                              </span>
+                            </div>
+                          ))
+                        })()}
+                      </div>
+                    ) : q.type === "multiple_choice" ? (
+                      <div className="mt-3 space-y-2">
+                        {(q.options || []).map((option) => {
+                          const selected = Array.isArray(examAnswers[q._id]) ? examAnswers[q._id] as string[] : []
+                          return <label key={option} className="flex gap-2 rounded-lg border p-3 text-sm"><input type="checkbox" checked={selected.includes(option)} onChange={(e) => void saveExamAnswer(q._id, e.target.checked ? [...selected, option] : selected.filter((value) => value !== option))} />{option}</label>
+                        })}
+                      </div>
+                    ) : q.type === "true_false" || q.options?.length ? (
+                      <div className="mt-3 space-y-2">
+                        {(q.options || ["True", "False"]).map((option) => (
+                          <label key={option} className="flex gap-2 rounded-lg border p-3 text-sm">
+                            <input type="radio" name={`exam-${q._id}`} checked={examAnswers[q._id] === option} onChange={() => void saveExamAnswer(q._id, option)} />
+                            {option}
+                          </label>
+                        ))}
+                      </div>
                     ) : (
-                      <textarea
-                        value={examAnswers[q._id] || ""}
-                        onChange={(e) =>
-                          void saveExamAnswer(q._id, e.target.value)
-                        }
-                        className="mt-2 w-full rounded-lg border p-3"
-                      />
+                      <textarea value={typeof examAnswers[q._id] === "string" ? examAnswers[q._id] as string : ""} onChange={(e) => void saveExamAnswer(q._id, e.target.value)} className="mt-2 w-full rounded-lg border p-3" />
                     )}
                   </div>
                 ))}
