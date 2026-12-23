@@ -53,7 +53,7 @@ const navGroups = [
       { href: "/farmer/vet-visits", label: "Veterinary Visits", icon: Stethoscope },
       { href: "/farmer/issues", label: "Report an Issue", icon: CircleAlert },
       { href: "/farmer/updates", label: "Updates", icon: Megaphone },
-      { href: "/farmer/learning", label: "Study & Exams", icon: BookOpen },
+      { href: "/farmer/learning", label: "Notes & Exams", icon: BookOpen },
       { href: "/farmer/courses", label: "Courses", icon: GraduationCap },
       { href: "/farmer/ai-assistant", label: "AI Assistant", icon: BookOpen },
       { href: "/farmer/sign-out", label: "Sign Out", icon: LogOut },
