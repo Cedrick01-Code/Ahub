@@ -377,21 +377,15 @@ export function SectorLearningTools({
       {/* Navigation Workspace Tabs */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
         {[
-          { id: "courses", label: "Course & Lesson Builder", icon: BookOpen },
-          { id: "quizzes", label: "Quiz Creator", icon: ClipboardCheck },
-          {
-            id: "marking",
-            label: "Farmer Marking Desk",
-            icon: UserCheck,
-            count: pendingSubmissionsCount,
-          },
-          {
-            id: "exams",
-            label: "Exam Marking & Results",
-            icon: Award,
-            count: pendingAttemptsCount,
-          },
-        ].map((tab) => {
+          ...(role === "sector" ? [
+            { id: "courses", label: "Course & Lesson Builder", icon: BookOpen },
+            { id: "marking", label: "Farmer Marking Desk", icon: UserCheck, count: pendingSubmissionsCount },
+          ] : []),
+          ...(role === "sector" ? [] : [
+            { id: "quizzes", label: "AI Exam Builder", icon: ClipboardCheck },
+          ]),
+          { id: "exams", label: role === "sector" ? "Sector Farmer Exam Results" : "Exam Results & Status", icon: Award, count: pendingAttemptsCount },
+        ]        ].map((tab) => {
           const Icon = tab.icon
           return (
             <button
@@ -524,87 +518,74 @@ export function SectorLearningTools({
         </section>
       )}
 
-      {/* TAB 2: Quiz Creator */}
-      {activeTab === "quizzes" && (
-        <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm animate-in fade-in duration-150">
-          <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-            <div>
-              <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                <ClipboardCheck size={20} className="text-blue-700" />
-                <span>Farmer Assessment Quiz Creator</span>
-              </h2>
-              <p className="mt-1 text-xs text-slate-500">
-                Design single choice evaluation quizzes for farmers to test
-                their practical knowledge.
-              </p>
-            </div>
+      {/* AI examination authoring for District, Province and RAB */}
+      {activeTab === "quizzes" && role !== "sector" && (
+        <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="border-b border-slate-100 pb-4">
+            <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900"><Sparkles size={20} className="text-violet-700" /> AI examination template builder</h2>
+            <p className="mt-1 text-xs text-slate-500">Paste the approved study notes. AHub AI prepares five different question templates; review and select one, several or all before saving.</p>
+            <p className="mt-2 text-xs font-bold text-emerald-800">Stage: {role.toUpperCase()} · Passing threshold: 70%</p>
           </div>
-
-          <form onSubmit={createExam} className="mt-6 space-y-4 max-w-3xl">
-            <label className="block text-xs font-bold text-slate-700">
-              Quiz Title
-              <input
-                required
-                className={input}
-                value={examTitle}
-                onChange={(e) => setExamTitle(e.target.value)}
-                placeholder="e.g. Fertilizer Application Quiz"
-              />
+          <form onSubmit={createExam} className="mt-5 max-w-4xl space-y-4">
+            <label className="block text-xs font-bold text-slate-700">Examination title
+              <input required className={input} value={examTitle} onChange={(e) => setExamTitle(e.target.value)} placeholder="e.g. District Crop Production Assessment" />
             </label>
-
-            <label className="block text-xs font-bold text-slate-700">
-              Question Prompt
-              <input
-                required
-                className={input}
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                placeholder="e.g. What is the recommended NPK ratio for maize planting?"
-              />
+            <label className="block text-xs font-bold text-slate-700">Study notes for AI
+              <textarea required minLength={80} rows={8} className={input} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Paste the exact notes, learning materials or official guidance that candidates should study. AI will only create questions from these notes." />
             </label>
-
-            <label className="block text-xs font-bold text-slate-700">
-              Answer Options (separated by commas)
-              <input
-                required
-                className={input}
-                value={options}
-                onChange={(e) => setOptions(e.target.value)}
-                placeholder="e.g. 17-17-17, 10-20-10, Urea 46%, Organic Compost"
-              />
-            </label>
-
-            <label className="block text-xs font-bold text-slate-700">
-              Correct Answer Key (must match one option exactly)
-              <input
-                required
-                className={input}
-                value={answerKey}
-                onChange={(e) => setAnswerKey(e.target.value)}
-                placeholder="e.g. 17-17-17"
-              />
-            </label>
-
-            <div className="flex items-center gap-3 pt-2">
-              <button
-                disabled={busy}
-                type="submit"
-                className="rounded-xl bg-blue-700 px-5 py-3 text-xs font-bold text-white hover:bg-blue-800 disabled:opacity-50 shadow-md transition"
-              >
-                Save Quiz Draft
-              </button>
-
-              {examId && (
-                <button
-                  type="button"
-                  onClick={() => void submitExam()}
-                  className="rounded-xl border border-blue-700 bg-blue-50 px-5 py-3 text-xs font-bold text-blue-900 hover:bg-blue-100 transition"
-                >
-                  Submit Quiz to RAB for Review
-                </button>
-              )}
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-xs font-bold text-slate-700">Duration (minutes)
+                <input type="number" min="1" max="300" required className={input} value={durationMinutes} onChange={(e) => setDurationMinutes(e.target.value)} />
+              </label>
+              <label className="block text-xs font-bold text-slate-700">Retake waiting period (hours)
+                <input type="number" min="0" max="8760" className={input} value={retakeWaitHours} onChange={(e) => setRetakeWaitHours(e.target.value)} disabled={!retakesEnabled} />
+              </label>
+              <label className="block text-xs font-bold text-slate-700">Release date and time
+                <input type="datetime-local" className={input} value={releaseAt} onChange={(e) => setReleaseAt(e.target.value)} />
+              </label>
+              <label className="block text-xs font-bold text-slate-700">Expiry date and time
+                <input type="datetime-local" className={input} value={expiryAt} onChange={(e) => setExpiryAt(e.target.value)} />
+              </label>
             </div>
+            <label className="flex items-center gap-2 rounded-xl border border-slate-200 p-3 text-xs font-semibold text-slate-700">
+              <input type="checkbox" checked={retakesEnabled} onChange={(e) => setRetakesEnabled(e.target.checked)} />
+              Allow retakes
+            </label>
+            {retakesEnabled && <label className="block max-w-sm text-xs font-bold text-slate-700">Maximum total attempts
+              <input type="number" min="2" max="20" className={input} value={maxAttempts} onChange={(e) => setMaxAttempts(e.target.value)} />
+            </label>}
+            <button disabled={busy || notes.trim().length < 80} type="submit" className="inline-flex items-center gap-2 rounded-xl bg-violet-700 px-5 py-3 text-xs font-bold text-white shadow-sm hover:bg-violet-800 disabled:opacity-50">
+              <Sparkles size={16} /> {busy ? "Generating templates…" : "Generate five question templates"}
+            </button>
           </form>
+          {templates.length > 0 && (
+            <div className="mt-6 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900">Review and select templates</h3>
+                <button type="button" className="text-xs font-bold text-emerald-800 underline" onClick={() => setSelectedTemplates(selectedTemplates.length === templates.length ? [] : templates.map((item) => item.id))}>{selectedTemplates.length === templates.length ? "Clear selection" : "Select all five"}</button>
+              </div>
+              <div className="grid gap-3 md:grid-cols-2">
+                {templates.map((template) => (
+                  <label key={template.id} className={`cursor-pointer rounded-2xl border p-4 transition ${selectedTemplates.includes(template.id) ? "border-emerald-500 bg-emerald-50" : "border-slate-200 bg-white"}`}>
+                    <span className="flex items-start gap-3">
+                      <input type="checkbox" checked={selectedTemplates.includes(template.id)} onChange={(e) => setSelectedTemplates((current) => e.target.checked ? [...current, template.id] : current.filter((id) => id !== template.id))} />
+                      <span className="min-w-0">
+                        <b className="block text-sm text-slate-900">{template.title}</b>
+                        <span className="mt-1 block text-xs text-slate-500">{template.description || "AI-generated question set from the supplied notes."}</span>
+                        <span className="mt-2 block text-xs font-semibold text-emerald-800">{template.questions.length} questions · {template.questions.reduce((sum, q) => sum + (Number(q.marks) || 1), 0)} marks</span>
+                        <span className="mt-2 block text-xs text-slate-600">{template.questions.slice(0, 2).map((q) => String(q.prompt || "")).join(" · ")}</span>
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 pt-4">
+                <button type="button" disabled={busy || !selectedTemplates.length} onClick={() => void saveSelectedExams()} className="rounded-xl bg-emerald-700 px-5 py-3 text-xs font-bold text-white disabled:opacity-50">{busy ? "Saving…" : `Save ${selectedTemplates.length} selected exam(s)`}</button>
+                {createdExamIds.length > 0 && role !== "rab" && <button type="button" onClick={() => void submitExam()} className="rounded-xl border border-emerald-700 bg-emerald-50 px-5 py-3 text-xs font-bold text-emerald-900">Submit saved exams to RAB review</button>}
+                {createdExamIds.length > 0 && role === "rab" && <span className="text-xs font-semibold text-emerald-800">Published to the RAB stage.</span>}
+              </div>
+            </div>
+          )}
         </section>
       )}
 
