@@ -427,6 +427,26 @@ export function FarmerTasksPage() {
   )
 }
 
+export function FarmerLearningPage() {
+  const announce = useAnnounce()
+  let userId: string | undefined
+  try {
+    const user = JSON.parse(localStorage.getItem("ahub_user") || "null")
+    userId = user?.id || user?._id
+  } catch {
+    userId = undefined
+  }
+  return (
+    <FullPageLayout
+      title="Study & Exams"
+      subtitle="Read official learning notes in order, track your progress and complete released examinations"
+      activeHref="/farmer/learning"
+    >
+      <FarmerLearning role="farmer" announce={announce} userId={userId} />
+    </FullPageLayout>
+  )
+}
+
 export function FarmerUpdatesPage() {
   return (
     <FullPageLayout
