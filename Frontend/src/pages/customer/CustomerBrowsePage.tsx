@@ -1,7 +1,9 @@
 import React, { useState, useEffect, FormEvent } from "react"
-import { Search, Heart, MapPin, ShoppingBag } from "lucide-react"
+import { useNavigate } from "react-router-dom"
+import { Search, Heart, MapPin, ShoppingBag, MessageCircle, Map as MapIcon, List } from "lucide-react"
 import { operationsApi } from "../../lib/operationsApi"
 import { useAnnounce } from "../../lib/announce"
+import { workflowsApi } from "../../lib/workflowsApi"
 
 type Row = Record<string, any>
 
@@ -18,6 +20,8 @@ export function CustomerBrowsePage() {
   const [quantity, setQuantity] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState("")
   const { announce } = useAnnounce()
+  const navigate = useNavigate()
+  const [viewMode, setViewMode] = useState<"list" | "map">("list")
 
   const loadProducts = async () => {
     setLoading(true)
@@ -62,6 +66,37 @@ export function CustomerBrowsePage() {
     } catch (error: any) {
       announce(error.message || "Could not save product.")
     }
+  }
+
+  const chatWithFarmer = async (p: Row) => {
+    const farmerId = p.farmerId?._id || p.farmerId?.id
+    if (!farmerId) {
+      announce("This listing does not include a farmer contact yet.")
+      return
+    }
+    setBusy("chat-" + p._id)
+    try {
+      const result = await workflowsApi<any>("/conversations", "POST", {
+        recipientId: String(farmerId),
+        contextType: "product",
+        subject: "Question about " + (p.title || "farm produce"),
+      })
+      const conversation = result.data || result.conversation || result
+      if (conversation?._id) navigate("/customer/messages?conversation=" + encodeURIComponent(conversation._id))
+      else navigate("/customer/messages")
+    } catch (error: any) {
+      announce(error.message || "Could not start a chat with this farmer.")
+    } finally {
+      setBusy("")
+    }
+  }
+
+  const getLocation = (p: Row) => {
+    const farmer = p.farmerId || {}
+    const lat = farmer.latitude ?? farmer.lat ?? farmer.location?.latitude ?? farmer.location?.lat
+    const lng = farmer.longitude ?? farmer.lng ?? farmer.location?.longitude ?? farmer.location?.lng
+    if (lat != null && lng != null) return String(lat) + "," + String(lng)
+    return [farmer.sector, farmer.district, farmer.province, "Rwanda"].filter(Boolean).join(", ")
   }
 
   const handleOrderRequest = async (p: Row, e: FormEvent) => {
@@ -139,12 +174,15 @@ export function CustomerBrowsePage() {
         </form>
       </div>
 
-      {/* Product List */}
+      {/* Product results and view selector */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-xs">
-        <h2 className="text-base font-bold text-slate-900 mb-4 flex items-center justify-between">
-          <span>Available Listings ({products.length})</span>
-          <span className="size-2 rounded-full bg-emerald-500" />
-        </h2>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-base font-bold text-slate-900">Available Listings ({products.length})</h2>
+          <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
+            <button type="button" onClick={() => setViewMode("list")} className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-bold ${viewMode === "list" ? "bg-emerald-700 text-white" : "text-slate-600"}`}><List size={15}/> List</button>
+            <button type="button" onClick={() => setViewMode("map")} className={`inline-flex min-h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-bold ${viewMode === "map" ? "bg-emerald-700 text-white" : "text-slate-600"}`}><MapIcon size={15}/> Map</button>
+          </div>
+        </div>
 
         {loading ? (
           <div className="p-8 text-center text-xs text-slate-400">
@@ -153,6 +191,27 @@ export function CustomerBrowsePage() {
         ) : products.length === 0 ? (
           <div className="p-8 text-center text-xs text-slate-500">
             No produce listings found.
+          </div>
+        ) : viewMode === "map" ? (
+          <div className="space-y-4">
+            <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+              <iframe title="Map of matching farm produce listings" className="h-64 w-full border-0 sm:h-80" loading="lazy" referrerPolicy="no-referrer-when-downgrade" src={`https://maps.google.com/maps?q=${encodeURIComponent(products.map((p) => [p.title, getLocation(p)].filter(Boolean).join(" · ")).join(" ; ") || query || "farm produce Rwanda")}&output=embed`} />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {products.map((p) => {
+                const place = getLocation(p)
+                const lat = p.farmerId?.latitude ?? p.farmerId?.lat ?? p.farmerId?.location?.latitude ?? p.farmerId?.location?.lat
+                const lng = p.farmerId?.longitude ?? p.farmerId?.lng ?? p.farmerId?.location?.longitude ?? p.farmerId?.location?.lng
+                const mapQuery = lat != null && lng != null ? String(lat) + "," + String(lng) : [p.title, place].filter(Boolean).join(", ")
+                return <article key={p._id} className="rounded-xl border border-slate-200 p-3">
+                  <p className="font-bold text-sm text-slate-900">{p.title}</p>
+                  <p className="mt-1 flex items-center gap-1 text-xs text-slate-500"><MapPin size={13}/>{place || "Farmer location not supplied"}</p>
+                  <p className="mt-1 text-xs text-emerald-800">{p.quantity} {p.unit || "units"} available</p>
+                  <a className="mt-3 inline-flex min-h-10 items-center rounded-lg bg-emerald-50 px-3 text-xs font-bold text-emerald-800" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`}>Open location in Maps</a>
+                </article>
+              })}
+            </div>
+            <p className="text-xs text-slate-500">Map accuracy depends on the farmer's saved location. If GPS coordinates are unavailable, Maps searches using the farmer's sector and district.</p>
           </div>
         ) : (
           <div className="grid gap-4 grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
@@ -232,6 +291,9 @@ export function CustomerBrowsePage() {
                     {busy === p._id ? "Sending…" : "Request"}
                   </button>
                 </form>
+                <button type="button" onClick={() => void chatWithFarmer(p)} disabled={busy === "chat-" + p._id} className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-white px-3 text-xs font-extrabold text-emerald-800 hover:bg-emerald-50 disabled:opacity-50">
+                  <MessageCircle size={15}/>{busy === "chat-" + p._id ? "Opening chat…" : "Chat with farmer"}
+                </button>
               </article>
             ))}
           </div>
