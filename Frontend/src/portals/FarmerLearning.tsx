@@ -833,7 +833,12 @@ export function FarmerLearning({ role, announce }: LearningProps) {
                 onDragStart={(event) => event.preventDefault()}
                 onContextMenu={(event) => event.preventDefault()}
                 onKeyDown={(event) => {
-                  if ((event.ctrlKey || event.metaKey) && ["c", "x", "p", "s"].includes(event.key.toLowerCase())) event.preventDefault()
+                  if (event.key === "PrintScreen") {
+                    event.preventDefault()
+                    void submitExam()
+                    return
+                  }
+                  if ((event.ctrlKey || event.metaKey) && ["c", "x", "v", "p", "s"].includes(event.key.toLowerCase())) event.preventDefault()
                 }}
                 tabIndex={0}
               >
