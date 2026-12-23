@@ -14,6 +14,9 @@ export function CustomerMessagesPage() {
   const [search, setSearch] = useState("")
   const [draft, setDraft] = useState("")
   const [newContact, setNewContact] = useState("")
+  const [farmerDistrict, setFarmerDistrict] = useState("")
+  const [farmerSector, setFarmerSector] = useState("")
+  const [farmerSearch, setFarmerSearch] = useState("")
   const [showNew, setShowNew] = useState(false)
   const [loading, setLoading] = useState(true)
   const [sending, setSending] = useState(false)
@@ -24,7 +27,7 @@ export function CustomerMessagesPage() {
   }, [])
 
   const otherParticipant = (conv: any) => (conv.participants || []).find((p: any) => String(p._id || p.id) !== String(currentUser.id || currentUser._id)) || (conv.participants || [])[0]
-  const displayName = (conv: any) => otherParticipant(conv)?.fullName || otherParticipant(conv)?.name || "Farmer"
+  const displayName = (conv: any) => otherParticipant(conv)?.preferredName || otherParticipant(conv)?.fullName || otherParticipant(conv)?.name || "Farmer"
 
   const loadConversations = useCallback(async () => {
     try {
@@ -73,6 +76,9 @@ export function CustomerMessagesPage() {
       const conv = result.data || result.conversation || result
       setShowNew(false)
       setNewContact("")
+      setFarmerDistrict("")
+      setFarmerSector("")
+      setFarmerSearch("")
       await loadConversations()
       if (conv?._id || conv?.id) choose({...conv, _id:conv._id || conv.id})
       else setError("Conversation created. Refresh the list to open it.")
@@ -91,6 +97,15 @@ export function CustomerMessagesPage() {
     } catch (e) { setError(e instanceof Error ? e.message : "Message could not be sent.") }
     finally { setSending(false) }
   }
+
+  const farmerContacts = contacts.filter((contact) => String(contact.portal || '').toLowerCase() === 'farmer').sort((a, b) => String(a.preferredName || a.fullName || a.name || '').localeCompare(String(b.preferredName || b.fullName || b.name || '')))
+  const districts = Array.from(new Set(farmerContacts.map((farmer) => String(farmer.district || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b))
+  const sectors = Array.from(new Set(farmerContacts.filter((farmer) => !farmerDistrict || String(farmer.district || '') === farmerDistrict).map((farmer) => String(farmer.sector || '').trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b))
+  const matchingFarmers = farmerContacts.filter((farmer) => {
+    const name = String(farmer.preferredName || farmer.fullName || farmer.name || '')
+    const query = farmerSearch.trim().toLocaleLowerCase()
+    return (!farmerDistrict || String(farmer.district || '') === farmerDistrict) && (!farmerSector || String(farmer.sector || '') === farmerSector) && (!query || [name, farmer.district, farmer.sector, farmer.province].some((value) => String(value || '').toLocaleLowerCase().includes(query)))
+  })
 
   const filtered = conversations.filter((c) => {
     const q = search.toLowerCase()
