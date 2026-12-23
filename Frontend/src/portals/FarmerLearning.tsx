@@ -74,6 +74,9 @@ type LearningExam = {
   title: string
   type: string
   timeLimitMinutes: number
+  releaseAt?: string | null
+  expiryAt?: string | null
+  status?: string
   questions: { _id: string; prompt: string; type?: string; options?: string[]; items?: string[]; leftItems?: string[]; marks?: number }[]
 }
 type LearningExamAttempt = {
@@ -956,7 +959,14 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
                 </div>
               </div>
             ) : (
-              exams.map((exam) => (
+              exams.map((exam) => {
+                const now = Date.now()
+                const opensAt = exam.releaseAt ? new Date(exam.releaseAt).getTime() : 0
+                const closesAt = exam.expiryAt ? new Date(exam.expiryAt).getTime() : 0
+                const scheduled = Number.isFinite(opensAt) && opensAt > now
+                const expired = Number.isFinite(closesAt) && closesAt > 0 && closesAt < now
+                const unavailable = scheduled || expired || pendingOfflineExamIds.includes(exam._id)
+                return (
                 <article
                   key={exam._id}
                   className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4"
@@ -967,16 +977,19 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
                       {exam.type.replace("_", " ")} · {exam.timeLimitMinutes}{" "}
                       minutes · {exam.questions.length} questions
                     </p>
+                    {scheduled && <p className="mt-1 text-xs font-semibold text-amber-700">Opens {new Date(exam.releaseAt as string).toLocaleString()}</p>}
+                    {expired && <p className="mt-1 text-xs font-semibold text-rose-700">Examination window closed</p>}
                   </div>
                   <button
-                    disabled={pendingOfflineExamIds.includes(exam._id)}
+                    disabled={unavailable}
                     onClick={() => void startExam(exam)}
                     className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-slate-400"
                   >
-                    {pendingOfflineExamIds.includes(exam._id) ? "Submitted · waiting to sync" : "Start"}
+                    {pendingOfflineExamIds.includes(exam._id) ? "Submitted · waiting to sync" : scheduled ? "Not yet open" : expired ? "Closed" : "Start"}
                   </button>
                 </article>
-              ))
+                )
+              })
             )}
             {!activeExam && !exams.length && (
               <p className="mt-4 text-sm text-slate-500">
