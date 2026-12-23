@@ -385,12 +385,20 @@ export function FarmerLearning({ role, announce }: LearningProps) {
       })
       const result = await learningApi<{
         data: { receiptCode: string; score?: number }
-      }>(`/attempts/${activeExam.id}/submit`, "POST", {})
+      }>(`/attempts/${activeExam.id}/submit`, "POST", { answers: examAnswers })
+      if (result.queued) {
+        await saveOfflineExam({ attemptId: activeExam.id, examId: activeExam.id, questions: activeExam.questions, deadlineAt: activeExam.deadlineAt, answers: examAnswers, updatedAt: new Date().toISOString(), status: "submitted" })
+        setActiveExam(null)
+        setExamAnswers({})
+        announce("Exam locked and submitted on this device. It will be marked automatically when your connection returns.")
+        return
+      }
+      await deleteOfflineExam(activeExam.id)
       setActiveExam(null)
       setExamAnswers({})
       announce(
-        result.data.score === undefined
-          ? `Exam submitted. Receipt ${result.data.receiptCode}.`
+        result.data?.score === undefined
+          ? `Exam submitted. ${result.data?.receiptCode ? "Receipt " + result.data.receiptCode : "Your result is being processed"}.`
           : `Exam submitted. Your released score is ${result.data.score}.`,
       )
     } catch (error) {
@@ -399,6 +407,14 @@ export function FarmerLearning({ role, announce }: LearningProps) {
       )
     }
   }
+
+  useEffect(() => {
+    if (!activeExam || role !== "farmer") return
+    const delay = new Date(activeExam.deadlineAt).getTime() - Date.now()
+    if (delay <= 0) { void submitExam(); return }
+    const timer = window.setTimeout(() => void submitExam(), delay)
+    return () => window.clearTimeout(timer)
+  }, [activeExam?.id, activeExam?.deadlineAt, examAnswers])
 
   const submitPracticeReport = async (event: FormEvent) => {
     event.preventDefault()
