@@ -32,7 +32,7 @@ async function checkDatabase(env) {
       "conversations", "conversation_members", "messages", "learning_courses",
       "learning_assignments", "learning_exams", "learning_submissions",
       "learning_attempts", "incidents", "security_policies", "push_subscriptions",
-      "demand_requests", "app_records", "app_events", "assistant_turns"
+      "demand_requests", "demand_offers", "delivery_records", "official_prices", "app_records", "app_events", "assistant_turns"
     ];
     const placeholders = requiredTables.map(() => "?").join(",");
     const result = await env.DB.prepare(
@@ -71,13 +71,14 @@ export default {
           workersAI: !!env.AI,
           weather: { openMeteoForecast: true, weatherApiAgriculture: !!env.WEATHERAPI_KEY, weatherApiHistory: !!env.WEATHERAPI_KEY },
           emailMfa: false,
-          emailVerification: false,
+          emailVerification: true,
+          resendTransactionalEmail: !!(env.RESEND_API_KEY && env.EMAIL_FROM),
           translation: !!env.GOOGLE_TRANSLATE_API_KEY,
           mediaStorage: "inline-d1-limited-size"
         },
         database: databaseCheck.connected ? "connected" : "disconnected",
         databaseCheck,
-        firebase: { hosting: "frontend", authentication: "not_integrated" },
+        firebase: { hosting: "frontend", authentication: env.FIREBASE_PROJECT_ID ? "id_token_verified_by_worker" : "project_id_missing", projectId: env.FIREBASE_PROJECT_ID || null },
         timestamp: new Date().toISOString()
       }, databaseCheck.connected && databaseCheck.schemaReady ? 200 : 503);
     }

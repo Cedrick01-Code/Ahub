@@ -6,7 +6,7 @@
   "scripts": {
     "deploy": "wrangler deploy",
     "dev": "wrangler dev",
-    "typecheck": "node --check src/index.js && node --check src/auth.js && node --check src/data.js"
+    "typecheck": "node --check src/index.js && node --check src/auth.js && node --check src/data.js && node --check src/workflows.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

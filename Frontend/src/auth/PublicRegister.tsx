@@ -2,7 +2,7 @@ import React, { useState } from "react"
 import { ArrowRight } from "lucide-react"
 import { Navbar } from "../components/Navbar"
 import { ChatbotWidget } from "../components/ChatbotWidget"
-import { authApi } from "../lib/authApi"
+import { exchangeFirebaseToken, firebaseRegister, firebaseSendVerification } from "../lib/firebaseAuth"
 import {
   getDistrictsWithProvince,
   getProvinceForDistrict,
@@ -50,19 +50,18 @@ export const PublicRegister: React.FC<PublicRegisterProps> = ({
     setError("")
     setLoading(true)
     try {
-      await authApi("/register", {
-        role,
-        fullName,
-        email,
-        phone,
-        password,
+      const profile = {
+        role, fullName, email: email.trim().toLowerCase(), phone,
         province: role === "farmer" ? getProvinceForDistrict(district) : "",
         district: role === "farmer" ? district : "",
         sector: role === "farmer" ? sector : "",
         regionScope: role === "farmer" ? sector : "",
         parentRegionScope: role === "farmer" ? district : "",
         customerType: role === "customer" ? customerType : undefined,
-      })
+      }
+      const identity = await firebaseRegister(email, password)
+      await exchangeFirebaseToken(identity.idToken, "register", profile)
+      await firebaseSendVerification(identity.idToken)
       setSubmitted(true)
     } catch (requestError) {
       setError(
@@ -125,16 +124,16 @@ export const PublicRegister: React.FC<PublicRegisterProps> = ({
               <span className="public-register-success-mark" aria-hidden="true">
                 ✓
               </span>
-              <h3>Your account is ready.</h3>
+              <h3>Check your email to verify your account.</h3>
               <p>
-                Your account has been created. You can now sign in to your {role} workspace.
+                We created your {role} account. Open the verification link sent by Firebase, then sign in using your email and password.
               </p>
               <button
                 className="primary-button dark mt-5"
                 type="button"
                 onClick={() => onNavigate("/sign-in")}
               >
-                Continue to sign in <ArrowRight size={18} />
+                I have verified my email — sign in <ArrowRight size={18} />
               </button>
             </section>
           ) : (

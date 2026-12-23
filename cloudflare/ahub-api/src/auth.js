@@ -1,5 +1,7 @@
 import bcrypt from "bcryptjs";
-import { SignJWT, jwtVerify } from "jose";
+import { SignJWT, jwtVerify, createRemoteJWKSet } from "jose";
+
+const firebaseJwks = createRemoteJWKSet(new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"));
 
 const PORTALS = {
   rab: { label: "RAB Admin", parent: "nsg", approval: false, mfa: false, official: true },
@@ -22,6 +24,35 @@ const secret = env => {
 const response = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 const bad = (message, status = 400) => response({ message }, status);
 const jsonBody = async request => { try { return await request.json(); } catch { return null; } };
+async function verifyFirebaseIdentity(idToken, env) {
+  const projectId = clean(env.FIREBASE_PROJECT_ID) || "ahub-e0257";
+  if (!idToken || typeof idToken !== "string" || idToken.length > 12000) throw new Error("A valid Firebase ID token is required.");
+  const { payload } = await jwtVerify(idToken, firebaseJwks, {
+    issuer: "https://securetoken.google.com/" + projectId,
+    audience: projectId,
+    algorithms: ["RS256"],
+    clockTolerance: 5
+  });
+  if (!payload.sub || typeof payload.sub !== "string" || payload.sub.length > 128) throw new Error("Invalid Firebase account identity.");
+  if (typeof payload.email !== "string" || !payload.email_verified && payload.email_verified !== false) throw new Error("Firebase token does not contain a valid email.");
+  return { uid: payload.sub, email: payload.email.toLowerCase(), emailVerified: payload.email_verified === true };
+}
+async function sendWelcomeEmail(env, user) {
+  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) return false;
+  try {
+    await sendEmail(env, {
+      to: user.email,
+      subject: "Welcome to AHub",
+      text: "Hello " + user.full_name + ",\n\nYour AHub " + user.portal + " account has been created. Verify your email using the separate Firebase verification message before signing in.\n\nAHub — Rwanda agriculture and marketplace platform.",
+      html: "<p>Hello " + String(user.full_name).replace(/[&<>"]/g, "") + ",</p><p>Your AHub " + user.portal + " account has been created. Verify your email using the separate Firebase verification message before signing in.</p><p>AHub — Rwanda agriculture and marketplace platform.</p>"
+    });
+    return true;
+  } catch (error) {
+    console.error("AHub welcome email failed:", String(error?.message || error));
+    return false;
+  }
+}
+
 
 async function issueSession(user, request, env) {
   const sid = id();
@@ -107,6 +138,85 @@ export async function handleAuth(request, env, pathname) {
     return response({ portals: Object.entries(PORTALS).map(([key, value]) => ({ key, label: value.label, requiresApproval: value.approval, requiresMfa: value.mfa, isOfficial: value.official })) });
   }
 
+
+  if (env.ENVIRONMENT !== "test" && method === "POST" && [
+    "/api/auth/register", "/api/auth/activate", "/api/auth/email/verify",
+    "/api/auth/email/resend-verification", "/api/auth/password/forgot", "/api/auth/password/reset"
+  ].includes(pathname)) {
+    return bad("This legacy authentication endpoint is retired. Use Firebase Authentication from the AHub sign-in and registration screens.", 410);
+  }
+
+  if (method === "POST" && pathname === "/api/auth/firebase/register") {
+    const body = await jsonBody(request);
+    if (!body) return bad("A valid JSON request body is required.");
+    let identity;
+    try { identity = await verifyFirebaseIdentity(clean(body.idToken), env); }
+    catch (error) { return bad(error.message || "Firebase identity could not be verified.", 401); }
+    const profile = body.profile && typeof body.profile === "object" ? body.profile : {};
+    const portal = clean(profile.role).toLowerCase();
+    const fullName = clean(profile.fullName), phone = clean(profile.phone);
+    if (!PORTALS[portal] || portal === "nsg") return bad("Choose a supported public or official portal.");
+    if (!fullName || !phone || phone.length < 7 || phone.length > 24) return bad("Full name and a valid phone number are required.");
+    if (clean(profile.email).toLowerCase() && clean(profile.email).toLowerCase() !== identity.email) return bad("The Firebase email does not match the registration email.", 409);
+    if (["rab","province","district","sector"].includes(portal) && !clean(profile.position)) return bad("Position / Role Title is required for official accounts.");
+    const province=clean(profile.province),district=clean(profile.district),sector=clean(profile.sector);
+    if(portal==="province"&&!province)return bad("Select a province.");
+    if(portal==="district"&&(!province||!district))return bad("Select a province and district.");
+    if(portal==="sector"&&(!province||!district||!sector))return bad("Select a province, district and sector.");
+    if(portal==="farmer"&&(!province||!district||!sector))return bad("Select your province, district and sector.");
+    const byFirebase=await env.DB.prepare("SELECT * FROM users WHERE firebase_uid=? LIMIT 1").bind(identity.uid).first();
+    if(byFirebase && byFirebase.portal!==portal)return bad("This Firebase account is already linked to a different AHub portal.",409);
+    const byEmail=await env.DB.prepare("SELECT * FROM users WHERE lower(email)=lower(?) AND portal=? LIMIT 1").bind(identity.email,portal).first();
+    if(byEmail && byEmail.firebase_uid && byEmail.firebase_uid!==identity.uid)return bad("This email is already linked to another Firebase identity.",409);
+    const phoneOwner=await env.DB.prepare("SELECT id FROM users WHERE phone=? AND id!=? LIMIT 1").bind(phone,byEmail?.id||byFirebase?.id||"").first();
+    if(phoneOwner)return bad("This phone number is already used by another AHub account.",409);
+    const timestamp=now(),userId=byFirebase?.id||byEmail?.id||id();
+    if(byFirebase||byEmail){
+      await env.DB.prepare("UPDATE users SET firebase_uid=?,full_name=?,phone=?,email_verified=?,status=CASE WHEN status='pending_approval' THEN 'active' ELSE status END,updated_at=? WHERE id=?")
+        .bind(identity.uid,fullName,phone,identity.emailVerified?1:0,timestamp,userId).run();
+    }else{
+      const passwordHash=await bcrypt.hash(Array.from(crypto.getRandomValues(new Uint8Array(32))).map(x=>x.toString(16).padStart(2,"0")).join(""),10);
+      await env.DB.prepare("INSERT INTO users(id,firebase_uid,full_name,email,phone,password_hash,portal,role,status,region_scope,organization,position,province,district,sector,customer_type,mfa_enabled,email_verified,token_version,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?, 'active',?,?,?,?,?,?,?,0,?,0,?,?)")
+        .bind(userId,identity.uid,fullName,identity.email,phone,passwordHash,portal,portal,clean(profile.regionScope),clean(profile.organization),clean(profile.position),province,district,sector,clean(profile.customerType),identity.emailVerified?1:0,timestamp,timestamp).run();
+    }
+    const user=await env.DB.prepare("SELECT id,full_name,email,portal FROM users WHERE id=?").bind(userId).first();
+    await sendWelcomeEmail(env,user);
+    return response({message:identity.emailVerified?"AHub account linked successfully.":"Account created. Verify the Firebase email message before signing in.",userId,portal,verificationRequired:!identity.emailVerified,emailVerified:identity.emailVerified},201);
+  }
+
+  if (method === "POST" && pathname === "/api/auth/firebase/login") {
+    const body=await jsonBody(request);if(!body)return bad("A valid JSON request body is required.");
+    let identity;try{identity=await verifyFirebaseIdentity(clean(body.idToken),env);}catch(error){return bad(error.message||"Firebase sign-in could not be verified.",401);}
+    if(!identity.emailVerified)return bad("Verify your email address using the Firebase verification link, then sign in again.",403);
+    const portal=clean(body.portal).toLowerCase();
+    let user=await env.DB.prepare("SELECT * FROM users WHERE firebase_uid=? AND lower(email)=lower(?) AND portal=? LIMIT 1").bind(identity.uid,identity.email,portal).first();
+    if(!user){
+      const legacy=await env.DB.prepare("SELECT * FROM users WHERE lower(email)=lower(?) AND portal=? AND (firebase_uid IS NULL OR firebase_uid='') LIMIT 1").bind(identity.email,portal).first();
+      if(legacy){
+        await env.DB.prepare("UPDATE users SET firebase_uid=?,email_verified=1,updated_at=? WHERE id=? AND (firebase_uid IS NULL OR firebase_uid='')").bind(identity.uid,now(),legacy.id).run();
+        user={...legacy,firebase_uid:identity.uid,email_verified:1};
+      }
+    }
+    if(!user)return bad("Your Firebase account is not linked to this AHub portal. Complete registration first.",404);
+    if(user.status!=="active")return bad("This AHub account is not active.",403);
+    if(user.locked_until&&new Date(user.locked_until).getTime()>Date.now())return bad("This account is temporarily locked. Try again later.",423);
+    await env.DB.prepare("UPDATE users SET email_verified=1,failed_login_attempts=0,locked_until=NULL,updated_at=? WHERE id=?").bind(now(),user.id).run();
+    const fresh={...user,email_verified:1};
+    return response(await issueSession(fresh,request,env));
+  }
+
+  if (method === "POST" && pathname === "/api/auth/firebase/password-reset") {
+    const body=await jsonBody(request);if(!body)return bad("A valid JSON request body is required.");
+    let identity;try{identity=await verifyFirebaseIdentity(clean(body.idToken),env);}catch(error){return bad(error.message||"Firebase identity could not be verified.",401);}
+    if(!identity.emailVerified)return bad("Verify your email before continuing.",403);
+    const user=await env.DB.prepare("SELECT * FROM users WHERE firebase_uid=? AND lower(email)=lower(?) LIMIT 1").bind(identity.uid,identity.email).first();
+    if(!user)return bad("AHub account was not found.",404);
+    await env.DB.prepare("UPDATE sessions SET status='revoked',revoked_at=? WHERE user_id=? AND status='active'").bind(now(),user.id).run();
+    await env.DB.prepare("UPDATE users SET email_verified=1,token_version=token_version+1,updated_at=? WHERE id=?").bind(now(),user.id).run();
+    const fresh={...user,token_version:Number(user.token_version||0)+1,email_verified:1};
+    return response(await issueSession(fresh,request,env));
+  }
+
   if (method === "POST" && pathname === "/api/auth/register") {
     const body = await jsonBody(request);
     if (!body) return bad("A valid JSON request body is required.");
@@ -160,6 +270,7 @@ export async function handleAuth(request, env, pathname) {
     if (!user) return bad("Invalid credentials or your account is not active.", 401);
     if (user.locked_until && new Date(user.locked_until).getTime() > Date.now()) return bad("This account is temporarily locked. Try again later.", 423);
     if (user.status !== "active") return bad("This account is not active yet. Please complete its approval process.", 403);
+    if (portal !== "nsg" && Number(user.email_verified || 0) !== 1) return bad("Verify your email using the Firebase verification link before signing in.", 403);
     if (!(await bcrypt.compare(password, user.password_hash))) {
       const attempts = Number(user.failed_login_attempts || 0) + 1;
       const lockedUntil = attempts >= 5 ? new Date(Date.now() + 15 * 60000).toISOString() : null;
@@ -258,7 +369,7 @@ export async function handleAuth(request, env, pathname) {
   }
 
   if (method === "GET" && pathname === "/api/auth/email/status") {
-    return response({ configured: false, enabled: false, paused: true, provider: null, delivery: null });
+    return response({ configured: !!env.FIREBASE_PROJECT_ID, enabled: true, paused: false, provider: "firebase", transactionalEmailProvider: env.RESEND_API_KEY && env.EMAIL_FROM ? "resend" : "resend_sender_not_configured", mfaEnabled: false });
   }
 
   const suspendRoute = pathname.match(new RegExp("^/api/auth/users/([^/]+)/suspend$"));
