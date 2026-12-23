@@ -1,11 +1,13 @@
 import { API_BASE_URL } from "./apiBase"
-import { deleteOfflineExam } from "./offlineExamStore"
+import { deleteOfflineExam, encryptOfflinePayload, decryptOfflinePayload } from "./offlineExamStore"
 
 export type OutboxItem = {
   key: string
   path: string
   method: string
-  body: Record<string, unknown>
+  body?: Record<string, unknown>
+  bodyCipher?: string
+  bodyIv?: string
   capturedAt: string
   status: "waiting" | "sending" | "sent" | "failed"
   error?: string
@@ -26,13 +28,19 @@ export const queueLearningRequest = async (
   item: Omit<OutboxItem, "status">,
 ) => {
   const db = await openDb()
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE, "readwrite")
-    tx.objectStore(STORE).put({ ...item, status: "waiting" })
-    tx.oncomplete = () => resolve()
-    tx.onerror = () => reject(tx.error)
-  })
-  db.close()
+  try {
+    let stored: OutboxItem = { ...item, status: "waiting" }
+    if (item.path.startsWith("/attempts/") && item.body) {
+      const encrypted = await encryptOfflinePayload(item.body)
+      stored = { ...item, body: undefined, bodyCipher: encrypted.cipher, bodyIv: encrypted.iv, status: "waiting" }
+    }
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite")
+      tx.objectStore(STORE).put(stored)
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(tx.error)
+    })
+  } finally { db.close() }
   if ("serviceWorker" in navigator) {
     void navigator.serviceWorker.ready.then((registration) => {
       const sync = (registration as ServiceWorkerRegistration & { sync?: { register: (tag: string) => Promise<void> } }).sync
@@ -43,14 +51,18 @@ export const queueLearningRequest = async (
 
 export const readLearningOutbox = async (): Promise<OutboxItem[]> => {
   const db = await openDb()
-  const items = await new Promise<OutboxItem[]>((resolve, reject) => {
-    const tx = db.transaction(STORE, "readonly")
-    const request = tx.objectStore(STORE).getAll()
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
-  })
-  db.close()
-  return items.sort((a, b) => a.capturedAt.localeCompare(b.capturedAt))
+  try {
+    const items = await new Promise<OutboxItem[]>((resolve, reject) => {
+      const tx = db.transaction(STORE, "readonly")
+      const request = tx.objectStore(STORE).getAll()
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    return await Promise.all(items.sort((a, b) => a.capturedAt.localeCompare(b.capturedAt)).map(async (item) => ({
+      ...item,
+      body: item.bodyCipher && item.bodyIv ? await decryptOfflinePayload(item.bodyCipher, item.bodyIv) : item.body || {},
+    })))
+  } finally { db.close() }
 }
 
 export const updateOutboxItem = async (
