@@ -36,6 +36,7 @@ import { saveOfflineExam, getActiveOfflineExam, deleteOfflineExam } from "../lib
 type LearningProps = {
   role: "farmer" | "sector" | "district" | "province" | "rab"
   announce: (message: string) => void
+  userId?: string
 }
 
 type LearningAssignment = {
@@ -88,7 +89,7 @@ type LearningExamAttempt = {
   submittedAt?: string
 }
 
-export function FarmerLearning({ role, announce }: LearningProps) {
+export function FarmerLearning({ role, announce, userId }: LearningProps) {
   const [enterprise, setEnterprise] = useState("All")
   const [assignments, setAssignments] = useState<LearningAssignment[]>([])
   const [courses, setCourses] = useState<LearningCourse[]>([])
@@ -269,13 +270,13 @@ export function FarmerLearning({ role, announce }: LearningProps) {
 
   useEffect(() => {
     if (role !== "farmer" || activeExam) return
-    void getActiveOfflineExam().then((saved) => {
+    void getActiveOfflineExam(userId).then((saved) => {
       if (saved) {
         setActiveExam({ id: saved.attemptId, questions: saved.questions, deadlineAt: saved.deadlineAt })
         setExamAnswers(saved.answers || {})
       }
     }).catch(() => {})
-  }, [role, activeExam])
+  }, [role, activeExam, userId])
 
   useEffect(() => {
     const refresh = async () => {
@@ -395,7 +396,7 @@ export function FarmerLearning({ role, announce }: LearningProps) {
       const restoredAnswers = result.data.answers || {}
       setExamAnswers(restoredAnswers)
       try {
-        await saveOfflineExam({ attemptId: result.data.id, examId: exam._id, questions: result.data.questions || [], deadlineAt: result.data.deadlineAt, answers: restoredAnswers, updatedAt: new Date().toISOString(), status: "active" })
+        await saveOfflineExam({ userId, attemptId: result.data.id, examId: exam._id, questions: result.data.questions || [], deadlineAt: result.data.deadlineAt, answers: restoredAnswers, updatedAt: new Date().toISOString(), status: "active" })
       } catch {
         announce("Exam started, but this browser could not enable encrypted offline storage. Keep the connection active while answering.")
       }
@@ -411,7 +412,7 @@ export function FarmerLearning({ role, announce }: LearningProps) {
     const nextAnswers = { ...examAnswers, [questionId]: value }
     setExamAnswers(nextAnswers)
     try {
-      await saveOfflineExam({ attemptId: activeExam.id, examId: activeExam.id, questions: activeExam.questions, deadlineAt: activeExam.deadlineAt, answers: nextAnswers, updatedAt: new Date().toISOString(), status: "active" })
+      await saveOfflineExam({ userId, attemptId: activeExam.id, examId: activeExam.id, questions: activeExam.questions, deadlineAt: activeExam.deadlineAt, answers: nextAnswers, updatedAt: new Date().toISOString(), status: "active" })
     } catch (error) {
       if (!navigator.onLine) {
         announce(error instanceof Error ? error.message : "Encrypted offline answer storage is unavailable.")
