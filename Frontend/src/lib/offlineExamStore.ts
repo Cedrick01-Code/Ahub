@@ -107,12 +107,12 @@ export async function getActiveOfflineExam() {
     return active[0] ? await decryptExam(db, active[0]) : undefined
   } finally { db.close() }
 }
-export async function saveOfflineExamAuthToken(token: string) {
+export async function saveOfflineExamAuthToken(token: string, apiBase?: string) {
   const db = await openDb()
   try {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(AUTH_STORE, "readwrite")
-      tx.objectStore(AUTH_STORE).put({ id: "session", token, updatedAt: new Date().toISOString() })
+      tx.objectStore(AUTH_STORE).put({ id: "session", token, apiBase, updatedAt: new Date().toISOString() })
       tx.oncomplete = () => resolve()
       tx.onerror = () => reject(tx.error)
     })
