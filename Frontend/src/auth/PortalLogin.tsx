@@ -3,6 +3,7 @@ import { Eye, EyeOff } from "lucide-react"
 import { PORTAL_CONFIGS, PortalType } from "../shared"
 import { t } from "../lib/i18n.js"
 import { authApi, type AuthResult } from "../lib/authApi"
+import { exchangeFirebaseToken, firebaseSignIn } from "../lib/firebaseAuth"
 import { PortalRegister } from "./PortalRegister"
 import { PublicRegister } from "./PublicRegister"
 import { PortalActivate } from "./PortalActivate"
@@ -61,12 +62,15 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
     setLoading(true)
 
     try {
-      const result = await authApi<AuthResult>("/login", {
-        role: portal,
-        email: contact.includes("@") ? contact : undefined,
-        phone: contact.includes("@") ? undefined : contact,
-        password,
-      })
+      let result: AuthResult
+      if (contact.includes("@")) {
+        const identity = await firebaseSignIn(contact, password)
+        const exchanged = await exchangeFirebaseToken(identity.idToken, "login", { portal })
+        result = exchanged as AuthResult
+      } else {
+        // Preserve phone-based login for existing legacy accounts while new accounts use Firebase email/password.
+        result = await authApi<AuthResult>("/login", { role: portal, phone: contact, password })
+      }
 
       if (result.mfaRequired && result.challengeToken) {
         setChallengeToken(result.challengeToken)
@@ -187,7 +191,7 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
 
           <h2 className="mt-6">Sign In to {t(config.titleKey)}</h2>
           <p className="auth-subtitle">
-            Enter your email or phone number and password to access your
+            Enter your registered email and password to access your
             workspace.
           </p>
 
@@ -214,8 +218,8 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
           ) : (
             <form onSubmit={handleLoginSubmit}>
               <label>
-                <span>Email or Phone Number</span>
-                <input type="text" required autoComplete="username" placeholder="name@example.com or +250..." value={contact} onChange={(e) => setContact(e.target.value)} />
+                <span>Email Address</span>
+                <input type="text" required autoComplete="username" placeholder="name@example.com" value={contact} onChange={(e) => setContact(e.target.value)} />
               </label>
               <label>
                 <span>Password</span>
