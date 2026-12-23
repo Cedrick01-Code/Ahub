@@ -4,10 +4,12 @@ This is the Cloudflare Workers API for AHub. The React frontend is configured to
 
 ## Latest production deployment
 
-- Worker `ahub-api` was uploaded successfully on 2026-12-23 from the tested main-branch bundle.
-- Cloudflare deployment ID: `5ac3e79d38af4d07b1d99350fe074f6c`.
-- Existing Worker secret bindings were preserved during upload.
-- The frontend was deployed to Firebase Hosting after the portal and WeatherAPI changes. The marketplace response-contract change is Worker-only.
+- Worker `ahub-api` deployed on 2026-12-23 from main bundle `50d04a06c8219324ffd977c4a55ca0ac7a941227`.
+- Cloudflare deployment ID: `6a1eb95ef0d14a20a7c4fa0547edd693`.
+- Production D1 schema changes for Firebase linkage and workflow tables were applied additively; `d1_migrations` bookkeeping now records migrations 0001–0008.
+- Firebase project binding `FIREBASE_PROJECT_ID=ahub-e0257` is active. Existing secrets, including `RESEND_API_KEY`, were preserved.
+- `EMAIL_FROM` is not yet configured. Resend transactional messages will remain disabled until a sender on a verified Resend domain is provided.
+- R2 remains unavailable until enabled in the Cloudflare account and the `ahub-storage` bucket is bound.
 
 ## Connected production resources
 
