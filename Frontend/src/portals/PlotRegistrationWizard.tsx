@@ -191,7 +191,7 @@ export function PlotRegistrationWizard({
     cropVariety: "",
     expectedYield: "",
     yieldUnit: "kg",
-    status: "planning",
+    status: "active",
     description: "",
     animalType: "cattle",
     breed: "",
