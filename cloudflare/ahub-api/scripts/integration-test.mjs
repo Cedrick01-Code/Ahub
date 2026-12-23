@@ -87,6 +87,7 @@ try {
   assert.equal(cropList.data.length, 1);
   const product = await req("/api/operations/products", "POST", { title: "CI Test Eggs", category: "eggs", quantity: 20, price: 3000, priceUnit: "tray", unit: "tray" }, farmerToken);
   assert.ok(product.data.id);
+  assert.equal(product.data._id, product.data.id);
   const customerRegistration = await req("/api/auth/register", "POST", {
     role: "customer", fullName: "AHub Integration Customer", email: customerEmail,
     phone: `+25079${suffix.slice(0,7)}`, password
@@ -96,6 +97,14 @@ try {
   const customerLogin = await req("/api/auth/login", "POST", { role: "customer", email: customerEmail, password });
   assert.ok(customerLogin.token);
   const customerToken = customerLogin.token;
+  const customerProducts = await req("/api/operations/products", "GET", undefined, customerToken);
+  const listedProduct = customerProducts.data.items.find(x => x.id === product.data.id);
+  assert.ok(listedProduct?._id, "Customer product cards require the Mongo-compatible _id alias.");
+  assert.equal(listedProduct.farmerId?._id, farmerLogin.user.id);
+  const favorite = await req(`/api/operations/favorites/${product.data.id}`, "PUT", {}, customerToken);
+  assert.equal(favorite.data.saved, true);
+  const favorites = await req("/api/operations/favorites", "GET", undefined, customerToken);
+  assert.ok(favorites.data.some(x => x._id === product.data.id));
 
   // A sector announcement must not leak to farmers outside the author's jurisdiction.
   const outsideEmail = `outside-${suffix}@ahub.test`;
@@ -142,10 +151,24 @@ try {
 
   const order = await req("/api/operations/orders", "POST", { productId: product.data.id, quantity: 2, deliveryMethod: "pickup" }, customerToken);
   assert.equal(order.data.status, "requested");
+  assert.equal(order.data._id, order.data.id);
+  assert.equal(order.data.productId?._id, product.data.id);
+  assert.equal(order.data.customerId?._id, customerLogin.user.id);
+  assert.equal(order.data.farmerId?._id, farmerLogin.user.id);
+  assert.equal(order.data.paymentStatus, "pending");
   await req(`/api/operations/orders/${order.data.id}/status`, "PATCH", { status: "confirmed" }, farmerToken);
   await req(`/api/operations/orders/${order.data.id}/arrangement`, "PATCH", { collectionAt: new Date(Date.now() + 86400000).toISOString() }, customerToken);
-  const customerOrders = await req("/api/operations/orders", "GET", undefined, customerToken);
+  const orderMessage = await req(`/api/operations/orders/${order.data.id}/messages`, "POST", { text: "Ready for collection?" }, customerToken);
+  assert.ok(orderMessage.data._id);
+  const orderDetail = await req(`/api/operations/orders/${order.data.id}`, "GET", undefined, farmerToken);
+  assert.equal(orderDetail.data._id, order.data.id);
+  assert.equal(orderDetail.data.productId.title, "CI Test Eggs");
+  assert.equal(orderDetail.data.messages.length, 1);
+  const customerOrders = await req("/api/operations/orders?limit=10&page=1", "GET", undefined, customerToken);
   assert.equal(customerOrders.data.items.length, 1);
+  assert.equal(customerOrders.data.items[0]._id, order.data.id);
+  const farmerOrders = await req("/api/operations/orders", "GET", undefined, farmerToken);
+  assert.equal(farmerOrders.data.items[0].customerId.fullName, "AHub Integration Customer");
   const farmerNotifications = await req("/api/operations/notifications", "GET", undefined, farmerToken);
   assert.ok(farmerNotifications.data.some(x => x.type === "order"));
   const conversation = await req("/api/workflows/conversations", "POST", { recipientId: farmerLogin.user.id }, customerToken);
