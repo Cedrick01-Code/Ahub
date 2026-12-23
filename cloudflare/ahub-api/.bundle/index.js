@@ -6278,8 +6278,8 @@ var index_default = {
           workersAI: !!env.AI,
           weather: { openMeteoForecast: true, weatherApiAgriculture: !!env.WEATHERAPI_KEY, weatherApiHistory: !!env.WEATHERAPI_KEY },
           emailMfa: false,
-          emailVerification: false,
-          resendTransactionalEmail: env.EMAILS_ENABLED === "true" && !!(env.RESEND_API_KEY && env.EMAIL_FROM),
+          emailVerification: true,
+          resendTransactionalEmail: !!(env.RESEND_API_KEY && env.EMAIL_FROM),
           translation: !!env.GOOGLE_TRANSLATE_API_KEY,
           mediaStorage: "inline-d1-limited-size"
         },
