@@ -1,10 +1,9 @@
 import { API_BASE_URL } from "./apiBase"
 
-const apiKey = import.meta.env.VITE_FIREBASE_API_KEY as string | undefined
+const apiKey = (import.meta.env.VITE_FIREBASE_API_KEY as string | undefined) || "AIzaSyDJcPwFraN-ebK97Y19XW9HbZLlsk64TZ0"
 const projectId = (import.meta.env.VITE_FIREBASE_PROJECT_ID as string | undefined) || "ahub-e0257"
 
 function requireApiKey() {
-  if (!apiKey) throw new Error("Firebase Authentication is not configured. Add VITE_FIREBASE_API_KEY to the Firebase Hosting build environment.")
   return apiKey
 }
 
