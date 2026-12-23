@@ -361,7 +361,7 @@ export async function handleAuth(request, env, pathname) {
   }
 
   if (method === "GET" && pathname === "/api/auth/email/status") {
-    return response({ configured: false, enabled: false, paused: true, provider: null, delivery: null });
+    return response({ configured: !!env.FIREBASE_PROJECT_ID, enabled: true, paused: false, provider: "firebase", transactionalEmailProvider: env.RESEND_API_KEY && env.EMAIL_FROM ? "resend" : "resend_sender_not_configured", mfaEnabled: false });
   }
 
   const suspendRoute = pathname.match(new RegExp("^/api/auth/users/([^/]+)/suspend$"));
