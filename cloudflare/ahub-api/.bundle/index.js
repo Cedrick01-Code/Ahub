@@ -6096,7 +6096,7 @@ async function handleData(request, env, user, path) {
     }
   }
   if (match.group === "workflows" && resource === "contacts" && method === "GET") {
-    const rows = await env.DB.prepare("SELECT id AS _id,id,full_name AS fullName,email,portal,province,district,sector FROM users WHERE status='active' AND id!=? ORDER BY full_name LIMIT 300").bind(user.id).all();
+    const rows = await env.DB.prepare("SELECT id AS _id,id,full_name AS fullName,full_name AS preferredName,email,portal,province,district,sector FROM users WHERE status='active' AND portal='farmer' AND id!=? ORDER BY district COLLATE NOCASE,sector COLLATE NOCASE,full_name COLLATE NOCASE LIMIT 1000").bind(user.id).all();
     return json2({ data: rows.results || [] });
   }
   if (match.group === "workflows" && resource === "conversations") {
