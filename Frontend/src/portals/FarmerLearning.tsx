@@ -382,7 +382,11 @@ export function FarmerLearning({ role, announce }: LearningProps) {
         }
       }>(`/exams/${exam._id}/start`, "POST", {})
       setActiveExam(result.data)
-      await saveOfflineExam({ attemptId: result.data.id, examId: exam._id, questions: result.data.questions || [], deadlineAt: result.data.deadlineAt, answers: {}, updatedAt: new Date().toISOString(), status: "active" })
+      try {
+        await saveOfflineExam({ attemptId: result.data.id, examId: exam._id, questions: result.data.questions || [], deadlineAt: result.data.deadlineAt, answers: {}, updatedAt: new Date().toISOString(), status: "active" })
+      } catch {
+        announce("Exam started, but this browser could not enable encrypted offline storage. Keep the connection active while answering.")
+      }
     } catch (error) {
       announce(
         error instanceof Error ? error.message : "Exam could not be started.",
@@ -396,13 +400,16 @@ export function FarmerLearning({ role, announce }: LearningProps) {
     setExamAnswers(nextAnswers)
     try {
       await saveOfflineExam({ attemptId: activeExam.id, examId: activeExam.id, questions: activeExam.questions, deadlineAt: activeExam.deadlineAt, answers: nextAnswers, updatedAt: new Date().toISOString(), status: "active" })
-      await learningApi(`/attempts/${activeExam.id}/answers`, "PUT", {
-        answers: nextAnswers,
-      })
     } catch (error) {
-      announce(
-        error instanceof Error ? error.message : "Answer could not be saved.",
-      )
+      if (!navigator.onLine) {
+        announce(error instanceof Error ? error.message : "Encrypted offline answer storage is unavailable.")
+        return
+      }
+    }
+    try {
+      await learningApi(`/attempts/${activeExam.id}/answers`, "PUT", { answers: nextAnswers })
+    } catch (error) {
+      announce(error instanceof Error ? error.message : "Answer could not be saved.")
     }
   }
 
@@ -417,7 +424,7 @@ export function FarmerLearning({ role, announce }: LearningProps) {
         offlineCapturedAt: new Date().toISOString(),
       })
       if (result.queued) {
-        await saveOfflineExam({ attemptId: activeExam.id, examId: activeExam.id, questions: activeExam.questions, deadlineAt: activeExam.deadlineAt, answers: examAnswers, updatedAt: new Date().toISOString(), status: "submitted" })
+        await saveOfflineExam({ attemptId: activeExam.id, examId: activeExam.id, questions: activeExam.questions, deadlineAt: activeExam.deadlineAt, answers: examAnswers, updatedAt: new Date().toISOString(), status: "submitted" }).catch(() => {})
         setActiveExam(null)
         setExamAnswers({})
         announce("Exam locked and submitted on this device. It will be marked automatically when your connection returns.")
