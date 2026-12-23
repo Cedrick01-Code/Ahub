@@ -386,9 +386,11 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
   }
 
   const startExam = async (exam: LearningExam) => {
-    if (pendingOfflineExamIds.includes(exam._id)) {
-      announce("This exam has already been submitted on this device and is waiting for synchronization. It cannot be reopened.");
-      return;
+    const localPending = userId ? await getPendingOfflineExamIds(userId).catch(() => []) : []
+    if (pendingOfflineExamIds.includes(exam._id) || localPending.includes(exam._id)) {
+      setPendingOfflineExamIds((current) => [...new Set([...current, exam._id])])
+      announce("This exam has already been submitted on this device and is waiting for synchronization. It cannot be reopened.")
+      return
     }
     try {
       const result = await learningApi<{
