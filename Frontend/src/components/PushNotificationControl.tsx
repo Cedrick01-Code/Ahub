@@ -76,16 +76,17 @@ export function PushNotificationControl() {
 
   return (
     <div className="flex flex-col items-start gap-1">
-      <button
-        type="button"
-        onClick={enable}
-        disabled={loading || enabled || permission === "denied"}
-        className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/20 disabled:cursor-default disabled:opacity-70"
-        title={enabled ? "Push notifications are enabled" : "Enable device notifications"}
-      >
-        {loading ? <LoaderCircle size={16} className="animate-spin" /> : enabled ? <BellRing size={16} /> : <BellOff size={16} />}
-        {enabled ? "Notifications on" : permission === "denied" ? "Notifications blocked" : "Enable notifications"}
-      </button>
+      <div className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white">
+        {enabled ? <BellRing size={16} className="text-[#C6F52D]" /> : <BellOff size={16} className="text-white/70" />}
+        <span>Push notifications: {enabled ? "Enabled" : permission === "denied" ? "Blocked" : "Disabled"}</span>
+      </div>
+      {!enabled && permission !== "denied" && (
+        <button type="button" onClick={enable} disabled={loading} className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-white/20 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-white/10 disabled:opacity-60">
+          {loading ? <LoaderCircle size={14} className="animate-spin" /> : <BellRing size={14} />}
+          {loading ? "Enabling…" : "Enable on this device"}
+        </button>
+      )}
+      {permission === "denied" && <span className="max-w-64 text-[11px] text-white/80">Allow notifications in your browser or device settings.</span>}
       {message && <span role="status" className="max-w-64 text-[11px] text-white/80">{message}</span>}
     </div>
   );
