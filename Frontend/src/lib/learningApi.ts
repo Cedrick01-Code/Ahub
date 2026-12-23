@@ -9,7 +9,7 @@ export const learningApi = async <T,>(
   body?: Record<string, unknown>,
 ) => {
   const token = localStorage.getItem("ahub_token")
-  if (token) void saveOfflineExamAuthToken(token).catch(() => {})
+  if (token) void saveOfflineExamAuthToken(token, API_BASE_URL).catch(() => {})
   const key = method !== "GET" ? crypto.randomUUID() : undefined
   let response: Response
   try {
