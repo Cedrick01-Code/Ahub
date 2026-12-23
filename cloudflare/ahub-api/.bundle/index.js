@@ -5102,7 +5102,7 @@ async function handleData(request, env, user, path) {
     return json2({ data: rows.results || [] });
   }
   if (match.group === "nsg" && resource === "authentication" && method === "GET") {
-    return json2({ data: { emailMfaEnabled: false, emailVerificationEnabled: false, emailVerificationProvider: "paused", transactionalEmailProvider: "paused", paused: true, nsgMfaRequired: false, hierarchyApprovalEnabled: false, sessionDays: { farmer: 365, customer: 365, official: 7 }, failedLoginLimit: 5, lockoutMinutes: 15 } });
+    return json2({ data: { emailMfaEnabled: false, emailVerificationEnabled: true, emailVerificationProvider: "firebase", transactionalEmailProvider: env.RESEND_API_KEY && env.EMAIL_FROM ? "resend" : "sender_address_required", paused: false, nsgMfaRequired: false, hierarchyApprovalEnabled: false, sessionDays: { farmer: 365, customer: 365, official: 7 }, failedLoginLimit: 5, lockoutMinutes: 15 } });
   }
   if (match.group === "nsg" && resource === "system-health" && method === "GET") {
     const db = await env.DB.prepare("SELECT 1 AS ok").first();
