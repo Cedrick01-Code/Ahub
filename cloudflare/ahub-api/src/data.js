@@ -90,6 +90,8 @@ function announcementVisibleTo(user,row){
  return true;
 }
 const routes=[
+ [/^\\/api\\/operations\\/weather\\/agriculture$/,"weather_agriculture",["farmer"]],
+ [/^\\/api\\/operations\\/weather\\/history$/,"weather_history",["farmer"]],
  [/^\/api\/(production-units)(?:\/([^/]+))?(?:\/(activities|crop-monitoring|livestock-health|livestock-population|harvest|animal-production|expenses))?$/,"production_units",["farmer"]],
  [/^\/api\/operations\/(plots|products|orders|favorites|issues|vet-visits|problems|visits|tasks|announcements|notifications|push-subscriptions|assistant|weather|dashboard)(?:\/([^/]+))?(?:\/(activities|messages|status|arrangement|soldout|read|unread|publish|archive|acknowledge|seen|acks|complete|snooze|review|history))?$/,"operations",["farmer","customer","sector","district","province","rab"]],
  [/^\/api\/(veterinary\/cases|audit-events)(?:\/([^/]+))?$/,"governance",["farmer","sector","district","province","rab","nsg"]],
@@ -441,6 +443,45 @@ export async function handleData(request,env,user,path){
  }
 
 
+ if(match.group==="weather_agriculture"){
+  if(user.portal!=="farmer")return fail("Agriculture weather is available in the Farmer Portal only.",403);
+  if(!env.WEATHERAPI_KEY)return fail("WeatherAPI is not configured on the AHub Worker.",503);
+  const lat=Number(url.searchParams.get("lat")),lon=Number(url.searchParams.get("lon"));
+  if(!Number.isFinite(lat)||lat < -90||lat > 90||!Number.isFinite(lon)||lon < -180||lon > 180)return fail("Enter valid field latitude and longitude coordinates.");
+  const crop=String(url.searchParams.get("crop")||"maize").toLowerCase();
+  const crops=new Set(["wheat","barley","maize","corn","soybean","potato","rice","cotton","tomato","sunflower","grape","none"]);
+  if(!crops.has(crop))return fail("Choose a supported crop type.");
+  const days=Number(url.searchParams.get("days")||7);
+  if(!Number.isInteger(days)||days<1||days>14)return fail("Forecast days must be between 1 and 14.");
+  const seasonStart=String(url.searchParams.get("season_start")||"");
+  if(seasonStart&&!/^\d{4}-\d{2}-\d{2}$/.test(seasonStart))return fail("Season start must use YYYY-MM-DD.");
+  if(seasonStart){const parsed=new Date(seasonStart+"T00:00:00Z"),today=new Date();today.setUTCHours(0,0,0,0);const age=(today.getTime()-parsed.getTime())/86400000;if(!Number.isFinite(parsed.getTime())||age<1||age>366)return fail("Season start must be within the previous 366 days and before today.");}
+  const params=new URLSearchParams({key:env.WEATHERAPI_KEY,q:lat+","+lon,days:String(days),crop});
+  if(seasonStart)params.set("season_start",seasonStart);
+  const upstream=await fetch("https://api.weatherapi.com/v1/agriculture.json?"+params.toString());
+  const result=await upstream.json().catch(()=>({}));
+  if(!upstream.ok||result.error){const code=result.error?.code;if(code===2009)return fail("WeatherAPI Agriculture requires a Business plan or above. Upgrade the WeatherAPI subscription to enable these indicators.",402);if(code===1002)return fail("The WeatherAPI key is invalid. Replace the WEATHERAPI_KEY Worker secret.",503);return fail(result.error?.message||"Agriculture weather is temporarily unavailable.",502);}
+  return json({data:result,source:"WeatherAPI"});
+ }
+ if(match.group==="weather_history"){
+  if(user.portal!=="farmer")return fail("Historical weather is available in the Farmer Portal only.",403);
+  if(!env.WEATHERAPI_KEY)return fail("WeatherAPI is not configured on the AHub Worker.",503);
+  const lat=Number(url.searchParams.get("lat")),lon=Number(url.searchParams.get("lon"));
+  if(!Number.isFinite(lat)||lat < -90||lat > 90||!Number.isFinite(lon)||lon < -180||lon > 180)return fail("Enter valid field GPS coordinates.");
+  const start=String(url.searchParams.get("start")||""),end=String(url.searchParams.get("end")||"");
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end))return fail("Choose a valid historical start and end date.");
+  const from=new Date(start+"T00:00:00Z"),to=new Date(end+"T00:00:00Z"),today=new Date();today.setUTCHours(0,0,0,0);
+  const span=(to.getTime()-from.getTime())/86400000;
+  if(!Number.isFinite(from.getTime())||!Number.isFinite(to.getTime())||start<"2010-01-01"||span<0||span>365||to>=today)return fail("Choose a date range from 2010-01-01 through yesterday, no longer than 366 days.");
+  const params=new URLSearchParams({key:env.WEATHERAPI_KEY,q:lat+","+lon,dt:start,end_dt:end});
+  const upstream=await fetch("https://api.weatherapi.com/v1/history.json?"+params.toString());
+  const result=await upstream.json().catch(()=>({}));
+  if(!upstream.ok||result.error){const code=result.error?.code;if(code===2009)return fail("This historical date range is not included in your WeatherAPI subscription. Full history back to 2010 requires Business or Enterprise access.",402);if(code===1002)return fail("The WeatherAPI key is invalid. Replace the WEATHERAPI_KEY Worker secret.",503);return fail(result.error?.message||"Historical weather is temporarily unavailable.",502);}
+  const forecastdays=result.forecast?.forecastday||[];
+  const daily=forecastdays.map(item=>({date:item.date,maxtemp_c:item.day?.maxtemp_c,mintemp_c:item.day?.mintemp_c,avgtemp_c:item.day?.avgtemp_c,totalprecip_mm:item.day?.totalprecip_mm,avghumidity:item.day?.avghumidity}));
+  const summary={days:daily.length,rain_mm:daily.reduce((sum,x)=>sum+(Number(x.totalprecip_mm)||0),0),average_temp_c:daily.length?daily.reduce((sum,x)=>sum+(Number(x.avgtemp_c)||0),0)/daily.length:null};
+  return json({data:{location:result.location,summary,daily},source:"WeatherAPI"});
+ }
  if(match.group==="operations"&&resource==="dashboard"&&method==="GET"){
   if(user.portal==="farmer"){
    const [units,products,orders,tasks,notifications]=await Promise.all([
