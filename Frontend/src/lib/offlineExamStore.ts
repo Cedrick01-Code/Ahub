@@ -129,3 +129,21 @@ export async function clearOfflineExamAuthToken() {
     })
   } finally { db.close() }
 }
+
+export async function encryptOfflinePayload(payload: Record<string, unknown>) {
+  const db = await openDb()
+  try {
+    const key = await getDeviceKey(db)
+    const iv = crypto.getRandomValues(new Uint8Array(12))
+    const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(payload)))
+    return { cipher: toBase64(new Uint8Array(encrypted)), iv: toBase64(iv) }
+  } finally { db.close() }
+}
+export async function decryptOfflinePayload(cipher: string, ivValue: string) {
+  const db = await openDb()
+  try {
+    const key = await getDeviceKey(db)
+    const decrypted = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromBase64(ivValue) }, key, fromBase64(cipher))
+    return JSON.parse(new TextDecoder().decode(decrypted)) as Record<string, unknown>
+  } finally { db.close() }
+}
