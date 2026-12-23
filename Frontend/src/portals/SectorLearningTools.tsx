@@ -568,8 +568,8 @@ export function SectorLearningTools({
                 const source = studySources.find((item) => item.id === id)
                 if (!source) return
                 const text = (source.indicativeContents || []).flatMap((folder) =>
-                  (folder.notes || []).map((note) => `[${folder.title}] ${note.title}\\n${note.content}`),
-                ).join("\\n\\n")
+                  (folder.notes || []).map((note) => `[${folder.title}] ${note.title}\n${note.content}`),
+                ).join("\n\n")
                 setNotes(text)
                 if (!examTitle.trim()) setExamTitle(source.title)
               }}>
