@@ -4593,7 +4593,6 @@ function GlobalWorkspaceSearch({
         keywords: "announcement news update bulletin alert notice",
       },
       {
-      {
         id: "rab-course-review",
         pageId: "rab-course-review",
         title: "National Course Audit & Approval Desk",
