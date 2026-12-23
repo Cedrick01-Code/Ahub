@@ -561,10 +561,17 @@ export async function handleData(request,env,user,path){
 
  if(match.group==="operations"&&resource==="products"){
   if(method==="GET"){
-   const mine=user.portal==="farmer";
-   const rows=mine
-    ? await env.DB.prepare("SELECT p.*,u.full_name AS farmer_name,u.sector,u.district,u.province,0 AS is_favorite FROM products p JOIN users u ON u.id=p.farmer_id WHERE p.farmer_id=? AND p.status!='deleted' ORDER BY p.created_at DESC LIMIT 200").bind(user.id).all()
-    : await env.DB.prepare("SELECT p.*,u.full_name AS farmer_name,u.sector,u.district,u.province,EXISTS(SELECT 1 FROM favorites f WHERE f.customer_id=? AND f.product_id=p.id) AS is_favorite FROM products p JOIN users u ON u.id=p.farmer_id WHERE p.status IN ('active','available') ORDER BY p.created_at DESC LIMIT 200").bind(user.id).all();
+   const mine=user.portal==="farmer",filters=mine?["p.farmer_id=?","p.status!='deleted'"]:["p.status IN ('active','available')"],params=mine?[user.id]:[];
+   if(!mine){
+    const q=String(url.searchParams.get("q")||"").trim(),sector=String(url.searchParams.get("sector")||"").trim(),district=String(url.searchParams.get("district")||"").trim(),enterprise=String(url.searchParams.get("enterprise")||"").trim();
+    if(q){filters.push("(p.title LIKE ? OR p.description LIKE ? OR p.category LIKE ?)");params.push("%"+q+"%","%"+q+"%","%"+q+"%");}
+    if(sector){filters.push("u.sector=?");params.push(sector);}
+    if(district){filters.push("u.district=?");params.push(district);}
+    if(enterprise){filters.push("json_extract(p.metadata_json,'$.enterprise') LIKE ?");params.push("%"+enterprise+"%");}
+   }
+   const favoriteExpr=mine?"0 AS is_favorite":"EXISTS(SELECT 1 FROM favorites f WHERE f.customer_id=? AND f.product_id=p.id) AS is_favorite";
+   const query="SELECT p.*,u.full_name AS farmer_name,u.sector,u.district,u.province,"+favoriteExpr+" FROM products p JOIN users u ON u.id=p.farmer_id WHERE "+filters.join(" AND ")+" ORDER BY p.created_at DESC LIMIT 200";
+   const rows=await env.DB.prepare(query).bind(...(mine?params:[user.id,...params])).all();
    const items=(rows.results||[]).map(x=>{
     const meta=parse(x.metadata_json),images=Array.isArray(meta.images)?meta.images:[];
     const attributes=typeof meta.attributes==="string"?parse(meta.attributes):meta.attributes||{};
