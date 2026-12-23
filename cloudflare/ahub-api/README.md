@@ -2,6 +2,13 @@
 
 This is the Cloudflare Workers API for AHub. The React frontend is configured to call this Worker, while Firebase Hosting serves the frontend.
 
+## Latest production deployment
+
+- Worker `ahub-api` was uploaded successfully on 2026-12-23 from the tested main-branch bundle.
+- Cloudflare deployment ID: `5ac3e79d38af4d07b1d99350fe074f6c`.
+- Existing Worker secret bindings were preserved during upload.
+- The frontend was deployed to Firebase Hosting after the portal and WeatherAPI changes. The marketplace response-contract change is Worker-only.
+
 ## Connected production resources
 
 - Worker: `ahub-api`
