@@ -1,5 +1,6 @@
 export type OfflineExamDraft = {
   attemptId: string
+  userId?: string
   examId: string
   deadlineAt: string
   questions: Array<{ _id: string; prompt: string; options?: string[]; type?: string; marks?: number; items?: string[]; leftItems?: string[] }>
@@ -95,7 +96,7 @@ export async function deleteOfflineExam(attemptId: string) {
     })
   } finally { db.close() }
 }
-export async function getActiveOfflineExam() {
+export async function getActiveOfflineExam(userId?: string) {
   const db = await openDb()
   try {
     const values = await new Promise<StoredExam[]>((resolve, reject) => {
@@ -103,16 +104,16 @@ export async function getActiveOfflineExam() {
       request.onsuccess = () => resolve(request.result || [])
       request.onerror = () => reject(request.error)
     })
-    const active = values.filter((item) => item.status === "active").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    const active = values.filter((item) => item.status === "active" && (!userId || item.userId === userId)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     return active[0] ? await decryptExam(db, active[0]) : undefined
   } finally { db.close() }
 }
-export async function saveOfflineExamAuthToken(token: string, apiBase?: string) {
+export async function saveOfflineExamAuthToken(token: string, apiBase?: string, userId?: string) {
   const db = await openDb()
   try {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(AUTH_STORE, "readwrite")
-      tx.objectStore(AUTH_STORE).put({ id: "session", token, apiBase, updatedAt: new Date().toISOString() })
+      tx.objectStore(AUTH_STORE).put({ id: "session", token, apiBase, userId, updatedAt: new Date().toISOString() })
       tx.oncomplete = () => resolve()
       tx.onerror = () => reject(tx.error)
     })
