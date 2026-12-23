@@ -3,7 +3,7 @@ export type OfflineExamDraft = {
   examId: string
   deadlineAt: string
   questions: Array<{ _id: string; prompt: string; options?: string[]; type?: string; marks?: number }>
-  answers: Record<string, string>
+  answers: Record<string, string | string[] | Record<string, string>>
   updatedAt: string
   status: "active" | "submitted" | "syncing"
 }
