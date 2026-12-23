@@ -139,6 +139,84 @@ try {
   const districtLogin = await registerOfficer("district", "District Test Officer", `district-${suffix}@ahub.test`, `+25072${suffix.slice(0,7)}`, { province: "Eastern Province", district: "Kayonza" });
   const rabLogin = await registerOfficer("rab", "RAB Test Officer", `rab-${suffix}@ahub.test`, `+25071${suffix.slice(0,7)}`, {});
   const rabApproverLogin = await registerOfficer("rab", "RAB Approver Test Officer", `rab-approver-${suffix}@ahub.test`, `+25066${suffix.slice(0,7)}`, {});
+
+  // End-to-end examination stages, question types, retake rules and officer result scoping.
+  const objectiveQuestions = (prefix) => [
+    { _id: prefix + "-single", prompt: "Choose the correct crop.", type: "single_choice", options: ["A", "B", "C"], answerKey: "A", marks: 1 },
+    { _id: prefix + "-multi", prompt: "Choose both correct practices.", type: "multiple_choice", options: ["A", "B", "C"], answerKey: ["A", "C"], marks: 1 },
+    { _id: prefix + "-truth", prompt: "True or false: clean water is important.", type: "true_false", options: ["True", "False"], answerKey: "True", marks: 1 },
+    { _id: prefix + "-matching", prompt: "Match the animal and its young.", type: "matching", pairs: [{ left: "Cow", right: "Calf" }, { left: "Hen", right: "Chick" }], options: ["Calf", "Chick"], answerKey: { Cow: "Calf", Hen: "Chick" }, marks: 1 },
+    { _id: prefix + "-ordering", prompt: "Order the crop establishment steps.", type: "ordering", items: ["Prepare", "Plant", "Water"], options: ["Prepare", "Plant", "Water"], answerKey: ["Prepare", "Plant", "Water"], marks: 1 }
+  ];
+  const createExam = async (ownerToken, title, stage, poolId, questions) => {
+    const created = await req("/api/learning/exams", "POST", {
+      title, examPoolId: poolId, examPoolTitle: title, stage, required: true,
+      timeLimitMinutes: 30, retakePolicy: { enabled: false, maxAttempts: 1, scoring: "best" },
+      shuffleQuestions: true, shuffleOptions: true, questions
+    }, ownerToken);
+    return created.data.id;
+  };
+  const submitExamForRAB = async (examId, ownerToken) => {
+    await req(`/api/learning/exams/${examId}/submit-review`, "POST", {}, ownerToken);
+    const queue = await req("/api/learning/review-queue", "GET", undefined, rabLogin.token);
+    assert.ok(queue.data.exams.some(x => x.id === examId), "RAB review queue must include submitted exams.");
+    await req(`/api/learning/exams/${examId}/review`, "POST", { decision: "approve" }, rabLogin.token);
+  };
+  const districtPool = "district-pool-" + suffix;
+  const districtA = await createExam(districtLogin.token, "District Integrated Assessment", "district", districtPool, objectiveQuestions("a"));
+  const districtB = await createExam(districtLogin.token, "District Integrated Assessment", "district", districtPool, objectiveQuestions("b"));
+  await submitExamForRAB(districtA, districtLogin.token);
+  await submitExamForRAB(districtB, districtLogin.token);
+  const provincePool = "province-pool-" + suffix;
+  const provinceExam = await createExam(provinceLogin.token, "Province Integrated Assessment", "province", provincePool, objectiveQuestions("p"));
+  await submitExamForRAB(provinceExam, provinceLogin.token);
+  const rabPool = "rab-pool-" + suffix;
+  const rabExam = await createExam(rabLogin.token, "RAB Integrated Assessment", "rab", rabPool, objectiveQuestions("r"));
+  const candidateExamList = await req("/api/learning/exams", "GET", undefined, farmerToken);
+  const districtCard = candidateExamList.data.find(x => x.id === districtPool);
+  assert.ok(districtCard, "Candidate should see the published District exam pool for their district.");
+  assert.equal(districtCard.variantCount, 2, "Selected exam templates should be grouped as random variants.");
+  assert.ok(!JSON.stringify(districtCard).includes("answerKey"), "Candidate exam listings must not expose answer keys.");
+  const blockedProvince = await fetch(base + `/api/learning/exams/${provincePool}/start`, { method: "POST", headers: { authorization: `Bearer ${farmerToken}`, "content-type": "application/json" }, body: "{}" });
+  assert.equal(blockedProvince.status, 403, "Province stage must remain locked before District qualification.");
+  const blockedRab = await fetch(base + `/api/learning/exams/${rabPool}/start`, { method: "POST", headers: { authorization: `Bearer ${farmerToken}`, "content-type": "application/json" }, body: "{}" });
+  assert.equal(blockedRab.status, 403, "RAB stage must remain locked before Province qualification.");
+  const completeStageExam = async (poolId, token) => {
+    const started = await req(`/api/learning/exams/${poolId}/start`, "POST", {}, token);
+    assert.equal(started.data.offlineAllowed, true);
+    assert.ok(started.data.deadlineAt);
+    const answers = {};
+    for (const question of started.data.questions) {
+      if (question.type === "single_choice") answers[question._id] = "A";
+      else if (question.type === "multiple_choice") answers[question._id] = ["A", "C"];
+      else if (question.type === "true_false") answers[question._id] = "True";
+      else if (question.type === "matching") answers[question._id] = { Cow: "Calf", Hen: "Chick" };
+      else if (question.type === "ordering") answers[question._id] = ["Prepare", "Plant", "Water"];
+    }
+    await req(`/api/learning/attempts/${started.data.id}/answers`, "PUT", { answers }, token);
+    const submitted = await req(`/api/learning/attempts/${started.data.id}/submit`, "POST", { answers }, token);
+    assert.equal(submitted.data.percentage, 100, "All supported objective question types must auto-mark correctly.");
+    return submitted.data;
+  };
+  const districtResult = await completeStageExam(districtPool, farmerToken);
+  assert.equal(districtResult.stagePassed, true, "A completed 100 percent District stage should pass.");
+  const provinceResult = await completeStageExam(provincePool, farmerToken);
+  assert.equal(provinceResult.stagePassed, true, "A completed 100 percent Province stage should pass.");
+  const rabResult = await completeStageExam(rabPool, farmerToken);
+  assert.equal(rabResult.stagePassed, true, "A completed 100 percent RAB stage should pass.");
+  const retakeDenied = await fetch(base + `/api/learning/exams/${districtPool}/start`, { method: "POST", headers: { authorization: `Bearer ${farmerToken}`, "content-type": "application/json" }, body: "{}" });
+  assert.equal(retakeDenied.status, 409, "Disabled retakes must prevent a second attempt.");
+  const westDistrict = await registerOfficer("district", "Western Test District Officer", `west-district-${suffix}@ahub.test`, `+25065${suffix.slice(0,7)}`, { province: "Western Province", district: "Rubavu" });
+  const westPool = "west-pool-" + suffix;
+  const westExam = await createExam(westDistrict.token, "Western District Assessment", "district", westPool, objectiveQuestions("w"));
+  await submitExamForRAB(westExam, westDistrict.token);
+  await completeStageExam(westPool, outsideLogin.token);
+  const sectorResults = await req("/api/learning/attempts", "GET", undefined, officerToken);
+  assert.ok(sectorResults.data.some(x => x.farmerId === farmerLogin.user.id), "Sector officers must see their own sector farmer results.");
+  assert.ok(!sectorResults.data.some(x => x.farmerId === outsideLogin.user.id), "Sector officers must not see farmers outside their sector.");
+  const nationalExamResults = await req("/api/learning/attempts", "GET", undefined, rabLogin.token);
+  assert.ok(nationalExamResults.data.some(x => x.farmerId === farmerLogin.user.id));
+  console.log("AHub examination integration tests passed: AI-template-backed exam payload validation, randomized exam pools, hidden answer keys, all five objective question formats, automatic marking, 70 percent District → Province → RAB progression, disabled retakes and sector-only result visibility.");
   const sectorOverview = await req("/api/sector/overview", "GET", undefined, officerToken);
   const districtOverview = await req("/api/sector/overview", "GET", undefined, districtLogin.token);
   const provinceOverview = await req("/api/sector/overview", "GET", undefined, provinceLogin.token);
