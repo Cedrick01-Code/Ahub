@@ -1,4 +1,5 @@
 import { FarmerProductionDashboard } from "../portals/FarmerProductionDashboard"
+import { AgricultureWeatherPanel } from "../portals/AgricultureWeatherPanel"
 import { FarmerCourses } from "../portals/FarmerCourses"
 import { FarmerLearning } from "../portals/FarmerLearning"
 import { AIChat } from "../components/AIChat"
@@ -286,6 +287,7 @@ export function FarmerWeatherPage() {
           )}
         </div>
       )}
+      <AgricultureWeatherPanel />
     </FullPageLayout>
   )
 }
