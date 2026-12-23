@@ -282,6 +282,10 @@ export function FarmerLearning({ role, announce }: LearningProps) {
       try {
         await syncLearningOutbox()
         setOutbox(await readLearningOutbox())
+        if (role === "farmer") {
+          const result = await learningApi<{ data: LearningExamAttempt[] }>("/attempts")
+          setExamAttempts(result.data || [])
+        }
       } catch {
         /* IndexedDB may be disabled in private browsing. */
       }
@@ -289,7 +293,7 @@ export function FarmerLearning({ role, announce }: LearningProps) {
     void refresh()
     window.addEventListener("online", refresh)
     return () => window.removeEventListener("online", refresh)
-  }, [])
+  }, [role])
 
   const submitAssignment = (id: string) => {
     const response = responses[id]?.trim() || ""
