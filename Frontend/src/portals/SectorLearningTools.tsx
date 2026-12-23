@@ -58,6 +58,7 @@ type ExamRow = {
   status: string
   stage?: string
   questionCount?: number
+  reviewNote?: string
 }
 type ExamTemplate = { id: string; title: string; description?: string; questions: Array<Record<string, unknown>> }
 
@@ -760,7 +761,24 @@ export function SectorLearningTools({
             <div className="mt-6 border-t border-slate-100 pt-4">
               <h3 className="text-sm font-bold text-slate-900">Examinations managed at this stage</h3>
               <div className="mt-2 space-y-2">
-                {exams.map((exam) => <div key={exam._id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 p-3 text-xs"><span className="font-semibold text-slate-800">{exam.title}</span><span className="text-slate-500">{String(exam.stage || role).toUpperCase()} · {exam.questionCount || 0} questions · {exam.status}</span></div>)}
+                {exams.map((exam) => (
+                  <div key={exam._id} className="rounded-xl bg-slate-50 p-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-800">{exam.title}</span>
+                      <span className="text-slate-500">{String(exam.stage || role).toUpperCase()} · {exam.questionCount || 0} questions · {exam.status}</span>
+                    </div>
+                    {exam.reviewNote && <p className="mt-2 rounded-lg bg-amber-50 p-2 text-amber-900">RAB feedback: {exam.reviewNote}</p>}
+                    {exam.status === "draft" && role !== "rab" && (
+                      <button type="button" className="mt-2 rounded-lg bg-emerald-700 px-3 py-2 font-bold text-white" onClick={async () => {
+                        try {
+                          await learningApi(`/exams/${exam._id}/submit-review`, "POST", {})
+                          announce("Examination resubmitted to RAB for review.")
+                          await refresh()
+                        } catch (error) { announce(error instanceof Error ? error.message : "Could not submit examination for review.") }
+                      }}>Submit to RAB review</button>
+                    )}
+                  </div>
+                ))}
               </div>
             </div>
           )}
