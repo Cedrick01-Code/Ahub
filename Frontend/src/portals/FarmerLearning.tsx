@@ -827,6 +827,7 @@ export function FarmerLearning({ role, announce }: LearningProps) {
                   Attempt active · server deadline{" "}
                   {new Date(activeExam.deadlineAt).toLocaleTimeString()}
                 </p>
+                <p className="mt-1 text-xs text-emerald-800">Answers are encrypted on this device and synchronize for automatic marking when the connection returns. Leaving this examination submits it.</p>
                 {activeExam.questions.map((q, index) => (
                   <div
                     key={q._id}
@@ -888,12 +889,10 @@ export function FarmerLearning({ role, announce }: LearningProps) {
                     )}
                   </div>
                 ))}
-                <button
-                  onClick={() => void submitExam()}
-                  className="mt-4 rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white"
-                >
-                  Submit attempt
-                </button>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button type="button" onClick={() => void submitExam()} className="rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white">Submit attempt</button>
+                  <button type="button" onClick={() => void submitExam()} className="rounded-lg border border-rose-300 bg-rose-50 px-4 py-2 font-semibold text-rose-800">Close & submit</button>
+                </div>
               </div>
             ) : (
               exams.map((exam) => (
