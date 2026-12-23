@@ -21,6 +21,7 @@ export const learningApi = async <T,>(
         ...(key ? { "Idempotency-Key": key } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
+      keepalive: method === "POST" && /\/submit$/.test(path),
     })
   } catch (error) {
     const canQueue =
