@@ -65,12 +65,16 @@ function openWorkerDb(name, version, stores) {
 }
 async function syncQueuedLearningRequests() {
   const authDb = await openWorkerDb("ahub-offline-exams", 3, [["attempts", "attemptId"], ["auth", "id"], ["crypto", "id"]]);
-  const token = await new Promise((resolve, reject) => {
-    const request = authDb.transaction("auth", "readonly").objectStore("auth").get("session");
-    request.onsuccess = () => resolve(request.result?.token || "");
-    request.onerror = () => reject(request.error);
+  const sessionData = await new Promise((resolve, reject) => {
+    const tx = authDb.transaction(["auth", "crypto"], "readonly");
+    const tokenRequest = tx.objectStore("auth").get("session");
+    const keyRequest = tx.objectStore("crypto").get("exam-answer-key");
+    tx.oncomplete = () => resolve({ token: tokenRequest.result?.token || "", key: keyRequest.result?.key });
+    tx.onerror = () => reject(tx.error);
   });
   authDb.close();
+  const token = sessionData.token;
+  const deviceKey = sessionData.key;
   if (!token) return;
   const queueDb = await openWorkerDb("ahub-learning-outbox", 1, [["requests", "key"]]);
   const items = await new Promise((resolve, reject) => {
@@ -81,10 +85,17 @@ async function syncQueuedLearningRequests() {
   for (const item of items.sort((a, b) => a.capturedAt.localeCompare(b.capturedAt))) {
     if (item.status === "sent") continue;
     try {
+      let requestBody = item.body || {};
+      if (item.bodyCipher && item.bodyIv) {
+        if (!deviceKey) throw new Error("Offline exam encryption key is unavailable on this device.");
+        const decode = (value) => Uint8Array.from(atob(value), (character) => character.charCodeAt(0));
+        const decrypted = await crypto.subtle.decrypt({ name: "AES-GCM", iv: decode(item.bodyIv) }, deviceKey, decode(item.bodyCipher));
+        requestBody = JSON.parse(new TextDecoder().decode(decrypted));
+      }
       const response = await fetch(API_BASE + "/api/learning" + item.path, {
         method: item.method,
         headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": item.key },
-        body: JSON.stringify(item.body),
+        body: JSON.stringify(requestBody),
       });
       const responseBody = await response.json().catch(() => ({}));
       if (!response.ok) {
