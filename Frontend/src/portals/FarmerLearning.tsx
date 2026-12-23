@@ -378,12 +378,15 @@ export function FarmerLearning({ role, announce }: LearningProps) {
         data: {
           id: string
           questions: LearningExam["questions"]
+          answers?: Record<string, string | string[] | Record<string, string>>
           deadlineAt: string
         }
       }>(`/exams/${exam._id}/start`, "POST", {})
       setActiveExam(result.data)
+      const restoredAnswers = result.data.answers || {}
+      setExamAnswers(restoredAnswers)
       try {
-        await saveOfflineExam({ attemptId: result.data.id, examId: exam._id, questions: result.data.questions || [], deadlineAt: result.data.deadlineAt, answers: {}, updatedAt: new Date().toISOString(), status: "active" })
+        await saveOfflineExam({ attemptId: result.data.id, examId: exam._id, questions: result.data.questions || [], deadlineAt: result.data.deadlineAt, answers: restoredAnswers, updatedAt: new Date().toISOString(), status: "active" })
       } catch {
         announce("Exam started, but this browser could not enable encrypted offline storage. Keep the connection active while answering.")
       }
