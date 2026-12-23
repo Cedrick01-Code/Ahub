@@ -1,6 +1,6 @@
 import React, { useState } from "react"
 import { Outlet, useLocation, useNavigate, Link } from "react-router-dom"
-import { ShoppingBag, MessageSquare, Search, LogOut, Bell, User, ChevronDown } from "lucide-react"
+import { ShoppingBag, MessageSquare, Search, LogOut } from "lucide-react"
 import { NotificationBell } from "./NotificationBell"
 import { PushNotificationControl, removePushSubscriptionOnLogout } from "./PushNotificationControl"
 import { API_BASE_URL } from "../lib/apiBase"
@@ -49,17 +49,13 @@ function CustomerLayoutContent() {
             </div>
 
             <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2 border-t border-white/15 pt-4">
-              <div className="col-span-2 flex min-w-0 items-center justify-between gap-2 sm:col-span-1 sm:justify-start">
-                <div className="flex min-w-0 items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-2">
-                  <Bell size={17} className="shrink-0 text-[#C6F52D]" />
+              <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-3 sm:col-span-1">
+                <div className="flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-2">
                   <span className="text-xs font-semibold">Notifications</span>
                   <NotificationBell />
                 </div>
                 <div className="min-w-0"><PushNotificationControl /></div>
               </div>
-              <button type="button" onClick={() => navigate("/get-started")} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white hover:bg-white/20">
-                <User size={16} /> Switch role
-              </button>
               <button type="button" onClick={signOut} disabled={signingOut} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-white px-3 py-2 text-xs font-extrabold text-rose-700 shadow-sm hover:bg-rose-50 disabled:opacity-60">
                 <LogOut size={16} /> {signingOut ? "Signing out…" : "Sign out"}
               </button>
