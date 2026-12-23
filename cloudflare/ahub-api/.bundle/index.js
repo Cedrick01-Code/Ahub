@@ -4400,7 +4400,7 @@ var parse3 = /* @__PURE__ */ __name((s) => {
   }
 }, "parse");
 async function sendWorkflowEmail(env, db, userId, subject, message2) {
-  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) return;
+  if (env.EMAILS_ENABLED !== "true" || !env.RESEND_API_KEY || !env.EMAIL_FROM) return;
   const recipient = await db.prepare("SELECT email,full_name FROM users WHERE id=?").bind(userId).first();
   if (!recipient?.email) return;
   try {
