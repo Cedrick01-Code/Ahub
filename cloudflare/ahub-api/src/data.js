@@ -328,7 +328,7 @@ export async function handleData(request,env,user,path){
   const rows=await env.DB.prepare("SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 500").all();return json({data:rows.results||[]});
  }
  if(match.group==="nsg"&&resource==="authentication"&&method==="GET"){
-  return json({data:{emailMfaEnabled:env.EMAIL_MFA_ENABLED==="true"&&!!env.RESEND_API_KEY&&!!env.EMAIL_FROM,provider:"resend",nsgMfaRequired:false,sessionDays:7,failedLoginLimit:5,lockoutMinutes:15}});
+  return json({data:{emailMfaEnabled:false,emailVerificationEnabled:false,paused:true,provider:null,nsgMfaRequired:false,sessionDays:{farmer:365,customer:365,official:7},failedLoginLimit:5,lockoutMinutes:15}});
  }
  if(match.group==="nsg"&&resource==="system-health"&&method==="GET"){
   const db=await env.DB.prepare("SELECT 1 AS ok").first();const users=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();return json({data:{worker:"online",database:db?.ok===1?"connected":"disconnected",users:users?.n||0,checkedAt:stamp()}});
