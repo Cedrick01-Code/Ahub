@@ -146,7 +146,28 @@ export function CustomerMessagesPage() {
         </div>
       </div>
 
-      {showNew && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4" onClick={()=>setShowNew(false)}><div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl" onClick={(e)=>e.stopPropagation()}><h3 className="text-lg font-extrabold text-slate-900">Start a farmer chat</h3><p className="mt-1 text-sm text-slate-500">Choose an available AHub contact.</p><select className={input+" mt-4"} value={newContact} onChange={(e)=>setNewContact(e.target.value)}><option value="">Select farmer</option>{contacts.filter((c:any)=>String(c.portal||"").toLowerCase()==="farmer").map((c:any)=><option key={c._id || c.id} value={c._id || c.id}>{c.fullName || c.name || "Farmer"}{c.sector ? " · "+c.sector : ""}{c.district ? " · "+c.district : ""}</option>)}</select>{contacts.filter((c:any)=>String(c.portal||"").toLowerCase()==="farmer").length===0 && <p className="mt-2 text-xs text-slate-500">No farmer contacts are currently available.</p>}<div className="mt-5 flex justify-end gap-2"><button type="button" onClick={()=>setShowNew(false)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold">Cancel</button><button type="button" disabled={!newContact} onClick={()=>void startConversation()} className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Start chat</button></div></div></div>}
+      {showNew && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-3" onClick={()=>setShowNew(false)}>
+        <div className="flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" onClick={(e)=>e.stopPropagation()}>
+          <div className="border-b border-slate-100 p-5"><h3 className="text-lg font-extrabold text-slate-900">Find a farmer</h3><p className="mt-1 text-sm text-slate-500">Choose a district and sector, then search farmers by their preferred display name.</p></div>
+          <div className="grid grid-cols-1 gap-3 border-b border-slate-100 p-4 sm:grid-cols-2">
+            <label className="text-xs font-bold text-slate-700">District<select className={input+" mt-1"} value={farmerDistrict} onChange={(e)=>{setFarmerDistrict(e.target.value);setFarmerSector("");setNewContact("")}}><option value="">All districts</option>{districts.map((district)=><option key={district} value={district}>{district}</option>)}</select></label>
+            <label className="text-xs font-bold text-slate-700">Sector<select className={input+" mt-1"} value={farmerSector} onChange={(e)=>{setFarmerSector(e.target.value);setNewContact("")}}><option value="">All sectors</option>{sectors.map((sector)=><option key={sector} value={sector}>{sector}</option>)}</select></label>
+            <label className="relative sm:col-span-2"><span className="mb-1 block text-xs font-bold text-slate-700">Search farmer</span><Search className="absolute left-3 top-10 h-4 w-4 text-slate-400"/><input className={input+" pl-9"} value={farmerSearch} onChange={(e)=>setFarmerSearch(e.target.value)} placeholder="Type a farmer preferred name…"/></label>
+          </div>
+          <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-3">
+            {matchingFarmers.length ? matchingFarmers.map((farmer:any)=>{
+              const id=String(farmer._id || farmer.id || "")
+              const name=farmer.preferredName || farmer.fullName || farmer.name || "Farmer"
+              const place=[farmer.sector,farmer.district].filter(Boolean).join(" · ")
+              return <button key={id} type="button" onClick={()=>setNewContact(id)} className={"flex min-h-14 w-full items-center justify-between gap-3 rounded-xl border p-3 text-left transition "+(newContact===id?"border-emerald-500 bg-emerald-50":"border-transparent hover:bg-slate-50")}>
+                <span className="min-w-0"><span className="block truncate text-sm font-bold text-slate-900">{name}</span><span className="mt-0.5 block truncate text-xs text-slate-500">{place || farmer.province || "Location not provided"}</span></span>
+                <span className={"shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-bold "+(newContact===id?"bg-emerald-700 text-white":"bg-slate-100 text-slate-600")}>{newContact===id?"Selected":"Choose"}</span>
+              </button>
+            }) : <p className="p-6 text-center text-sm text-slate-500">{farmerContacts.length ? "No farmers match those filters. Try another district, sector or name." : "No active farmer profiles are available yet."}</p>}
+          </div>
+          <div className="flex items-center justify-between gap-3 border-t border-slate-100 p-4"><span className="text-xs text-slate-500">{matchingFarmers.length} farmer{matchingFarmers.length===1?"":"s"} found</span><div className="flex gap-2"><button type="button" onClick={()=>setShowNew(false)} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold">Cancel</button><button type="button" disabled={!newContact} onClick={()=>void startConversation()} className="rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">Start chat</button></div></div>
+        </div>
+      </div>}
     </section>
   )
 }
