@@ -33,7 +33,7 @@ function CustomerLayoutContent() {
   const visibleNavItems = navItems.filter((item) => item.label.toLowerCase().includes(navSearch.toLowerCase()))
 
   return (
-    <div className="portal-shell min-h-screen px-3 sm:px-6 py-3 sm:py-8 pb-24 sm:pb-8 text-slate-800">
+    <div className="portal-shell min-h-screen w-full max-w-full overflow-x-clip px-3 sm:px-6 py-3 sm:py-8 pb-24 sm:pb-8 text-slate-800">
       <div className="mx-auto max-w-7xl">
         <header className="portal-hero relative mb-5 rounded-2xl sm:rounded-[2rem] p-4 sm:p-8 text-white shadow-xl">
           <div className="flex flex-col gap-5">
@@ -48,15 +48,15 @@ function CustomerLayoutContent() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2 border-t border-white/15 pt-4">
-              <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-3 sm:col-span-1">
+            <div className="flex flex-col gap-3 border-t border-white/15 pt-4 sm:flex-row sm:flex-wrap sm:items-center">
+              <div className="flex min-w-0 flex-wrap items-center gap-3">
                 <div className="flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-3 py-2">
                   <span className="text-xs font-semibold">Notifications</span>
                   <NotificationBell />
                 </div>
                 <div className="min-w-0"><PushNotificationControl /></div>
               </div>
-              <button type="button" onClick={signOut} disabled={signingOut} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-white px-3 py-2 text-xs font-extrabold text-rose-700 shadow-sm hover:bg-rose-50 disabled:opacity-60">
+              <button type="button" onClick={signOut} disabled={signingOut} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-white px-3 py-2 text-xs font-extrabold text-rose-700 shadow-sm hover:bg-rose-50 disabled:opacity-60 sm:w-auto">
                 <LogOut size={16} /> {signingOut ? "Signing out…" : "Sign out"}
               </button>
             </div>
