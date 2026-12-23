@@ -139,6 +139,13 @@ export async function handleAuth(request, env, pathname) {
   }
 
 
+  if (env.ENVIRONMENT !== "test" && method === "POST" && [
+    "/api/auth/register", "/api/auth/activate", "/api/auth/email/verify",
+    "/api/auth/email/resend-verification", "/api/auth/password/forgot", "/api/auth/password/reset"
+  ].includes(pathname)) {
+    return bad("This legacy authentication endpoint is retired. Use Firebase Authentication from the AHub sign-in and registration screens.", 410);
+  }
+
   if (method === "POST" && pathname === "/api/auth/firebase/register") {
     const body = await jsonBody(request);
     if (!body) return bad("A valid JSON request body is required.");
@@ -263,7 +270,7 @@ export async function handleAuth(request, env, pathname) {
     if (!user) return bad("Invalid credentials or your account is not active.", 401);
     if (user.locked_until && new Date(user.locked_until).getTime() > Date.now()) return bad("This account is temporarily locked. Try again later.", 423);
     if (user.status !== "active") return bad("This account is not active yet. Please complete its approval process.", 403);
-    if (Number(user.email_verified || 0) !== 1) return bad("Verify your email using the Firebase verification link before signing in.", 403);
+    if (portal !== "nsg" && Number(user.email_verified || 0) !== 1) return bad("Verify your email using the Firebase verification link before signing in.", 403);
     if (!(await bcrypt.compare(password, user.password_hash))) {
       const attempts = Number(user.failed_login_attempts || 0) + 1;
       const lockedUntil = attempts >= 5 ? new Date(Date.now() + 15 * 60000).toISOString() : null;
