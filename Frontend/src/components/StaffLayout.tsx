@@ -77,7 +77,7 @@ const portalNavItems: Record<string, NavItem[]> = {
     { label: "Problems", path: "/district/problems", icon: CircleAlert },
     { label: "Weather", path: "/district/weather", icon: CloudSun },
     { label: "Rankings", path: "/district/rankings", icon: TrendingUp },
-    { label: "Learning", path: "/district/learning", icon: BookOpen },
+    { label: "Notes & Exams", path: "/district/learning", icon: BookOpen },
     {
       label: "Announcements",
       path: "/district/announcements",
@@ -100,7 +100,7 @@ const portalNavItems: Record<string, NavItem[]> = {
     { label: "Problems", path: "/province/problems", icon: CircleAlert },
     { label: "Weather", path: "/province/weather", icon: CloudSun },
     { label: "Rankings", path: "/province/rankings", icon: TrendingUp },
-    { label: "Learning", path: "/province/learning", icon: BookOpen },
+    { label: "Notes & Exams", path: "/province/learning", icon: BookOpen },
     { label: "Exam Results", path: "/province/exam-results", icon: BookOpen },
     {
       label: "Announcements",
@@ -123,7 +123,7 @@ const portalNavItems: Record<string, NavItem[]> = {
     { label: "Exam Results", path: "/rab/exam-results", icon: BookOpen },
     { label: "Announcements", path: "/rab/announcements", icon: Megaphone },
     { label: "Course Review", path: "/rab/course-review", icon: BookOpen },
-    { label: "Learning Desk", path: "/rab/learning", icon: BookOpen },
+    { label: "Exam Review Desk", path: "/rab/learning", icon: BookOpen },
     { label: "Account Requests", path: "/rab/account-requests", icon: Users },
   ],
   nsg: [
