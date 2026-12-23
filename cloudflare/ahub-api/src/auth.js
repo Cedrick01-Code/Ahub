@@ -182,7 +182,14 @@ export async function handleAuth(request, env, pathname) {
     let identity;try{identity=await verifyFirebaseIdentity(clean(body.idToken),env);}catch(error){return bad(error.message||"Firebase sign-in could not be verified.",401);}
     if(!identity.emailVerified)return bad("Verify your email address using the Firebase verification link, then sign in again.",403);
     const portal=clean(body.portal).toLowerCase();
-    const user=await env.DB.prepare("SELECT * FROM users WHERE firebase_uid=? AND lower(email)=lower(?) AND portal=? LIMIT 1").bind(identity.uid,identity.email,portal).first();
+    let user=await env.DB.prepare("SELECT * FROM users WHERE firebase_uid=? AND lower(email)=lower(?) AND portal=? LIMIT 1").bind(identity.uid,identity.email,portal).first();
+    if(!user){
+      const legacy=await env.DB.prepare("SELECT * FROM users WHERE lower(email)=lower(?) AND portal=? AND (firebase_uid IS NULL OR firebase_uid='') LIMIT 1").bind(identity.email,portal).first();
+      if(legacy){
+        await env.DB.prepare("UPDATE users SET firebase_uid=?,email_verified=1,updated_at=? WHERE id=? AND (firebase_uid IS NULL OR firebase_uid='')").bind(identity.uid,now(),legacy.id).run();
+        user={...legacy,firebase_uid:identity.uid,email_verified:1};
+      }
+    }
     if(!user)return bad("Your Firebase account is not linked to this AHub portal. Complete registration first.",404);
     if(user.status!=="active")return bad("This AHub account is not active.",403);
     if(user.locked_until&&new Date(user.locked_until).getTime()>Date.now())return bad("This account is temporarily locked. Try again later.",423);
