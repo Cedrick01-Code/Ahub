@@ -3,7 +3,7 @@ import { Eye, EyeOff } from "lucide-react"
 import { PORTAL_CONFIGS, PortalType } from "../shared"
 import { t } from "../lib/i18n.js"
 import { authApi, type AuthResult } from "../lib/authApi"
-import { exchangeFirebaseToken, firebaseResendVerification, firebaseSignIn, firebaseSignInWithGoogle } from "../lib/firebaseAuth"
+import { exchangeFirebaseToken, firebaseSignIn, firebaseSignInWithGoogle } from "../lib/firebaseAuth"
 import { PortalRegister } from "./PortalRegister"
 import { PublicRegister } from "./PublicRegister"
 import { PortalActivate } from "./PortalActivate"
@@ -26,7 +26,6 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
   const [password, setPassword] = useState("")
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
-  const [resendingVerification, setResendingVerification] = useState(false)
   const [error, setError] = useState("")
   const [challengeToken, setChallengeToken] = useState("")
   const [maskedEmail, setMaskedEmail] = useState("")
@@ -99,23 +98,6 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
     }
   }
 
-
-  const handleResendVerification = async () => {
-    setError("")
-    if (!contact.includes("@") || !password) {
-      setError("Enter your registered email and password first, then tap Resend verification email.")
-      return
-    }
-    setResendingVerification(true)
-    try {
-      const email = await firebaseResendVerification(contact, password)
-      setError("A new verification link has been requested for " + email + ". Check Inbox, Spam, and All Mail.")
-    } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : "Unable to resend the verification email.")
-    } finally {
-      setResendingVerification(false)
-    }
-  }
 
   const handleGoogleLogin = async () => {
     setError("")
@@ -273,7 +255,6 @@ export const PortalLogin: React.FC<PortalLoginProps> = ({
                 {loading ? "Authenticating..." : isSecurityAdmin ? "Open Security Workspace" : "Sign In"} →
               </button>
               <button className="back-link mt-3" type="button" onClick={() => onNavigate("/forgot-password")}>Forgot password?</button>
-              <button className="back-link mt-2" type="button" onClick={handleResendVerification} disabled={resendingVerification || loading}>{resendingVerification ? "Sending verification link..." : "Resend verification email"}</button>
             </form>
             <div className="my-4 flex items-center gap-3 text-xs text-slate-400" aria-hidden="true">
               <span className="h-px flex-1 bg-slate-200" />
