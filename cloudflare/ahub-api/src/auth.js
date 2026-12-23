@@ -165,7 +165,7 @@ export async function handleAuth(request, env, pathname) {
     if(phoneOwner)return bad("This phone number is already used by another AHub account.",409);
     const timestamp=now(),userId=byFirebase?.id||byEmail?.id||id();
     if(byFirebase||byEmail){
-      await env.DB.prepare("UPDATE users SET firebase_uid=?,full_name=?,phone=?,email_verified=?,updated_at=? WHERE id=?")
+      await env.DB.prepare("UPDATE users SET firebase_uid=?,full_name=?,phone=?,email_verified=?,status=CASE WHEN status='pending_approval' THEN 'active' ELSE status END,updated_at=? WHERE id=?")
         .bind(identity.uid,fullName,phone,identity.emailVerified?1:0,timestamp,userId).run();
     }else{
       const passwordHash=await bcrypt.hash(Array.from(crypto.getRandomValues(new Uint8Array(32))).map(x=>x.toString(16).padStart(2,"0")).join(""),10);
@@ -263,6 +263,7 @@ export async function handleAuth(request, env, pathname) {
     if (!user) return bad("Invalid credentials or your account is not active.", 401);
     if (user.locked_until && new Date(user.locked_until).getTime() > Date.now()) return bad("This account is temporarily locked. Try again later.", 423);
     if (user.status !== "active") return bad("This account is not active yet. Please complete its approval process.", 403);
+    if (Number(user.email_verified || 0) !== 1) return bad("Verify your email using the Firebase verification link before signing in.", 403);
     if (!(await bcrypt.compare(password, user.password_hash))) {
       const attempts = Number(user.failed_login_attempts || 0) + 1;
       const lockedUntil = attempts >= 5 ? new Date(Date.now() + 15 * 60000).toISOString() : null;
