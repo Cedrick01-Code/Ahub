@@ -6,6 +6,12 @@ const fail=(message,status=400)=>json({message},status);
 const stamp=()=>new Date().toISOString();
 const uid=()=>crypto.randomUUID();
 const parse=s=>{try{return JSON.parse(s||"{}")}catch{return {}}};
+async function sendWorkflowEmail(env,db,userId,subject,message){
+ if(!env.RESEND_API_KEY||!env.EMAIL_FROM)return;
+ const recipient=await db.prepare("SELECT email,full_name FROM users WHERE id=?").bind(userId).first();if(!recipient?.email)return;
+ try{const result=await fetch("https://api.resend.com/emails",{method:"POST",headers:{authorization:"Bearer "+env.RESEND_API_KEY,"content-type":"application/json"},body:JSON.stringify({from:env.EMAIL_FROM,to:[recipient.email],subject,text:"Hello "+recipient.full_name+",\\n\\n"+message+"\\n\\nAHub — Rwanda agriculture and marketplace."})});if(!result.ok)console.error("AHub Resend workflow notification failed:",result.status,(await result.text()).slice(0,200));}catch(error){console.error("AHub Resend workflow email failed:",String(error?.message||error));}
+}
+
 const assistantSystemPrompt = `You are AHub, the helpful AI assistant built into Rwanda's AHub agriculture, livestock, marketplace and public veterinary-support platform.
 Answer the user's actual question directly, including general questions when relevant; do not force every question into farming.
 For agriculture and livestock, give practical, locally relevant guidance for Rwanda. Use metric units and RWF when relevant. Explain steps, timing, risks and assumptions clearly.
@@ -334,11 +340,6 @@ export async function handleData(request,env,user,path){
 
  if(match.group==="workflows"&&resource==="market/demand"){
   const parseRequest=row=>({...row,...parse(row.data_json),id:row.id,customerId:row.customer_id,status:row.status,createdAt:row.created_at,updatedAt:row.updated_at});
-  const emailUser=async(userId,subject,message)=>{
-   if(!env.RESEND_API_KEY||!env.EMAIL_FROM)return;
-   const recipient=await env.DB.prepare("SELECT email,full_name FROM users WHERE id=?").bind(userId).first();if(!recipient?.email)return;
-   try{const result=await fetch("https://api.resend.com/emails",{method:"POST",headers:{authorization:"Bearer "+env.RESEND_API_KEY,"content-type":"application/json"},body:JSON.stringify({from:env.EMAIL_FROM,to:[recipient.email],subject,text:"Hello "+recipient.full_name+",\n\n"+message+"\n\nAHub — Rwanda agriculture and marketplace."})});if(!result.ok)console.error("AHub Resend workflow notification failed:",result.status,(await result.text()).slice(0,200));}catch(error){console.error("AHub Resend workflow email failed:",String(error?.message||error));}
-  };
   if(method==="POST"&&!id&&user.portal==="customer"){
    const title=String(payload.title||payload.productName||"").trim(),quantity=Number(payload.quantity);
    if(!title||!(quantity>0))return fail("Product name and a positive quantity are required.");
@@ -383,7 +384,7 @@ export async function handleData(request,env,user,path){
    await env.DB.prepare("INSERT INTO demand_offers(id,request_id,farmer_id,product_id,quantity,unit_price,currency,status,note,delivery_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'pending',?,?,?,?)").bind(offerId,id,user.id,product?.id||null,quantity,unitPrice,payload.currency||"RWF",String(payload.note||"").slice(0,1000),JSON.stringify(delivery),time,time).run();
    await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,'demand_offer',?,?)").bind(uid(),row.customer_id,JSON.stringify({requestId:id,offerId,title:"A farmer sent an offer",message:user.full_name+" offered "+quantity+" "+(demand.unit||"units")+" of "+demand.title+" at "+unitPrice+" "+(payload.currency||"RWF")+" per unit."}),time).run();
    await notifyUserDevices(env,row.customer_id,{title:"New farmer offer",body:user.full_name+" sent an offer for "+demand.title,url:"/customer/market",tag:"offer-"+offerId});
-   await emailUser(row.customer_id,"A farmer sent an offer for your request","A farmer sent you an offer for "+demand.title+". Open AHub to review the quantity, price and delivery terms.");
+   await sendWorkflowEmail(env,env.DB,row.customer_id,"A farmer sent an offer for your request","A farmer sent you an offer for "+demand.title+". Open AHub to review the quantity, price and delivery terms.");
    return json({data:{id:offerId,requestId:id,farmerId:user.id,productId:product?.id||null,quantity,unitPrice,currency:payload.currency||"RWF",status:"pending",note:payload.note||"",delivery,createdAt:time}},201);
   }
   const offerAction=String(action||"").match(/^offers\/([^/]+)\/(accept|reject|withdraw)$/);
@@ -416,7 +417,7 @@ export async function handleData(request,env,user,path){
    if(offer.product_id)statements.push(env.DB.prepare("UPDATE products SET quantity=quantity-?,status=CASE WHEN quantity-?<=0 THEN 'soldout' ELSE status END,updated_at=? WHERE id=? AND quantity>=?").bind(offer.quantity,offer.quantity,time,offer.product_id,offer.quantity));
    await env.DB.batch(statements);
    await notifyUserDevices(env,offer.farmer_id,{title:"Offer accepted",body:"Your offer for "+demand.title+" became an order.",url:"/farmer/orders",tag:"offer-accepted-"+offerId});
-   await emailUser(offer.farmer_id,"Your AHub offer was accepted","The customer accepted your offer for "+demand.title+". The new order is waiting in your Farmer workspace.");
+   await sendWorkflowEmail(env,env.DB,offer.farmer_id,"Your AHub offer was accepted","The customer accepted your offer for "+demand.title+". The new order is waiting in your Farmer workspace.");
    return json({data:{orderId,id:orderId,status:"requested",customerId:offer.customer_id,farmerId:offer.farmer_id,totalAmount:total,currency:offer.currency,offerId}},201);
   }
   if(id&&action==="status"&&method==="PATCH"&&user.portal==="customer"){
@@ -428,7 +429,8 @@ export async function handleData(request,env,user,path){
  if(match.group==="workflows"&&resource==="prices"){
   if(method==="GET"){
    const today=stamp().slice(0,10),rows=await env.DB.prepare("SELECT * FROM official_prices WHERE status='published' AND effective_from<=? AND (effective_to IS NULL OR effective_to='' OR effective_to>=?) ORDER BY effective_from DESC LIMIT 500").bind(today,today).all();
-   const filtered=(rows.results||[]).filter(x=>(!x.province||x.province===user.province)&&(!x.district||x.district===user.district)&&(!x.sector||x.sector===user.sector));
+   const globalScope=["rab","nsg"].includes(user.portal);
+   const filtered=(rows.results||[]).filter(x=>globalScope||(!x.province||x.province===user.province)&&(!user.district||!x.district||x.district===user.district)&&(!user.sector||!x.sector||x.sector===user.sector));
    return json({data:filtered.map(x=>({...x,...parse(x.data_json)}))});
   }
   if(method==="POST"&&user.portal==="rab"){
@@ -472,7 +474,7 @@ export async function handleData(request,env,user,path){
    const row=await env.DB.prepare("SELECT d.*,o.customer_id,o.farmer_id,o.status AS order_status FROM delivery_records d JOIN orders o ON o.id=d.order_id WHERE d.order_id=? AND (o.customer_id=? OR o.farmer_id=?)").bind(id,user.id,user.id).first();if(!row)return fail("Delivery record not found.",404);
    const next=String(payload.status||"");
    const farmerTransitions={preparing:["ready","cancelled"],ready:["dispatched","out_for_delivery","cancelled"],dispatched:["out_for_delivery","delivered"],out_for_delivery:["delivered"]};
-   const customerTransitions={delivered:["collected"]};
+   const customerTransitions={ready:["collected"],delivered:["collected"]};
    const allowed=user.portal==="farmer"?farmerTransitions[row.status]||[]:customerTransitions[row.status]||[];
    if(!allowed.includes(next))return fail("That delivery transition is not permitted from the current status.",409);
    const time=stamp(),events=[...parse(row.events_json),{status:next,note:String(payload.note||""),at:time,actorId:user.id}];
@@ -482,7 +484,7 @@ export async function handleData(request,env,user,path){
    const recipient=user.portal==="farmer"?row.customer_id:row.farmer_id;
    await env.DB.prepare("INSERT INTO notifications(id,user_id,type,payload_json,created_at) VALUES(?,?,'delivery',?,?)").bind(uid(),recipient,JSON.stringify({orderId:id,title:"Delivery status updated",message:"Your delivery status is now "+next}),time).run();
    await notifyUserDevices(env,recipient,{title:"Delivery status updated",body:"Your delivery is now "+next,url:recipient===row.customer_id?"/customer/orders":"/farmer/orders",tag:"delivery-"+id});
-   await emailUser(recipient,"AHub delivery status: "+next,"The delivery for your order is now "+next+".");
+   await sendWorkflowEmail(env,env.DB,recipient,"AHub delivery status: "+next,"The delivery for your order is now "+next+".");
    return json({data:{orderId:id,status:next,events}});
   }
  }
