@@ -193,3 +193,38 @@
 @media (prefers-reduced-motion: reduce) {
   .landing-layout *, .site-header-responsive * { scroll-behavior: auto; transition-duration: .01ms !important; }
 }
+
+
+/* Keep the shared notification panel inside the visible mobile viewport
+   on every portal (farmer, customer, veterinary, RAB and NSG). */
+@media (max-width: 640px) {
+  .notification-dropdown {
+    position: fixed !important;
+    top: calc(env(safe-area-inset-top, 0px) + 5.25rem) !important;
+    right: .75rem !important;
+    left: auto !important;
+    width: min(24rem, calc(100vw - 1.5rem)) !important;
+    max-width: calc(100vw - 1.5rem) !important;
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 6rem) !important;
+    margin-top: 0 !important;
+    z-index: 1000 !important;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .notification-dropdown > div:nth-child(2) {
+    min-height: 0;
+    max-height: min(26rem, calc(100dvh - 10rem));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+@media (max-width: 380px) {
+  .notification-dropdown {
+    right: .5rem !important;
+    width: calc(100vw - 1rem) !important;
+    max-width: calc(100vw - 1rem) !important;
+  }
+}
