@@ -60,8 +60,10 @@ export const PublicRegister: React.FC<PublicRegisterProps> = ({
         customerType: role === "customer" ? customerType : undefined,
       }
       const identity = await firebaseRegister(email, password)
-      await exchangeFirebaseToken(identity.idToken, "register", profile)
+      // Send Firebase's verification link immediately after identity creation.
+      // Do not let a later Worker/D1 profile-sync failure prevent the email from being sent.
       await firebaseSendVerification(identity.idToken)
+      await exchangeFirebaseToken(identity.idToken, "register", profile)
       setSubmitted(true)
     } catch (requestError) {
       setError(
