@@ -656,8 +656,8 @@ export async function handleData(request,env,user,path){
    }
    if(id&&method==="POST"&&user.portal==="farmer"){
     const outcomeId=String(payload.outcomeId||"");
-    const material=await env.DB.prepare("SELECT * FROM app_records WHERE id=? AND domain='study_materials' AND status='published' AND province=?").bind(outcomeId,user.province||"").first();
-    if(!material)return fail("Published learning outcome not found.",404);
+    const material=await env.DB.prepare("SELECT * FROM app_records WHERE id=? AND domain='study_materials' AND status='published' AND province=? AND deleted_at IS NULL").bind(outcomeId,user.province||"").first();
+    if(!material|| (material.district&&material.district!==String(user.district||"")))return fail("Published learning outcome not found in your district.",404);
     const data=parse(material.data_json),notes=(data.indicativeContents||[]).flatMap(folder=>folder.notes||[]);
     const target=notes.findIndex(note=>String(note.id)===id);
     if(target<0)return fail("Study note not found.",404);
@@ -708,8 +708,8 @@ export async function handleData(request,env,user,path){
    if(id&&action==="submit-review"&&method==="POST"&&["sector","district","province"].includes(user.portal)){const result=await env.DB.prepare("UPDATE learning_exams SET status='pending_review',updated_at=? WHERE id=? AND owner_id=? AND status='draft'").bind(stamp(),id,user.id).run();if(!result.meta?.changes)return fail("Exam not found or already submitted for review.",404);return json({data:{id,status:"pending_review"}});}
    if(id&&action==="review"&&method==="POST"&&user.portal==="rab"){if(!["approve","return"].includes(payload.decision))return fail("Review decision must be approve or return.");const row=await env.DB.prepare("SELECT * FROM learning_exams WHERE id=? AND status='pending_review'").bind(id).first();if(!row)return fail("Exam review request not found.",404);const status=payload.decision==="approve"?"published":"draft",data=parse(row.data_json);if(status==="draft")data.reviewNote=String(payload.reason||payload.note||"Please revise this examination.").slice(0,1200);else delete data.reviewNote;await env.DB.prepare("UPDATE learning_exams SET status=?,data_json=?,updated_at=? WHERE id=? AND status='pending_review'").bind(status,JSON.stringify(data),stamp(),id).run();return json({data:{id,status,reviewNote:data.reviewNote||""}});}
    if(id&&action==="start"&&method==="POST"&&user.portal==="farmer"){
-    const variantRows=await env.DB.prepare("SELECT * FROM learning_exams WHERE status='published' AND (id=? OR json_extract(data_json,'$.examPoolId')=?)").bind(id,id).all();
-    const variants=variantRows.results||[];if(!variants.length)return fail("Published exam not found.",404);
+    const variantRows=await env.DB.prepare("SELECT e.*,u.province AS owner_province,u.district AS owner_district FROM learning_exams e LEFT JOIN users u ON u.id=e.owner_id WHERE e.status='published' AND (e.id=? OR json_extract(e.data_json,'$.examPoolId')=?)").bind(id,id).all();
+    const variants=(variantRows.results||[]).filter(row=>{const data=parse(row.data_json),stage=String(data.stage||"district").toLowerCase();if(stage==="rab")return true;if(stage==="province")return !!user.province&&String(row.owner_province||"")===String(user.province);return !!user.province&&!!user.district&&String(row.owner_province||"")===String(user.province)&&String(row.owner_district||"")===String(user.district);});if(!variants.length)return fail("Published exam not found for your district or province.",404);
     const chosenIndex=crypto.getRandomValues(new Uint32Array(1))[0]%variants.length,exam=variants[chosenIndex];
     const config=parse(exam.data_json),examPoolId=String(config.examPoolId||exam.id),now=Date.now(),releaseAt=config.releaseAt||config.releaseDate||config.openAt,expiryAt=config.expiryAt||config.expiryDate||config.closeAt;
     if(releaseAt&&now<new Date(releaseAt).getTime())return fail("This examination has not opened yet.",403);
