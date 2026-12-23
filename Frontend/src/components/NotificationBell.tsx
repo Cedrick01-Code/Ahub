@@ -176,7 +176,7 @@ export const NotificationBell: React.FC = () => {
       {open && (
         <div
           ref={dropdownRef}
-          className="absolute right-0 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-150"
+          className="notification-dropdown absolute right-0 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-150"
         >
           <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 bg-slate-50">
             <h3 className="font-bold text-slate-900">Notifications</h3>
