@@ -441,16 +441,6 @@ export async function handleData(request,env,user,path){
  }
 
 
- if(match.group==="operations"&&resource==="guides"&&action==="generate"&&method==="POST"&&user.portal==="farmer"){
-  if(!env.AI)return fail("Workers AI is not configured.",503);
-  const prompt=String(payload.prompt||payload.enterprise||payload.cropName||payload.animalType||"").trim();if(!prompt)return fail("Describe the crop or livestock enterprise for the guide.");
-  const result=await env.AI.run("@cf/meta/llama-3.1-8b-instruct",{messages:[
-   {role:"system",content:"Create a practical, structured agriculture guide for a farmer in Rwanda. Include planning, soil or housing, planting or feeding, water, health and biosecurity, monitoring, harvest or production, post-harvest and marketing. Be careful about veterinary medicine and do not invent current official prices."},
-   {role:"user",content:JSON.stringify(payload)}
-  ]});
-  const content=result.response||result.result?.response||"";if(!content)return fail("The guide could not be generated.",502);
-  return json({data:{title:"AHub Farm Guide: "+prompt,enterprise:prompt,category:payload.category||"plants",generatedAt:stamp(),chapters:[{title:"Practical farm guide",content}]}});
- }
  if(match.group==="operations"&&resource==="dashboard"&&method==="GET"){
   if(user.portal==="farmer"){
    const [units,products,orders,tasks,notifications]=await Promise.all([
