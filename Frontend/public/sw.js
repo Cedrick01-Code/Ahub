@@ -1,4 +1,5 @@
-const CACHE_NAME = "ahub-shell-v3";
+const CACHE_NAME = "ahub-shell-v4";
+const API_BASE = "https://ahub-api.ahub-api.workers.dev";
 const APP_SHELL = ["/", "/manifest.webmanifest", "/icons/ahub-icon.svg"];
 
 self.addEventListener("install", (event) => {
@@ -48,6 +49,83 @@ self.addEventListener("fetch", (event) => {
       return cached || Response.error()
     }
   })());
+});
+
+function openWorkerDb(name, version, stores) {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(name, version);
+    request.onupgradeneeded = () => {
+      for (const [store, keyPath] of stores) {
+        if (!request.result.objectStoreNames.contains(store)) request.result.createObjectStore(store, { keyPath });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+async function syncQueuedLearningRequests() {
+  const authDb = await openWorkerDb("ahub-offline-exams", 2, [["attempts", "attemptId"], ["auth", "id"]]);
+  const token = await new Promise((resolve, reject) => {
+    const request = authDb.transaction("auth", "readonly").objectStore("auth").get("session");
+    request.onsuccess = () => resolve(request.result?.token || "");
+    request.onerror = () => reject(request.error);
+  });
+  authDb.close();
+  if (!token) return;
+  const queueDb = await openWorkerDb("ahub-learning-outbox", 1, [["requests", "key"]]);
+  const items = await new Promise((resolve, reject) => {
+    const request = queueDb.transaction("requests", "readonly").objectStore("requests").getAll();
+    request.onsuccess = () => resolve(request.result || []);
+    request.onerror = () => reject(request.error);
+  });
+  for (const item of items.sort((a, b) => a.capturedAt.localeCompare(b.capturedAt))) {
+    if (item.status === "sent") continue;
+    try {
+      const response = await fetch(API_BASE + "/api/learning" + item.path, {
+        method: item.method,
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", "Idempotency-Key": item.key },
+        body: JSON.stringify(item.body),
+      });
+      const responseBody = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const error = new Error(responseBody.message || "Exam synchronization failed (" + response.status + ").");
+        if (response.status >= 500 || response.status === 429) throw error;
+        item.status = "failed"; item.error = error.message;
+      } else {
+        item.status = "sent"; delete item.error;
+        const match = item.method === "POST" && item.path.match(/^\\/attempts\\/([^/]+)\\/submit$/);
+        if (match) {
+          const tx = authDbTransactionDeleteExam(match[1]);
+          await tx;
+        }
+      }
+    } catch (error) {
+      item.status = "failed";
+      item.error = String(error?.message || "Synchronization failed.");
+      queueDb.close();
+      throw error;
+    }
+    await new Promise((resolve, reject) => {
+      const tx = queueDb.transaction("requests", "readwrite");
+      tx.objectStore("requests").put(item);
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+  queueDb.close();
+}
+async function authDbTransactionDeleteExam(attemptId) {
+  const db = await openWorkerDb("ahub-offline-exams", 2, [["attempts", "attemptId"], ["auth", "id"]]);
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction("attempts", "readwrite");
+    tx.objectStore("attempts").delete(attemptId);
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
+}
+self.addEventListener("sync", (event) => {
+  if (event.tag === "ahub-learning-sync") event.waitUntil(syncQueuedLearningRequests());
 });
 self.addEventListener("push", (event) => {
   let payload = {};
