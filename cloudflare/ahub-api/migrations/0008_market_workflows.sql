@@ -44,6 +44,8 @@ CREATE TABLE IF NOT EXISTS official_prices (
  effective_to TEXT,
  status TEXT NOT NULL DEFAULT 'published' CHECK(status IN ('draft','published','expired','withdrawn')),
  created_by TEXT NOT NULL REFERENCES users(id),
+ approved_by TEXT REFERENCES users(id),
+ approved_at TEXT,
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
  data_json TEXT NOT NULL DEFAULT '{}'
