@@ -1,4 +1,4 @@
-const CACHE_NAME = "ahub-shell-v2";
+const CACHE_NAME = "ahub-shell-v3";
 const APP_SHELL = ["/", "/manifest.webmanifest", "/icons/ahub-icon.svg"];
 
 self.addEventListener("install", (event) => {
@@ -34,9 +34,20 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  event.respondWith(
-    caches.match(request).then((cached) => cached || fetch(request))
-  );
+  event.respondWith((async () => {
+    const cached = await caches.match(request)
+    if (cached) return cached
+    try {
+      const response = await fetch(request)
+      if (response && response.ok && (request.destination === "script" || request.destination === "style" || request.destination === "image" || request.destination === "font" || request.url.includes("/assets/"))) {
+        const cache = await caches.open(CACHE_NAME)
+        await cache.put(request, response.clone())
+      }
+      return response
+    } catch {
+      return cached || Response.error()
+    }
+  })());
 });
 self.addEventListener("push", (event) => {
   let payload = {};
