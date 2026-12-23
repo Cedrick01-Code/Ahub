@@ -3717,7 +3717,7 @@ async function handleAuth(request, env, pathname) {
     if (!user) return bad("Invalid credentials or your account is not active.", 401);
     if (user.locked_until && new Date(user.locked_until).getTime() > Date.now()) return bad("This account is temporarily locked. Try again later.", 423);
     if (user.status !== "active") return bad("This account is not active yet. Please complete its approval process.", 403);
-    if (portal !== "nsg" && Number(user.email_verified || 0) !== 1) return bad("Verify your email using the Firebase verification link before signing in.", 403);
+    // Email verification is temporarily paused; active accounts may sign in without it.
     if (!await import_bcryptjs.default.compare(password, user.password_hash)) {
       const attempts = Number(user.failed_login_attempts || 0) + 1;
       const lockedUntil = attempts >= 5 ? new Date(Date.now() + 15 * 6e4).toISOString() : null;
