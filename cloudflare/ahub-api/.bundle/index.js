@@ -5269,8 +5269,8 @@ async function handleData(request, env, user, path) {
       }
       if (id2 && method === "POST" && user.portal === "farmer") {
         const outcomeId = String(payload.outcomeId || "");
-        const material = await env.DB.prepare("SELECT * FROM app_records WHERE id=? AND domain='study_materials' AND status='published' AND province=?").bind(outcomeId, user.province || "").first();
-        if (!material) return fail2("Published learning outcome not found.", 404);
+        const material = await env.DB.prepare("SELECT * FROM app_records WHERE id=? AND domain='study_materials' AND status='published' AND province=? AND deleted_at IS NULL").bind(outcomeId, user.province || "").first();
+        if (!material || material.district && material.district !== String(user.district || "")) return fail2("Published learning outcome not found in your district.", 404);
         const data = parse3(material.data_json), notes = (data.indicativeContents || []).flatMap((folder) => folder.notes || []);
         const target = notes.findIndex((note) => String(note.id) === id2);
         if (target < 0) return fail2("Study note not found.", 404);
@@ -5436,9 +5436,14 @@ async function handleData(request, env, user, path) {
         return json2({ data: { id: id2, status, reviewNote: data.reviewNote || "" } });
       }
       if (id2 && action === "start" && method === "POST" && user.portal === "farmer") {
-        const variantRows = await env.DB.prepare("SELECT * FROM learning_exams WHERE status='published' AND (id=? OR json_extract(data_json,'$.examPoolId')=?)").bind(id2, id2).all();
-        const variants = variantRows.results || [];
-        if (!variants.length) return fail2("Published exam not found.", 404);
+        const variantRows = await env.DB.prepare("SELECT e.*,u.province AS owner_province,u.district AS owner_district FROM learning_exams e LEFT JOIN users u ON u.id=e.owner_id WHERE e.status='published' AND (e.id=? OR json_extract(e.data_json,'$.examPoolId')=?)").bind(id2, id2).all();
+        const variants = (variantRows.results || []).filter((row) => {
+          const data = parse3(row.data_json), stage2 = String(data.stage || "district").toLowerCase();
+          if (stage2 === "rab") return true;
+          if (stage2 === "province") return !!user.province && String(row.owner_province || "") === String(user.province);
+          return !!user.province && !!user.district && String(row.owner_province || "") === String(user.province) && String(row.owner_district || "") === String(user.district);
+        });
+        if (!variants.length) return fail2("Published exam not found for your district or province.", 404);
         const chosenIndex = crypto.getRandomValues(new Uint32Array(1))[0] % variants.length, exam = variants[chosenIndex];
         const config = parse3(exam.data_json), examPoolId = String(config.examPoolId || exam.id), now2 = Date.now(), releaseAt = config.releaseAt || config.releaseDate || config.openAt, expiryAt = config.expiryAt || config.expiryDate || config.closeAt;
         if (releaseAt && now2 < new Date(releaseAt).getTime()) return fail2("This examination has not opened yet.", 403);
