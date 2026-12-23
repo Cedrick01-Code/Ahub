@@ -79,7 +79,7 @@ import {
   ShoppingCart,
 } from "lucide-react"
 import { AccountApprovalsQueue } from "./portals/AccountApprovalsQueue"
-import { FarmerLearning } from "./portals/FarmerLearning"
+import { StaffStudyWorkspace } from "./portals/StaffStudyWorkspace"
 import { RabLearningReview } from "./portals/RabLearningReview"
 import {
   PlotRegistrationWizard,
@@ -4907,7 +4907,7 @@ export const PortalWorkspace: React.FC<Props> = ({ portal, onExit }) => {
               )}
               {["sector", "district", "province", "rab"].includes(portal) &&
                 activePage === "sector-learning" && (
-                  <FarmerLearning role={portal as "sector" | "district" | "province" | "rab"} announce={announce} userId={user?.id || user?._id} />
+                  <StaffStudyWorkspace portal={portal as "sector" | "district" | "province" | "rab"} announce={announce} />
                 )}
               {portal === "rab" && activePage === "rab-course-review" && (
                 <div id="rab-course-review">
