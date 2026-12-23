@@ -1132,7 +1132,7 @@ export function FarmerLearning({ role, announce }: LearningProps) {
             </article>
           </section>
 
-          <SectorLearningTools announce={announce} />
+          <SectorLearningTools announce={announce} role={role === "farmer" ? "sector" : role} />
         </>
       )}
 
