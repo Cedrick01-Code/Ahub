@@ -5948,7 +5948,21 @@ async function handleData(request, env, user, path) {
   if (match.group === "operations" && resource === "notifications") {
     if (method === "GET") {
       const rows = await env.DB.prepare("SELECT * FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 100").bind(user.id).all();
-      return json2({ data: rows.results || [] });
+      const data = (rows.results || []).map((row) => {
+        const payload2 = parse3(row.payload_json);
+        return {
+          ...payload2,
+          _id: row.id,
+          id: row.id,
+          title: payload2.title || "AHub notification",
+          body: payload2.body || payload2.message || "",
+          entityType: payload2.entityType || row.type || "",
+          entityId: payload2.entityId || payload2.orderId || payload2.announcementId || payload2.conversationId || payload2.requestId || "",
+          readAt: row.read_at || null,
+          createdAt: row.created_at || payload2.createdAt || null
+        };
+      });
+      return json2({ data });
     }
     if (id2 && action === "read" && method === "PATCH") {
       await env.DB.prepare("UPDATE notifications SET read_at=? WHERE id=? AND user_id=?").bind(stamp2(), id2, user.id).run();
