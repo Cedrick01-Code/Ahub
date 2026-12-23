@@ -31,6 +31,7 @@ import {
   type OutboxItem,
 } from "../lib/learningOutbox"
 import { SectorLearningTools } from "./SectorLearningTools"
+import { saveOfflineExam, getActiveOfflineExam, deleteOfflineExam } from "../lib/offlineExamStore"
 
 type LearningProps = {
   role: "farmer" | "sector"
