@@ -119,8 +119,8 @@ export function StudyMaterials({ portal, announce }: { portal: "farmer" | "distr
 
   return <section className="space-y-5">
     <header className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
-      <div className="flex items-center gap-2 text-emerald-900"><BookOpen size={20}/><h2 className="text-lg font-bold">{farmer ? "My Study Path" : "Study Materials Management"}</h2></div>
-      <p className="mt-1 text-sm text-emerald-900/80">{farmer ? "Study each note in order and mark it complete when you have finished. Your progress is saved to your account." : "Create learning outcomes as top-level folders. Each outcome contains indicative content folders, and each folder contains ordered study notes."}</p>
+      <div className="flex items-center gap-2 text-emerald-900"><BookOpen size={20}/><h2 className="text-lg font-bold">{farmer ? "My Notes" : "Notes Management"}</h2></div>
+      <p className="mt-1 text-sm text-emerald-900/80">{farmer ? "Read each note in order and mark it complete when you finish. Your progress is saved to your account." : "Create learning outcomes as folders, add indicative content subfolders, and organize the notes inside each folder."}</p>
       {farmer && <div className="mt-4"><div className="flex justify-between text-xs font-bold text-emerald-900"><span>Overall progress</span><span>{completedCount}/{allNotes.length} notes · {percent}%</span></div><div className="mt-2 h-2.5 overflow-hidden rounded-full bg-white"><div className="h-full rounded-full bg-emerald-600 transition-all" style={{width:`${percent}%`}}/></div></div>}
     </header>
 
