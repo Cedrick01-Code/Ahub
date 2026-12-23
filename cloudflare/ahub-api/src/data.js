@@ -1132,7 +1132,7 @@ export async function handleData(request,env,user,path){
   if(id&&method==="PATCH"){await env.DB.prepare("INSERT INTO security_policies(key,value_json,updated_by,updated_at) VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_by=excluded.updated_by,updated_at=excluded.updated_at").bind(id,JSON.stringify(payload),user.id,stamp()).run();return json({data:{key:id,...payload,updatedAt:stamp()}});}
  }
  if(match.group==="workflows"&&resource==="contacts"&&method==="GET"){
-  const rows=await env.DB.prepare("SELECT id AS _id,id,full_name AS fullName,email,portal,province,district,sector FROM users WHERE status='active' AND id!=? ORDER BY full_name LIMIT 300").bind(user.id).all();return json({data:rows.results||[]});
+  const rows=await env.DB.prepare("SELECT id AS _id,id,full_name AS fullName,full_name AS preferredName,email,portal,province,district,sector FROM users WHERE status='active' AND portal='farmer' AND id!=? ORDER BY district COLLATE NOCASE,sector COLLATE NOCASE,full_name COLLATE NOCASE LIMIT 1000").bind(user.id).all();return json({data:rows.results||[]});
  }
  if(match.group==="workflows"&&resource==="conversations"){
   if(method==="GET"){
