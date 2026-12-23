@@ -152,9 +152,7 @@ export function SectorLearningTools({
     let active = true
     void learningApi<{ data: StudySource[] }>("/study-materials")
       .then((result) => {
-        if (active) setStudySources((result.data || []).filter((item) =>
-          item.status === "published" || (role === "district" && item.status === "draft"),
-        ))
+        if (active) setStudySources((result.data || []).filter((item) => item.status === "published"))
       })
       .catch((error) => {
         if (active) setError(error instanceof Error ? error.message : "Study notes could not be loaded.")
@@ -234,6 +232,8 @@ export function SectorLearningTools({
             title: examTitle.trim(),
             examPoolId,
             examPoolTitle: examTitle.trim(),
+            sourceOutcomeId: selectedStudySource || undefined,
+            sourceOutcomeTitle: studySources.find((item) => item.id === selectedStudySource)?.title || undefined,
             templateTitle: template.title,
             randomSelectionCount: 1,
             type: "module_test",
@@ -566,7 +566,7 @@ export function SectorLearningTools({
                 const id = e.target.value
                 setSelectedStudySource(id)
                 const source = studySources.find((item) => item.id === id)
-                if (!source) return
+                if (!source) { setNotes(""); return }
                 const text = (source.indicativeContents || []).flatMap((folder) =>
                   (folder.notes || []).map((note) => `[${folder.title}] ${note.title}\n${note.content}`),
                 ).join("\n\n")
@@ -576,10 +576,10 @@ export function SectorLearningTools({
                 <option value="">Choose notes to use for this examination…</option>
                 {studySources.map((source) => <option key={source.id} value={source.id}>{source.title} · {source.subject || "General"} · {source.status}</option>)}
               </select>
-              <span className="mt-1 block font-normal text-slate-500">District drafts and published province notes are available. You can still paste or edit notes below.</span>
+              <span className="mt-1 block font-normal text-slate-500">Only published notes are available for examination authoring. If you edit the text below, the exam will be treated as manually authored rather than linked to the published folder.</span>
             </label>
             <label className="block text-xs font-bold text-slate-700">Study notes for AI
-              <textarea required minLength={80} rows={8} className={input} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Paste the exact notes, learning materials or official guidance that candidates should study. AI will only create questions from these notes." />
+              <textarea required minLength={80} rows={8} className={input} value={notes} onChange={(e) => { setNotes(e.target.value); if (selectedStudySource) setSelectedStudySource("") }} placeholder="Select published notes above or paste the exact study material. AI will create questions only from this text." />
             </label>
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="block text-xs font-bold text-slate-700">Duration (minutes)
