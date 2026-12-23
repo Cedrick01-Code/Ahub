@@ -323,15 +323,14 @@ export function SectorLearningTools({
                 <BookOpen size={20} className="text-emerald-300" />
               </span>
               <p className="text-xs font-bold uppercase tracking-widest text-emerald-200">
-                Sector Field Operations · Agricultural Education Desk
+                {role.toUpperCase()} Operations · Learning & Examination Desk
               </p>
             </div>
             <h1 className="mt-2 text-2xl font-black tracking-tight sm:text-3xl">
-              Sector Learning & Assessment Portal
+              {role.toUpperCase()} Learning & Assessment Portal
             </h1>
             <p className="mt-1 text-sm text-emerald-100/80">
-              Author regional agricultural courses, manage farmer quizzes, grade
-              field assignments, and publish exam results for your sector.
+              {role === "sector" ? "View automatically marked examination results for farmers in your sector and manage local learning activities." : "Prepare stage examinations from approved study notes, review AI-generated questions and monitor candidate results."}
             </p>
           </div>
 
