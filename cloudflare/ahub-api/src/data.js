@@ -90,8 +90,8 @@ function announcementVisibleTo(user,row){
  return true;
 }
 const routes=[
- [/^\/api\/operations\/weather\/agriculture$/,"weather_agriculture",["farmer"]],
- [/^\/api\/operations\/weather\/history$/,"weather_history",["farmer"]],
+ [/^\/api\/operations\/weather\/(agriculture)$/,"weather_agriculture",["farmer"]],
+ [/^\/api\/operations\/weather\/(history)$/,"weather_history",["farmer"]],
  [/^\/api\/(production-units)(?:\/([^/]+))?(?:\/(activities|crop-monitoring|livestock-health|livestock-population|harvest|animal-production|expenses))?$/,"production_units",["farmer"]],
  [/^\/api\/operations\/(plots|products|orders|favorites|issues|vet-visits|problems|visits|tasks|announcements|notifications|push-subscriptions|assistant|weather|dashboard)(?:\/([^/]+))?(?:\/(activities|messages|status|arrangement|soldout|read|unread|publish|archive|acknowledge|seen|acks|complete|snooze|review|history))?$/,"operations",["farmer","customer","sector","district","province","rab"]],
  [/^\/api\/(veterinary\/cases|audit-events)(?:\/([^/]+))?$/,"governance",["farmer","sector","district","province","rab","nsg"]],
