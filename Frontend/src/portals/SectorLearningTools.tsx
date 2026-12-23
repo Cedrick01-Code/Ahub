@@ -385,7 +385,7 @@ export function SectorLearningTools({
             { id: "quizzes", label: "AI Exam Builder", icon: ClipboardCheck },
           ]),
           { id: "exams", label: role === "sector" ? "Sector Farmer Exam Results" : "Exam Results & Status", icon: Award, count: pendingAttemptsCount },
-        ]        ].map((tab) => {
+        ].map((tab) => {
           const Icon = tab.icon
           return (
             <button
