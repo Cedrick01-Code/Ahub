@@ -64,10 +64,36 @@ export async function generateAHubAssistantResponse(env,messages){
 const roles={farmer:["farmer"],customer:["customer"],sector:["sector"],district:["district"],province:["province"],rab:["rab"],nsg:["nsg"]};
 const officer=["sector","district","province","rab"];
 function scope(user){if(user.portal==="rab"||user.portal==="nsg")return {};if(user.portal==="province")return {province:user.province};if(user.portal==="district")return {province:user.province,district:user.district};if(user.portal==="sector")return {province:user.province,district:user.district,sector:user.sector};return {owner_id:user.id};}
-function inScope(user,row){if(user.portal==="nsg"||user.portal==="rab")return true;if(user.portal==="farmer"||user.portal==="customer")return row.owner_id===user.id||row.farmer_id===user.id||row.customer_id===user.id;return ["province","district","sector"].every(k=>!user[k]||String(user[k])===String(row[k]||""));}
+function inScope(user,row){
+ if(user.portal==="nsg"||user.portal==="rab")return true;
+ if(user.portal==="farmer"||user.portal==="customer")return row.owner_id===user.id||row.farmer_id===user.id||row.customer_id===user.id;
+ if(user.portal==="province")return !!user.province&&String(user.province)===String(row.province||"");
+ if(user.portal==="district")return !!user.province&&!!user.district&&String(user.province)===String(row.province||"")&&String(user.district)===String(row.district||"");
+ if(user.portal==="sector")return !!user.province&&!!user.district&&!!user.sector&&String(user.province)===String(row.province||"")&&String(user.district)===String(row.district||"")&&String(user.sector)===String(row.sector||"");
+ return false;
+}
+function regionScope(user,alias=""){
+ if(user.portal==="rab"||user.portal==="nsg")return {sql:"1=1",params:[]};
+ const fields=user.portal==="province"?["province"]:user.portal==="district"?["province","district"]:user.portal==="sector"?["province","district","sector"]:[];
+ if(!fields.length||fields.some(key=>!String(user[key]||"").trim()))return {sql:"0=1",params:[]};
+ return {sql:fields.map(key=>alias+key+"=?").join(" AND "),params:fields.map(key=>String(user[key]))};
+}
+function announcementVisibleTo(user,row){
+ if(row.author_id===user.id)return true;
+ if(row.status!=="published")return false;
+ const audience=parse(row.audience_json);
+ const portals=Array.isArray(audience.portals)?audience.portals:["farmer"];
+ if(!portals.includes(user.portal))return false;
+ for(const key of ["province","district","sector"]){
+  if(audience[key]&&String(audience[key])!==String(user[key]||""))return false;
+ }
+ return true;
+}
 const routes=[
+ [/^\/api\/operations\/weather\/(agriculture)$/,"weather_agriculture",["farmer"]],
+ [/^\/api\/operations\/weather\/(history)$/,"weather_history",["farmer"]],
  [/^\/api\/(production-units)(?:\/([^/]+))?(?:\/(activities|crop-monitoring|livestock-health|livestock-population|harvest|animal-production|expenses))?$/,"production_units",["farmer"]],
- [/^\/api\/operations\/(plots|products|orders|favorites|issues|vet-visits|problems|visits|tasks|announcements|notifications|push-subscriptions|assistant|weather|dashboard|guides)(?:\/([^/]+))?(?:\/(activities|messages|status|arrangement|soldout|read|unread|publish|archive|acknowledge|seen|acks|complete|snooze|review|history|generate))?$/,"operations",["farmer","customer","sector","district","province","rab"]],
+ [/^\/api\/operations\/(plots|products|orders|favorites|issues|vet-visits|problems|visits|tasks|announcements|notifications|push-subscriptions|assistant|weather|dashboard)(?:\/([^/]+))?(?:\/(activities|messages|status|arrangement|soldout|read|unread|publish|archive|acknowledge|seen|acks|complete|snooze|review|history))?$/,"operations",["farmer","customer","sector","district","province","rab"]],
  [/^\/api\/(veterinary\/cases|audit-events)(?:\/([^/]+))?$/,"governance",["farmer","sector","district","province","rab","nsg"]],
  [/^\/api\/sector\/(overview|farmers|crop-plots|livestock-units|inspections|reports)(?:\/([^/]+))?(?:\/(.*))?$/,"sector",["sector","district","province","rab","farmer"]],
  [/^\/api\/learning\/(courses|assignments|notifications|submissions|exams|attempts|practice-reports|review-queue)(?:\/([^/]+))?(?:\/(.*))?$/,"learning",["farmer","sector","rab"]],
@@ -310,7 +336,7 @@ export async function handleData(request,env,user,path){
   const rows=await env.DB.prepare("SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 500").all();return json({data:rows.results||[]});
  }
  if(match.group==="nsg"&&resource==="authentication"&&method==="GET"){
-  return json({data:{emailMfaEnabled:env.EMAIL_MFA_ENABLED==="true"&&!!env.RESEND_API_KEY&&!!env.EMAIL_FROM,provider:"resend",nsgMfaRequired:false,sessionDays:7,failedLoginLimit:5,lockoutMinutes:15}});
+  return json({data:{emailMfaEnabled:false,emailVerificationEnabled:false,paused:true,provider:null,nsgMfaRequired:false,sessionDays:{farmer:365,customer:365,official:7},failedLoginLimit:5,lockoutMinutes:15}});
  }
  if(match.group==="nsg"&&resource==="system-health"&&method==="GET"){
   const db=await env.DB.prepare("SELECT 1 AS ok").first();const users=await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();return json({data:{worker:"online",database:db?.ok===1?"connected":"disconnected",users:users?.n||0,checkedAt:stamp()}});
@@ -332,21 +358,26 @@ export async function handleData(request,env,user,path){
 
  if(match.group==="sector"){
   if(resource==="overview"&&method==="GET"){
-   const farmers=await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE portal='farmer' AND status='active' AND province=? AND district=? AND sector=?").bind(user.province||"",user.district||"",user.sector||"").first();
-   const units=await env.DB.prepare("SELECT COUNT(*) AS n FROM production_units p JOIN users u ON u.id=p.farmer_id WHERE u.province=? AND u.district=? AND u.sector=?").bind(user.province||"",user.district||"",user.sector||"").first();
-   const cases=await env.DB.prepare("SELECT COUNT(*) AS n FROM veterinary_cases WHERE province=? AND district=? AND sector=? AND status NOT IN ('resolved','closed')").bind(user.province||"",user.district||"",user.sector||"").first();
-   return json({data:{farmers:farmers?.n||0,productionUnits:units?.n||0,openVeterinaryCases:cases?.n||0,province:user.province,district:user.district,sector:user.sector}});
+   const usersScope=regionScope(user,"u."),casesScope=regionScope(user,"c.");
+   const [farmers,units,cases,products,orders]=await Promise.all([
+    env.DB.prepare("SELECT COUNT(*) AS n FROM users u WHERE u.portal='farmer' AND u.status='active' AND "+usersScope.sql).bind(...usersScope.params).first(),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM production_units p JOIN users u ON u.id=p.farmer_id WHERE "+usersScope.sql).bind(...usersScope.params).first(),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM veterinary_cases c WHERE "+casesScope.sql+" AND c.status NOT IN ('resolved','closed')").bind(...casesScope.params).first(),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM products p JOIN users u ON u.id=p.farmer_id WHERE "+usersScope.sql+" AND p.status IN ('active','available')").bind(...usersScope.params).first(),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM orders o JOIN users u ON u.id=o.farmer_id WHERE "+usersScope.sql+" AND o.status NOT IN ('completed','cancelled')").bind(...usersScope.params).first()
+   ]);
+   return json({data:{farmers:farmers?.n||0,productionUnits:units?.n||0,openVeterinaryCases:cases?.n||0,activeProducts:products?.n||0,openOrders:orders?.n||0,province:user.province||null,district:user.district||null,sector:user.sector||null,scope:user.portal}});
   }
-  if(resource==="farmers"&&method==="GET"&&!id){const rows=await env.DB.prepare("SELECT id,full_name AS fullName,email,phone,province,district,sector,organization FROM users WHERE portal='farmer' AND status='active' AND province=? AND district=? AND sector=? ORDER BY full_name").bind(user.province||"",user.district||"",user.sector||"").all();return json({data:rows.results||[]});}
+  if(resource==="farmers"&&method==="GET"&&!id){const scoped=regionScope(user);const rows=await env.DB.prepare("SELECT id,full_name AS fullName,email,phone,province,district,sector,organization FROM users WHERE portal='farmer' AND status='active' AND "+scoped.sql+" ORDER BY full_name LIMIT 1000").bind(...scoped.params).all();return json({data:rows.results||[]});}
   if(resource==="farmers"&&id&&action==="production-units"&&method==="GET"){
-   const farmer=await env.DB.prepare("SELECT id FROM users WHERE id=? AND portal='farmer' AND province=? AND district=? AND sector=?").bind(id,user.province||"",user.district||"",user.sector||"").first();if(!farmer)return fail("Farmer not found in your sector.",404);
+   const scoped=regionScope(user);const farmer=await env.DB.prepare("SELECT id FROM users WHERE id=? AND portal='farmer' AND "+scoped.sql).bind(id,...scoped.params).first();if(!farmer)return fail("Farmer not found in your jurisdiction.",404);
    const rows=await env.DB.prepare("SELECT * FROM production_units WHERE farmer_id=? ORDER BY created_at DESC").bind(id).all();return json({data:rows.results||[]});
   }
   if(resource==="crop-plots"&&method==="GET"){
-   const rows=await env.DB.prepare("SELECT c.*,p.name AS unit_name,p.farmer_id,u.full_name AS farmer_name FROM crops c JOIN production_units p ON p.id=c.production_unit_id JOIN users u ON u.id=p.farmer_id WHERE u.province=? AND u.district=? AND u.sector=? ORDER BY c.planted_at DESC LIMIT 300").bind(user.province||"",user.district||"",user.sector||"").all();return json({data:rows.results||[]});
+   const scoped=regionScope(user,"u.");const rows=await env.DB.prepare("SELECT c.*,p.name AS unit_name,p.farmer_id,u.full_name AS farmer_name FROM crops c JOIN production_units p ON p.id=c.production_unit_id JOIN users u ON u.id=p.farmer_id WHERE "+scoped.sql+" ORDER BY c.planted_at DESC LIMIT 1000").bind(...scoped.params).all();return json({data:rows.results||[]});
   }
   if(resource==="livestock-units"&&method==="GET"){
-   const rows=await env.DB.prepare("SELECT l.*,p.name AS unit_name,p.farmer_id,u.full_name AS farmer_name FROM livestock l JOIN production_units p ON p.id=l.production_unit_id JOIN users u ON u.id=p.farmer_id WHERE u.province=? AND u.district=? AND u.sector=? ORDER BY l.acquired_at DESC LIMIT 300").bind(user.province||"",user.district||"",user.sector||"").all();return json({data:rows.results||[]});
+   const scoped=regionScope(user,"u.");const rows=await env.DB.prepare("SELECT l.*,p.name AS unit_name,p.farmer_id,u.full_name AS farmer_name FROM livestock l JOIN production_units p ON p.id=l.production_unit_id JOIN users u ON u.id=p.farmer_id WHERE "+scoped.sql+" ORDER BY l.acquired_at DESC LIMIT 1000").bind(...scoped.params).all();return json({data:rows.results||[]});
   }
   if(resource==="reports"&&method==="GET"&&action==="crops"){
    const row=await env.DB.prepare("SELECT COUNT(*) AS total,COUNT(DISTINCT p.farmer_id) AS farmers FROM crops c JOIN production_units p ON p.id=c.production_unit_id JOIN users u ON u.id=p.farmer_id WHERE u.province=? AND u.district=? AND u.sector=?").bind(user.province||"",user.district||"",user.sector||"").first();return json({data:row||{total:0,farmers:0}});
@@ -412,15 +443,44 @@ export async function handleData(request,env,user,path){
  }
 
 
- if(match.group==="operations"&&resource==="guides"&&action==="generate"&&method==="POST"&&user.portal==="farmer"){
-  if(!env.AI)return fail("Workers AI is not configured.",503);
-  const prompt=String(payload.prompt||payload.enterprise||payload.cropName||payload.animalType||"").trim();if(!prompt)return fail("Describe the crop or livestock enterprise for the guide.");
-  const result=await env.AI.run("@cf/meta/llama-3.1-8b-instruct",{messages:[
-   {role:"system",content:"Create a practical, structured agriculture guide for a farmer in Rwanda. Include planning, soil or housing, planting or feeding, water, health and biosecurity, monitoring, harvest or production, post-harvest and marketing. Be careful about veterinary medicine and do not invent current official prices."},
-   {role:"user",content:JSON.stringify(payload)}
-  ]});
-  const content=result.response||result.result?.response||"";if(!content)return fail("The guide could not be generated.",502);
-  return json({data:{title:"AHub Farm Guide: "+prompt,enterprise:prompt,category:payload.category||"plants",generatedAt:stamp(),chapters:[{title:"Practical farm guide",content}]}});
+ if(match.group==="weather_agriculture"){
+  if(user.portal!=="farmer")return fail("Agriculture weather is available in the Farmer Portal only.",403);
+  if(!env.WEATHERAPI_KEY)return fail("WeatherAPI is not configured on the AHub Worker.",503);
+  const lat=Number(url.searchParams.get("lat")),lon=Number(url.searchParams.get("lon"));
+  if(!Number.isFinite(lat)||lat < -90||lat > 90||!Number.isFinite(lon)||lon < -180||lon > 180)return fail("Enter valid field latitude and longitude coordinates.");
+  const crop=String(url.searchParams.get("crop")||"maize").toLowerCase();
+  const crops=new Set(["wheat","barley","maize","corn","soybean","potato","rice","cotton","tomato","sunflower","grape","none"]);
+  if(!crops.has(crop))return fail("Choose a supported crop type.");
+  const days=Number(url.searchParams.get("days")||7);
+  if(!Number.isInteger(days)||days<1||days>14)return fail("Forecast days must be between 1 and 14.");
+  const seasonStart=String(url.searchParams.get("season_start")||"");
+  if(seasonStart&&!/^\d{4}-\d{2}-\d{2}$/.test(seasonStart))return fail("Season start must use YYYY-MM-DD.");
+  if(seasonStart){const parsed=new Date(seasonStart+"T00:00:00Z"),today=new Date();today.setUTCHours(0,0,0,0);const age=(today.getTime()-parsed.getTime())/86400000;if(!Number.isFinite(parsed.getTime())||age<1||age>366)return fail("Season start must be within the previous 366 days and before today.");}
+  const params=new URLSearchParams({key:env.WEATHERAPI_KEY,q:lat+","+lon,days:String(days),crop});
+  if(seasonStart)params.set("season_start",seasonStart);
+  const upstream=await fetch("https://api.weatherapi.com/v1/agriculture.json?"+params.toString());
+  const result=await upstream.json().catch(()=>({}));
+  if(!upstream.ok||result.error){const code=result.error?.code;if(code===2009)return fail("WeatherAPI Agriculture requires a Business plan or above. Upgrade the WeatherAPI subscription to enable these indicators.",402);if(code===1002)return fail("The WeatherAPI key is invalid. Replace the WEATHERAPI_KEY Worker secret.",503);return fail(result.error?.message||"Agriculture weather is temporarily unavailable.",502);}
+  return json({data:result,source:"WeatherAPI"});
+ }
+ if(match.group==="weather_history"){
+  if(user.portal!=="farmer")return fail("Historical weather is available in the Farmer Portal only.",403);
+  if(!env.WEATHERAPI_KEY)return fail("WeatherAPI is not configured on the AHub Worker.",503);
+  const lat=Number(url.searchParams.get("lat")),lon=Number(url.searchParams.get("lon"));
+  if(!Number.isFinite(lat)||lat < -90||lat > 90||!Number.isFinite(lon)||lon < -180||lon > 180)return fail("Enter valid field GPS coordinates.");
+  const start=String(url.searchParams.get("start")||""),end=String(url.searchParams.get("end")||"");
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!/^\d{4}-\d{2}-\d{2}$/.test(end))return fail("Choose a valid historical start and end date.");
+  const from=new Date(start+"T00:00:00Z"),to=new Date(end+"T00:00:00Z"),today=new Date();today.setUTCHours(0,0,0,0);
+  const span=(to.getTime()-from.getTime())/86400000;
+  if(!Number.isFinite(from.getTime())||!Number.isFinite(to.getTime())||start<"2010-01-01"||span<0||span>365||to>=today)return fail("Choose a date range from 2010-01-01 through yesterday, no longer than 366 days.");
+  const params=new URLSearchParams({key:env.WEATHERAPI_KEY,q:lat+","+lon,dt:start,end_dt:end});
+  const upstream=await fetch("https://api.weatherapi.com/v1/history.json?"+params.toString());
+  const result=await upstream.json().catch(()=>({}));
+  if(!upstream.ok||result.error){const code=result.error?.code;if(code===2009)return fail("This historical date range is not included in your WeatherAPI subscription. Full history back to 2010 requires Business or Enterprise access.",402);if(code===1002)return fail("The WeatherAPI key is invalid. Replace the WEATHERAPI_KEY Worker secret.",503);return fail(result.error?.message||"Historical weather is temporarily unavailable.",502);}
+  const forecastdays=result.forecast?.forecastday||[];
+  const daily=forecastdays.map(item=>({date:item.date,maxtemp_c:item.day?.maxtemp_c,mintemp_c:item.day?.mintemp_c,avgtemp_c:item.day?.avgtemp_c,totalprecip_mm:item.day?.totalprecip_mm,avghumidity:item.day?.avghumidity}));
+  const summary={days:daily.length,rain_mm:daily.reduce((sum,x)=>sum+(Number(x.totalprecip_mm)||0),0),average_temp_c:daily.length?daily.reduce((sum,x)=>sum+(Number(x.avgtemp_c)||0),0)/daily.length:null};
+  return json({data:{location:result.location,summary,daily},source:"WeatherAPI"});
  }
  if(match.group==="operations"&&resource==="dashboard"&&method==="GET"){
   if(user.portal==="farmer"){
@@ -433,13 +493,25 @@ export async function handleData(request,env,user,path){
    ]);
    return json({data:{productionUnits:units?.n||0,activeProducts:products?.n||0,openOrders:orders?.n||0,pendingTasks:tasks?.n||0,unreadNotifications:notifications?.n||0}});
   }
-  const [farmers,units,cases,products]=await Promise.all([
-   env.DB.prepare("SELECT COUNT(*) n FROM users WHERE portal='farmer' AND province=? AND district=? AND sector=?").bind(user.province||"",user.district||"",user.sector||"").first(),
-   env.DB.prepare("SELECT COUNT(*) n FROM production_units p JOIN users u ON u.id=p.farmer_id WHERE u.province=? AND u.district=? AND u.sector=?").bind(user.province||"",user.district||"",user.sector||"").first(),
-   env.DB.prepare("SELECT COUNT(*) n FROM veterinary_cases WHERE province=? AND district=? AND sector=? AND status NOT IN ('resolved','closed')").bind(user.province||"",user.district||"",user.sector||"").first(),
-   env.DB.prepare("SELECT COUNT(*) n FROM products p JOIN users u ON u.id=p.farmer_id WHERE u.province=? AND u.district=? AND u.sector=? AND p.status IN ('available','active')").bind(user.province||"",user.district||"",user.sector||"").first()
+  if(user.portal==="customer"){
+   const [orders,demands,notifications,conversations]=await Promise.all([
+    env.DB.prepare("SELECT COUNT(*) n FROM orders WHERE customer_id=? AND status NOT IN ('completed','cancelled')").bind(user.id).first(),
+    env.DB.prepare("SELECT COUNT(*) n FROM demand_requests WHERE customer_id=? AND status='open'").bind(user.id).first(),
+    env.DB.prepare("SELECT COUNT(*) n FROM notifications WHERE user_id=? AND read_at IS NULL").bind(user.id).first(),
+    env.DB.prepare("SELECT COUNT(*) n FROM conversation_members WHERE user_id=?").bind(user.id).first()
+   ]);
+   return json({data:{openOrders:orders?.n||0,openDemandRequests:demands?.n||0,unreadNotifications:notifications?.n||0,conversations:conversations?.n||0}});
+  }
+  const scopedUsers=regionScope(user,"u."),scopedCases=regionScope(user,"c.");
+  const [farmers,units,cases,products,orders,announcements]=await Promise.all([
+   env.DB.prepare("SELECT COUNT(*) n FROM users u WHERE u.portal='farmer' AND u.status='active' AND "+scopedUsers.sql).bind(...scopedUsers.params).first(),
+   env.DB.prepare("SELECT COUNT(*) n FROM production_units p JOIN users u ON u.id=p.farmer_id WHERE "+scopedUsers.sql).bind(...scopedUsers.params).first(),
+   env.DB.prepare("SELECT COUNT(*) n FROM veterinary_cases c WHERE "+scopedCases.sql+" AND c.status NOT IN ('completed','resolved','closed')").bind(...scopedCases.params).first(),
+   env.DB.prepare("SELECT COUNT(*) n FROM products p JOIN users u ON u.id=p.farmer_id WHERE "+scopedUsers.sql+" AND p.status IN ('active','available')").bind(...scopedUsers.params).first(),
+   env.DB.prepare("SELECT COUNT(*) n FROM orders o JOIN users u ON u.id=o.farmer_id WHERE "+scopedUsers.sql+" AND o.status NOT IN ('completed','cancelled')").bind(...scopedUsers.params).first(),
+   env.DB.prepare("SELECT COUNT(*) n FROM announcements a WHERE a.status='published'").first()
   ]);
-  return json({data:{farmers:farmers?.n||0,productionUnits:units?.n||0,openVeterinaryCases:cases?.n||0,activeProducts:products?.n||0}});
+  return json({data:{scope:user.portal,farmers:farmers?.n||0,productionUnits:units?.n||0,openVeterinaryCases:cases?.n||0,activeProducts:products?.n||0,openOrders:orders?.n||0,publishedAnnouncements:announcements?.n||0,province:user.province||null,district:user.district||null,sector:user.sector||null}});
  }
  if(match.group==="operations"&&resource==="tasks"){
   if(method==="GET"){
@@ -601,18 +673,27 @@ export async function handleData(request,env,user,path){
 
  if(match.group==="operations"&&resource==="announcements"){
   if(method==="GET"&&!id){
-   const rows=await env.DB.prepare("SELECT * FROM announcements WHERE status='published' OR author_id=? ORDER BY created_at DESC LIMIT 200").bind(user.id).all();
-   return json({data:rows.results||[]});
+   const rows=await env.DB.prepare("SELECT * FROM announcements WHERE status='published' OR author_id=? ORDER BY created_at DESC LIMIT 500").bind(user.id).all();
+   return json({data:(rows.results||[]).filter(row=>announcementVisibleTo(user,row))});
   }
   if(method==="POST"&&!id){
    if(!["sector","district","province","rab"].includes(user.portal))return fail("Your portal cannot publish announcements.",403);
    if(!String(payload.title||"").trim()||!String(payload.body||"").trim())return fail("Announcement title and message are required.");
-   const announcementId=uid(),time=stamp(),audience=payload.audience||{portals:["farmer","customer"]};
+   const announcementId=uid(),time=stamp();
+   const audience={...(payload.audience||{portals:["farmer","customer"]})};
+   if(!Array.isArray(audience.portals)||!audience.portals.length)return fail("Select at least one recipient portal.");
+   const allowedPortals=new Set(["farmer","customer","sector","district","province","rab","nsg"]);
+   if(audience.portals.some(portal=>!allowedPortals.has(portal)))return fail("The announcement contains an invalid recipient portal.");
+   // An officer cannot widen an announcement beyond their own administrative jurisdiction.
+   if(user.portal==="province")audience.province=user.province;
+   if(user.portal==="district"){audience.province=user.province;audience.district=user.district;}
+   if(user.portal==="sector"){audience.province=user.province;audience.district=user.district;audience.sector=user.sector;}
    await env.DB.prepare("INSERT INTO announcements(id,author_id,title,body,audience_json,status,published_at,created_at) VALUES(?,?,?,?,?,'draft',NULL,?)").bind(announcementId,user.id,String(payload.title).trim(),String(payload.body).trim(),JSON.stringify(audience),time).run();
    return json({data:{id:announcementId,title:payload.title,body:payload.body,audience,status:"draft",createdAt:time}},201);
   }
   if(id&&method==="GET"){
-   const row=await env.DB.prepare("SELECT * FROM announcements WHERE id=?").bind(id).first();if(!row)return fail("Announcement not found.",404);
+   const row=await env.DB.prepare("SELECT * FROM announcements WHERE id=?").bind(id).first();
+   if(!row||!announcementVisibleTo(user,row))return fail("Announcement not found.",404);
    return json({data:row});
   }
   if(id&&method==="PATCH"&&["sector","district","province","rab"].includes(user.portal)){
@@ -623,7 +704,11 @@ export async function handleData(request,env,user,path){
   if(id&&action==="publish"&&method==="POST"&&["sector","district","province","rab"].includes(user.portal)){
    const row=await env.DB.prepare("SELECT * FROM announcements WHERE id=? AND author_id=?").bind(id,user.id).first();if(!row)return fail("Announcement not found.",404);
    const audience=parse(row.audience_json),portals=Array.isArray(audience.portals)?audience.portals:["farmer"],time=stamp();
-   const users=await env.DB.prepare("SELECT id FROM users WHERE status='active' AND portal IN ("+portals.map(()=>"?").join(",")+")").bind(...portals).all();
+   const allowedPortals=new Set(["farmer","customer","sector","district","province","rab","nsg"]);
+   if(!portals.length||portals.some(portal=>!allowedPortals.has(portal)))return fail("The announcement audience is invalid.");
+   const filters=["status='active'","portal IN ("+portals.map(()=>"?").join(",")+")"],params=[...portals];
+   for(const key of ["province","district","sector"]){if(audience[key]){filters.push(key+"=?");params.push(String(audience[key]));}}
+   const users=await env.DB.prepare("SELECT id,portal FROM users WHERE "+filters.join(" AND ")).bind(...params).all();
    await env.DB.prepare("UPDATE announcements SET status='published',published_at=? WHERE id=?").bind(time,id).run();
    for(const target of users.results||[]){
     await env.DB.prepare("INSERT OR IGNORE INTO announcement_receipts(announcement_id,user_id) VALUES(?,?)").bind(id,target.id).run();
@@ -640,12 +725,13 @@ export async function handleData(request,env,user,path){
   }
   if(id&&["seen","acknowledge"].includes(action)&&method==="POST"){
    const field=action==="seen"?"seen_at":"acknowledged_at";
-   const row=await env.DB.prepare("SELECT id FROM announcements WHERE id=? AND status='published'").bind(id).first();if(!row)return fail("Announcement not found.",404);
+   const row=await env.DB.prepare("SELECT * FROM announcements WHERE id=? AND status='published'").bind(id).first();if(!row||!announcementVisibleTo(user,row))return fail("Announcement not found.",404);
    await env.DB.prepare("INSERT OR IGNORE INTO announcement_receipts(announcement_id,user_id) VALUES(?,?)").bind(id,user.id).run();
    await env.DB.prepare("UPDATE announcement_receipts SET "+field+"=? WHERE announcement_id=? AND user_id=?").bind(stamp(),id,user.id).run();
    return json({data:{announcementId:id,[action]:true}});
   }
   if(id&&action==="acks"&&method==="GET"&&["sector","district","province","rab"].includes(user.portal)){
+   const announcement=await env.DB.prepare("SELECT * FROM announcements WHERE id=? AND author_id=?").bind(id,user.id).first();if(!announcement)return fail("Announcement not found.",404);
    const rows=await env.DB.prepare("SELECT r.*,u.full_name,u.email FROM announcement_receipts r JOIN users u ON u.id=r.user_id WHERE r.announcement_id=?").bind(id).all();return json({data:rows.results||[]});
   }
  }

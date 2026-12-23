@@ -21,13 +21,34 @@ function json(data, status = 200) {
 }
 
 async function checkDatabase(env) {
-  if (!env.DB) return { connected: false, reason: "d1_binding_missing" };
+  if (!env.DB) return { connected: false, schemaReady: false, reason: "d1_binding_missing" };
   try {
     const row = await env.DB.prepare("SELECT 1 AS ok").first();
-    if (Number(row?.ok) !== 1) return { connected: false, reason: "d1_query_unexpected_result" };
-    return { connected: true, database: "ahub-database", engine: "cloudflare-d1" };
+    if (Number(row?.ok) !== 1) return { connected: false, schemaReady: false, reason: "d1_query_unexpected_result" };
+    const requiredTables = [
+      "users", "sessions", "production_units", "crops", "livestock", "products",
+      "orders", "order_items", "veterinary_cases", "vet_visit_requests",
+      "notifications", "announcements", "announcement_receipts", "audit_logs",
+      "conversations", "conversation_members", "messages", "learning_courses",
+      "learning_assignments", "learning_exams", "learning_submissions",
+      "learning_attempts", "incidents", "security_policies", "push_subscriptions",
+      "demand_requests", "app_records", "app_events", "assistant_turns"
+    ];
+    const placeholders = requiredTables.map(() => "?").join(",");
+    const result = await env.DB.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name IN (" + placeholders + ")"
+    ).bind(...requiredTables).all();
+    const found = new Set((result.results || []).map(item => item.name));
+    const missingTables = requiredTables.filter(name => !found.has(name));
+    return {
+      connected: true,
+      schemaReady: missingTables.length === 0,
+      missingTables,
+      database: "ahub-database",
+      engine: "cloudflare-d1"
+    };
   } catch (error) {
-    return { connected: false, reason: "d1_query_failed", detail: String(error?.message || "unknown_error").slice(0, 160) };
+    return { connected: false, schemaReady: false, reason: "d1_query_failed", detail: String(error?.message || "unknown_error").slice(0, 160) };
   }
 }
 
@@ -42,21 +63,23 @@ export default {
         service: "ahub-api",
         platform: "cloudflare-workers",
         status: "worker_online",
-        migrationStage: databaseCheck.connected ? "d1_application_api_connected" : "cloudflare_d1_connection_failed",
-        apiReady: databaseCheck.connected && !!env.JWT_SECRET,
-        migratedApiGroups: ["authentication", "farmer-production-units-crops-livestock", "marketplace-orders-favorites", "veterinary-governance", "learning-courses-assignments-exams", "nsg-administration", "messaging-notifications-announcements", "sector-monitoring", "assistant-guides", "weather"],
+        migrationStage: !databaseCheck.connected ? "cloudflare_d1_connection_failed" : databaseCheck.schemaReady ? "d1_core_schema_ready" : "d1_schema_incomplete",
+        apiReady: databaseCheck.connected && databaseCheck.schemaReady && !!env.JWT_SECRET,
+        apiCoverage: "partial_feature_parity_requires_portal_workflow_tests",
+        migratedApiGroups: ["authentication", "farmer-production-units-crops-livestock", "marketplace-orders-favorites", "veterinary-governance", "learning-courses-assignments-exams", "nsg-administration", "messaging-notifications-announcements", "sector-monitoring", "assistant-chat", "weather"],
         integrations: {
           workersAI: !!env.AI,
-          weather: true,
-          emailMfa: env.EMAIL_MFA_ENABLED === "true" && !!env.RESEND_API_KEY && !!env.EMAIL_FROM,
+          weather: { openMeteoForecast: true, weatherApiAgriculture: !!env.WEATHERAPI_KEY, weatherApiHistory: !!env.WEATHERAPI_KEY },
+          emailMfa: false,
+          emailVerification: false,
           translation: !!env.GOOGLE_TRANSLATE_API_KEY,
           mediaStorage: "inline-d1-limited-size"
         },
         database: databaseCheck.connected ? "connected" : "disconnected",
         databaseCheck,
-        firebase: "hosting_frontend",
+        firebase: { hosting: "frontend", authentication: "not_integrated" },
         timestamp: new Date().toISOString()
-      }, databaseCheck.connected ? 200 : 503);
+      }, databaseCheck.connected && databaseCheck.schemaReady ? 200 : 503);
     }
 
     try {

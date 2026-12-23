@@ -10,7 +10,7 @@ This is the Cloudflare Workers API for AHub. The React frontend is configured to
 - KV binding: `CACHE`
 - Workers AI binding: `AI`
 
-The Worker uses bcrypt-compatible password hashes, signed JWTs, D1-backed sessions, token-version checks, account status checks, failed-login lockout and the existing portal approval hierarchy.
+The Worker uses bcrypt-compatible password hashes, signed JWTs, D1-backed sessions, token-version checks, account status checks and failed-login lockout. Farmer and Customer sessions are issued for 365 days. Email verification, MFA and hierarchy approval are currently paused under the temporary onboarding policy.
 
 ## Migrated API domains
 
@@ -22,20 +22,20 @@ The Worker uses bcrypt-compatible password hashes, signed JWTs, D1-backed sessio
 - NSG users, sessions, audit events, incidents, policies, reports and system health
 - Sector farmer lists, crop/livestock monitoring, inspections and reports
 - Conversations, messages, notifications and announcements
-- Workers AI assistant, public assistant and guide generation
-- Weather forecasts through Open-Meteo
+- Gemini-first AI assistant with Workers AI fallback and conversation history
+- Open-Meteo current forecasts plus WeatherAPI field agriculture and historical-weather endpoints (the latter require an eligible Business/Enterprise WeatherAPI subscription)
 
 Unsupported legacy collections are retained in `legacy_documents` so that no source records are silently discarded.
 
 ## Optional integration configuration
 
-The application API can start with D1 and `JWT_SECRET`. These optional integrations require their own credentials:
+The application API can start with D1 and `JWT_SECRET`. The current optional integrations require their own credentials:
 
-- Email MFA for sector, district, province and RAB accounts: `EMAIL_MFA_ENABLED=true`, `RESEND_API_KEY`, and a verified `EMAIL_FROM` sender.
+- Email verification and MFA are paused. The current code does not use Firebase Authentication to verify Worker sessions; Firebase currently serves the frontend only. Do not enable Resend or claim Firebase email verification is active until that flow is implemented and tested.
 - Google translation: `GOOGLE_TRANSLATE_API_KEY`.
-- Larger media storage: bind an R2 bucket and move uploads out of inline D1 metadata. Current small uploads are stored inline and should remain size-limited.
+- Media storage: uploads currently use size-limited inline D1 metadata. R2 is not bound to the Worker; Cloudflare requires R2 to be enabled in the account Dashboard before the `ahub-storage` bucket can be connected. Do not treat R2-backed uploads as active.
 
-NSG remains password-only, matching the existing portal policy. Do not disable officer MFA merely to bypass missing email credentials.
+NSG remains password-only. All officer approval and MFA checks are temporarily paused at the user's request; re-enable the intended hierarchy and official MFA only after the role workflows are verified.
 
 ## Legacy MongoDB transfer
 

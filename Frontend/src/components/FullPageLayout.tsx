@@ -4,7 +4,6 @@ import { ToastProvider } from "../lib/announce"
 import { Link, useNavigate } from "react-router-dom"
 import {
   MapPinned,
-  Sparkles,
   GraduationCap,
   ClipboardCheck,
   Package,
@@ -54,7 +53,6 @@ const navGroups = [
       { href: "/farmer/vet-visits", label: "Veterinary Visits", icon: Stethoscope },
       { href: "/farmer/issues", label: "Report an Issue", icon: CircleAlert },
       { href: "/farmer/updates", label: "Updates", icon: Megaphone },
-      { href: "/farmer/guide-me", label: "Guide Me", icon: Sparkles },
       { href: "/farmer/courses", label: "Courses", icon: GraduationCap },
       { href: "/farmer/ai-assistant", label: "AI Assistant", icon: BookOpen },
       { href: "/farmer/sign-out", label: "Sign Out", icon: LogOut },

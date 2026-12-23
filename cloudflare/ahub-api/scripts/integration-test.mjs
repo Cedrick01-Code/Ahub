@@ -59,6 +59,7 @@ try {
   assert.equal(officerRequest.approvalRequired, false);
   const officerLogin = await req("/api/auth/login", "POST", { role: "sector", email: officerEmail, password: "Sector-Officer-Test-2026!" });
   assert.equal(officerLogin.user.portal, "sector");
+  const officerToken = officerLogin.token;
   const roles = await req("/api/auth/roles");
   assert.ok(roles.portals.some(x => x.key === "farmer"));
   const farmerEmail = `farmer-${suffix}@ahub.test`;
@@ -95,6 +96,50 @@ try {
   const customerLogin = await req("/api/auth/login", "POST", { role: "customer", email: customerEmail, password });
   assert.ok(customerLogin.token);
   const customerToken = customerLogin.token;
+
+  // A sector announcement must not leak to farmers outside the author's jurisdiction.
+  const outsideEmail = `outside-${suffix}@ahub.test`;
+  const outsideRegistration = await req("/api/auth/register", "POST", {
+    role: "farmer", fullName: "Outside Scope Farmer", email: outsideEmail,
+    phone: `+25070${suffix.slice(0,7)}`, password,
+    province: "Western Province", district: "Rubavu", sector: "Gisenyi"
+  });
+  assert.equal(outsideRegistration.status, "active");
+  const outsideLogin = await req("/api/auth/login", "POST", { role: "farmer", email: outsideEmail, password });
+  const announcement = await req("/api/operations/announcements", "POST", {
+    title: "Sector-only test notice", body: "This notice is for one sector.",
+    audience: { portals: ["farmer"] }
+  }, officerToken);
+  await req(`/api/operations/announcements/${announcement.data.id}/publish`, "POST", {}, officerToken);
+  const inScopeAnnouncements = await req("/api/operations/announcements", "GET", undefined, farmerToken);
+  const outOfScopeAnnouncements = await req("/api/operations/announcements", "GET", undefined, outsideLogin.token);
+  assert.ok(inScopeAnnouncements.data.some(x => x.id === announcement.data.id));
+  assert.ok(!outOfScopeAnnouncements.data.some(x => x.id === announcement.data.id));
+  const hiddenAnnouncement = await fetch(base + `/api/operations/announcements/${announcement.data.id}`, { headers: { authorization: `Bearer ${outsideLogin.token}` } });
+  assert.equal(hiddenAnnouncement.status, 404, "Out-of-scope users must not fetch announcement details.");
+
+  // The same dashboard endpoints must aggregate at the caller's hierarchy level.
+  const registerOfficer = async (role, name, email, phone, region) => {
+    await req("/api/auth/register", "POST", {
+      role, fullName: name, email, phone, password: "Hierarchy-Test-Password-2026!",
+      position: role.toUpperCase() + " test officer", ...region
+    });
+    return req("/api/auth/login", "POST", { role, email, password: "Hierarchy-Test-Password-2026!" });
+  };
+  const provinceLogin = await registerOfficer("province", "Province Test Officer", `province-${suffix}@ahub.test`, `+25073${suffix.slice(0,7)}`, { province: "Eastern Province" });
+  const districtLogin = await registerOfficer("district", "District Test Officer", `district-${suffix}@ahub.test`, `+25072${suffix.slice(0,7)}`, { province: "Eastern Province", district: "Kayonza" });
+  const rabLogin = await registerOfficer("rab", "RAB Test Officer", `rab-${suffix}@ahub.test`, `+25071${suffix.slice(0,7)}`, {});
+  const sectorOverview = await req("/api/sector/overview", "GET", undefined, officerToken);
+  const districtOverview = await req("/api/sector/overview", "GET", undefined, districtLogin.token);
+  const provinceOverview = await req("/api/sector/overview", "GET", undefined, provinceLogin.token);
+  const nationalOverview = await req("/api/sector/overview", "GET", undefined, rabLogin.token);
+  assert.ok(sectorOverview.data.farmers >= 1);
+  assert.ok(districtOverview.data.farmers >= sectorOverview.data.farmers);
+  assert.ok(provinceOverview.data.farmers >= districtOverview.data.farmers);
+  assert.ok(nationalOverview.data.farmers >= provinceOverview.data.farmers);
+  const nationalDashboard = await req("/api/operations/dashboard", "GET", undefined, rabLogin.token);
+  assert.ok(nationalDashboard.data.farmers >= provinceOverview.data.farmers);
+
   const order = await req("/api/operations/orders", "POST", { productId: product.data.id, quantity: 2, deliveryMethod: "pickup" }, customerToken);
   assert.equal(order.data.status, "requested");
   await req(`/api/operations/orders/${order.data.id}/status`, "PATCH", { status: "confirmed" }, farmerToken);

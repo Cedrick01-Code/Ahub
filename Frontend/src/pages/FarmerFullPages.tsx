@@ -1,5 +1,5 @@
 import { FarmerProductionDashboard } from "../portals/FarmerProductionDashboard"
-import { GuideMe } from "../portals/GuideMe"
+import { AgricultureWeatherPanel } from "../portals/AgricultureWeatherPanel"
 import { FarmerCourses } from "../portals/FarmerCourses"
 import { FarmerLearning } from "../portals/FarmerLearning"
 import { AIChat } from "../components/AIChat"
@@ -287,6 +287,7 @@ export function FarmerWeatherPage() {
           )}
         </div>
       )}
+      <AgricultureWeatherPanel />
     </FullPageLayout>
   )
 }
@@ -299,18 +300,6 @@ export function FarmerPlotsPage() {
       activeHref="/farmer/plots"
     >
       <FarmerProductionDashboard />
-    </FullPageLayout>
-  )
-}
-
-export function FarmerGuideMePage() {
-  return (
-    <FullPageLayout
-      title="Guide Me"
-      subtitle="AI-powered farm guides for your registered plots"
-      activeHref="/farmer/guide-me"
-    >
-      <GuideMe onBack={() => window.history.back()} />
     </FullPageLayout>
   )
 }
