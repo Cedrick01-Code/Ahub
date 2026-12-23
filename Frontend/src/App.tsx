@@ -101,6 +101,11 @@ const FarmerPlotsPage = lazy(() =>
     default: m.FarmerPlotsPage,
   })),
 )
+const FarmerProductionRegisterPage = lazy(() =>
+  import("./pages/FarmerFullPages").then((m) => ({
+    default: m.FarmerProductionRegisterPage,
+  })),
+)
 const FarmerTasksPage = lazy(() =>
   import("./pages/FarmerFullPages").then((m) => ({
     default: m.FarmerTasksPage,
@@ -678,7 +683,7 @@ function ProtectedRoutes() {
         />
         <Route
           path="/farmer/production-units/register"
-          element={<Navigate to="/farmer/plots" replace />}
+          element={<FarmerProductionRegisterPage />}
         />
         <Route path="/farmer/weather" element={<FarmerWeatherPage />} />
         <Route path="/farmer/plots" element={<FarmerPlotsPage />} />

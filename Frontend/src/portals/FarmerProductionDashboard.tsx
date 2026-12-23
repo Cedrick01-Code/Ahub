@@ -100,8 +100,41 @@ export function FarmerProductionDashboard() {
     try {
       setLoading(true)
       const unitsRes = await productionApi.getUnits()
-      setUnits(unitsRes.units || [])
-      computeStats(unitsRes.units || [])
+      const rawUnits = Array.isArray(unitsRes) ? unitsRes : unitsRes.units || unitsRes.data || []
+      const normalizedUnits = rawUnits.map((row) => {
+        const metadata = row.metadata || (typeof row.metadata_json === "string" ? JSON.parse(row.metadata_json || "{}") : {})
+        const location = row.location || (typeof row.location_json === "string" ? JSON.parse(row.location_json || "{}") : {})
+        const crop = metadata.crop || {}
+        const livestock = metadata.livestock || {}
+        const category = metadata.category || (row.unit_type === "livestock" ? "animals" : "plants")
+        return {
+          ...row,
+          _id: row._id || row.id,
+          createdAt: row.createdAt || row.created_at,
+          location,
+          category,
+          plantData: row.plantData || {
+            cropName: crop.cropName || row.crop_type,
+            cropVariety: crop.cropVariety || row.variety,
+            landSize: row.area,
+            landUnit: row.area_unit,
+            soilType: metadata.soilType || location.soilType,
+            landOwnership: metadata.ownership,
+            plantingDate: crop.plantingDate || row.planted_at,
+            expectedHarvestDate: crop.expectedHarvest || row.expected_harvest_at,
+            currentGrowthStage: crop.currentGrowthStage || "prepared",
+            irrigationMethod: metadata.irrigationMethod || location.irrigationMethod,
+          },
+          livestockData: row.livestockData || {
+            animalType: livestock.animalType || row.species,
+            breed: livestock.breed || row.breed,
+            population: { total: livestock.population || row.quantity || 0 },
+            health: { generalStatus: row.health_status || "healthy" },
+          },
+        }
+      })
+      setUnits(normalizedUnits)
+      computeStats(normalizedUnits)
     } catch (error) {
       announce("Failed to load production units", "error")
     } finally {

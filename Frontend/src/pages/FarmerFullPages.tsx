@@ -1,4 +1,8 @@
 import { FarmerProductionDashboard } from "../portals/FarmerProductionDashboard"
+import { PlotRegistrationWizard, type PlotData } from "../portals/PlotRegistrationWizard"
+import { productionApi } from "../lib/productionApi"
+import { useAnnounce } from "../lib/announce"
+import { useNavigate } from "react-router-dom"
 import { AgricultureWeatherPanel } from "../portals/AgricultureWeatherPanel"
 import { FarmerCourses } from "../portals/FarmerCourses"
 import { FarmerLearning } from "../portals/FarmerLearning"
@@ -300,6 +304,113 @@ export function FarmerPlotsPage() {
       activeHref="/farmer/plots"
     >
       <FarmerProductionDashboard />
+    </FullPageLayout>
+  )
+}
+
+export function FarmerProductionRegisterPage() {
+  const navigate = useNavigate()
+  const announce = useAnnounce()
+
+  const handleRegister = async (plot: PlotData) => {
+    const isDraft = Boolean(plot.isDraft)
+    const metadata = {
+      category: plot.category,
+      plotId: plot.plotId,
+      ownership: plot.ownership,
+      soilType: plot.soilType,
+      irrigationMethod: plot.irrigation,
+      crop: plot.category === "plants" ? {
+        cropName: plot.cropName.trim(),
+        cropVariety: plot.cropVariety.trim(),
+        plantingDate: plot.plantingDate,
+        expectedHarvest: plot.expectedHarvest,
+        expectedYield: plot.expectedYield ? Number(plot.expectedYield) : null,
+        yieldUnit: plot.yieldUnit,
+        currentGrowthStage: "prepared",
+      } : undefined,
+      livestock: plot.category === "animals" ? {
+        animalType: plot.animalType,
+        breed: plot.breed.trim(),
+        population: Number.parseInt(plot.population, 10) || 0,
+      } : undefined,
+      description: plot.description.trim(),
+    }
+
+    const created = await productionApi.createUnit({
+      name: plot.name.trim(),
+      unitType: plot.category === "plants" ? "crop" : "livestock",
+      area: plot.area ? Number(plot.area) : null,
+      areaUnit: plot.unit,
+      location: {
+        village: plot.village.trim(),
+        cell: plot.cell.trim(),
+        gpsCoordinates: plot.gpsLatitude && plot.gpsLongitude
+          ? { latitude: Number(plot.gpsLatitude), longitude: Number(plot.gpsLongitude) }
+          : null,
+        soilType: plot.soilType,
+        irrigationMethod: plot.irrigation,
+      },
+      status: isDraft ? "draft" : plot.status,
+      metadata,
+    })
+
+    const unitId = created?.id || created?._id
+    if (!unitId) throw new Error("The unit was saved, but the API did not return its identifier.")
+
+    let detailSaveWarning = ""
+    try {
+      if (plot.category === "plants" && plot.cropName.trim()) {
+        await productionApi.createCropMonitoring(unitId, {
+          cropType: plot.cropName.trim(),
+          variety: plot.cropVariety.trim(),
+          plantedAt: plot.plantingDate || null,
+          expectedHarvestAt: plot.expectedHarvest || null,
+          quantity: plot.expectedYield ? Number(plot.expectedYield) : null,
+          unit: plot.yieldUnit,
+          status: isDraft ? "planned" : "growing",
+          ...metadata.crop,
+        })
+      } else if (
+        plot.category === "animals" &&
+        plot.animalType &&
+        (!isDraft || plot.population.trim())
+      ) {
+        await productionApi.createLivestockPopulation(unitId, {
+          species: plot.animalType,
+          breed: plot.breed.trim(),
+          quantity: Number.parseInt(plot.population, 10) || 1,
+          healthStatus: "healthy",
+          ...metadata.livestock,
+        })
+      }
+    } catch (error) {
+      detailSaveWarning = error instanceof Error
+        ? error.message
+        : "Some crop or livestock details could not be saved."
+    }
+
+    announce(
+      detailSaveWarning
+        ? `Unit saved, but its detailed crop/livestock record needs attention: ${detailSaveWarning}`
+        : isDraft
+          ? "Production unit draft saved"
+          : "Production unit registered successfully",
+      detailSaveWarning ? "warning" : "success",
+    )
+    navigate("/farmer/plots", { replace: true })
+  }
+
+  return (
+    <FullPageLayout
+      title="Register Production Unit"
+      subtitle="Add a crop plot or livestock unit to your farm"
+      activeHref="/farmer/plots"
+    >
+      <PlotRegistrationWizard
+        onSubmit={handleRegister}
+        onCancel={() => navigate("/farmer/plots")}
+      />
     </FullPageLayout>
   )
 }

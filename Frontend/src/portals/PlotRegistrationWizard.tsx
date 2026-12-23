@@ -1,4 +1,6 @@
 import { useState, useCallback } from "react"
+import L from "leaflet"
+import "leaflet/dist/leaflet.css"
 import {
   MapPin,
   Sprout,
@@ -103,30 +105,10 @@ const IRRIGATION_OPTIONS = [
 ]
 
 const STATUS_OPTIONS = [
-  {
-    value: "planning",
-    label: "Planning",
-    color: COLORS.badgePlanning,
-    textColor: COLORS.badgePlanningText,
-  },
-  {
-    value: "active",
-    label: "Active",
-    color: COLORS.badgeActive,
-    textColor: COLORS.badgeActiveText,
-  },
-  {
-    value: "fallow",
-    label: "Fallow",
-    color: COLORS.badgeFallow,
-    textColor: COLORS.badgeFallowText,
-  },
-  {
-    value: "harvesting",
-    label: "Harvesting",
-    color: COLORS.badgeHarvesting,
-    textColor: COLORS.badgeHarvestingText,
-  },
+  { value: "active", label: "Active", color: COLORS.badgeActive, textColor: COLORS.badgeActiveText },
+  { value: "draft", label: "Draft", color: COLORS.badgePlanning, textColor: COLORS.badgePlanningText },
+  { value: "paused", label: "Paused", color: COLORS.badgeFallow, textColor: COLORS.badgeFallowText },
+  { value: "completed", label: "Completed", color: COLORS.badgeHarvesting, textColor: COLORS.badgeHarvestingText },
 ]
 
 const CATEGORY_OPTIONS = [
@@ -134,7 +116,7 @@ const CATEGORY_OPTIONS = [
   { value: "animals", label: "Livestock", icon: PawPrint, color: "#F59E0B" },
 ]
 
-const UNIT_OPTIONS = ["ha", "acres", "sqm", "m²"]
+const UNIT_OPTIONS = ["hectares", "acres", "sqm", "other"]
 
 export interface PlotData {
   plotId: string
@@ -143,6 +125,8 @@ export interface PlotData {
   ownership: string
   area: string
   unit: string
+  village: string
+  cell: string
   gpsLatitude: string
   gpsLongitude: string
   soilType: string
@@ -158,6 +142,7 @@ export interface PlotData {
   animalType: string
   breed: string
   population: string
+  isDraft?: boolean
 }
 
 interface PlotRegistrationWizardProps {
@@ -193,7 +178,9 @@ export function PlotRegistrationWizard({
     category: "plants",
     ownership: "owned",
     area: "",
-    unit: "ha",
+    unit: "hectares",
+    village: "",
+    cell: "",
     gpsLatitude: "",
     gpsLongitude: "",
     soilType: "loamy",
@@ -204,7 +191,7 @@ export function PlotRegistrationWizard({
     cropVariety: "",
     expectedYield: "",
     yieldUnit: "kg",
-    status: "planning",
+    status: "active",
     description: "",
     animalType: "cattle",
     breed: "",
@@ -219,9 +206,13 @@ export function PlotRegistrationWizard({
       if (!formData.name.trim()) newErrors.name = "Plot name is required"
       if (!formData.category) newErrors.category = "Category is required"
       if (!formData.ownership) newErrors.ownership = "Ownership is required"
-      if (!formData.area) newErrors.area = "Area is required"
+      if (!formData.area || !Number.isFinite(Number(formData.area)) || Number(formData.area) <= 0) {
+        newErrors.area = "Enter an area greater than zero"
+      }
       if (!formData.unit) newErrors.unit = "Unit is required"
     } else if (step === 1) {
+      if (!formData.village.trim()) newErrors.village = "Village is required"
+      if (!formData.cell.trim()) newErrors.cell = "Cell is required"
       if (!formData.soilType) newErrors.soilType = "Soil type is required"
       if (!formData.irrigation)
         newErrors.irrigation = "Irrigation method is required"
@@ -404,6 +395,12 @@ export function PlotRegistrationWizard({
           className="bg-white rounded-2xl border p-6 md:p-8 shadow-sm"
           style={{ borderColor: COLORS.borderSubtle }}
         >
+          {errors.form && (
+            <div role="alert" className="mb-5 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{errors.form}</span>
+            </div>
+          )}
           {renderStepContent()}
         </div>
 
@@ -682,6 +679,22 @@ function StepLocationSoil({
       </h3>
 
       <div className="grid md:grid-cols-2 gap-4">
+        <InputField
+          name="village"
+          label="Village *"
+          value={formData.village}
+          onChange={updateField}
+          placeholder="Enter your village"
+          error={errors.village}
+        />
+        <InputField
+          name="cell"
+          label="Cell *"
+          value={formData.cell}
+          onChange={updateField}
+          placeholder="Enter your cell"
+          error={errors.cell}
+        />
         <div className="md:col-span-2">
           <label
             className="block text-sm font-medium mb-2"
