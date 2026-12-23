@@ -116,7 +116,7 @@ const routes=[
  [/^\/api\/sector\/(overview|farmers|crop-plots|livestock-units|inspections|reports)(?:\/([^/]+))?(?:\/(.*))?$/,"sector",["sector","district","province","rab","farmer"]],
  [/^\/api\/learning\/(courses|assignments|notifications|submissions|exams|attempts|practice-reports|review-queue)(?:\/([^/]+))?(?:\/(.*))?$/,"learning",["farmer","sector","rab"]],
  [/^\/api\/nsg\/(overview|users|events|incidents|audit-logs|sessions|alerts|policies|authentication|system-health|backups|reports)(?:\/([^/]+))?(?:\/(.*))?$/,"nsg",["nsg"]],
- [/^\/api\/workflows\/(market\/demand|contacts|conversations|veterinary\/cases|veterinary\/visits|veterinary\/campaigns|prices|deliveries|admin\/regions|admin\/officers|admin\/catalog|admin\/programs|audit\/events)(?:\/([^/]+))?(?:\/(.*))?$/,"workflows",["farmer","customer","sector","district","province","rab","nsg"]]
+ [/^\/api\/workflows\/(market\/demand|contacts|conversations|veterinary\/cases|veterinary\/visits|veterinary\/campaigns|prices|deliveries|admin\/regions|admin\/officers|admin\/catalog|admin\/programs|admin\/reports|audit\/events)(?:\/([^/]+))?(?:\/(.*))?$/,"workflows",["farmer","customer","sector","district","province","rab","nsg"]]
 ];
 const domainMap={plots:"plots",products:"products",orders:"orders",favorites:"favorites",issues:"issues","vet-visits":"vet_visits",problems:"problems",visits:"visits",tasks:"field_tasks",announcements:"announcements",notifications:"notifications","push-subscriptions":"push_subscriptions",assistant:"assistant_turns",courses:"learning_courses",assignments:"learning_assignments",submissions:"learning_submissions",exams:"learning_exams",attempts:"learning_attempts","practice-reports":"practice_reports",incidents:"incidents",alerts:"security_alerts",policies:"security_policies",backups:"security_backups",conversations:"conversations",contacts:"users",prices:"official_prices","market/demand":"demand_requests","veterinary/cases":"veterinary_cases","veterinary/visits":"vet_visit_requests","audit/events":"audit_logs"};
 function dataObject(body){return body&&typeof body==="object"&&!Array.isArray(body)?body:{}}
@@ -146,7 +146,7 @@ export async function handleData(request,env,user,path){
   }else body=await request.json().catch(()=>({}));
  }
  const payload=dataObject(body);
- if(match.group==="workflows"&&["market/demand","prices","deliveries","veterinary/cases","veterinary/campaigns","admin/regions","admin/officers","admin/catalog","admin/programs"].includes(resource)){
+ if(match.group==="workflows"&&["market/demand","prices","deliveries","veterinary/cases","veterinary/campaigns","admin/regions","admin/officers","admin/catalog","admin/programs","admin/reports"].includes(resource)){
   const handled=await handleWorkflow(request,env,user,resource,id,action,payload);
   if(handled)return handled;
  }
