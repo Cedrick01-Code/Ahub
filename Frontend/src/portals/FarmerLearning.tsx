@@ -951,7 +951,7 @@ export function FarmerLearning({ role, announce }: LearningProps) {
                     <div>
                       <b className="text-sm text-slate-900">{attempt.examTitle || "Examination"}</b>
                       <p className="text-xs text-slate-500">{String(attempt.stage || "district").toUpperCase()} stage · {attempt.submittedAt ? new Date(attempt.submittedAt).toLocaleString() : "Submitted"}{attempt.autoSubmitted ? " · Auto-submitted" : ""}</p>
-                      {attempt.stagePercentage !== undefined && <p className="mt-1 text-xs text-slate-500">Stage aggregate: {Number(attempt.stagePercentage).toFixed(1)}%</p>}
+                      {attempt.stagePercentage !== undefined && <p className="mt-1 text-xs text-slate-500">Stage aggregate: {Number(attempt.stagePercentage).toFixed(1)}% · {attempt.stagePassed ? "Stage passed" : "Stage requirements not yet met"}</p>}
                     </div>
                     <div className="text-right">
                       <b className="text-sm text-emerald-800">{attempt.status === "graded" ? `${Number(attempt.percentage ?? attempt.score ?? 0).toFixed(1)}%` : "Awaiting marking"}</b>
