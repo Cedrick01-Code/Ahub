@@ -3,6 +3,7 @@ import {
   useMemo,
   useState,
   useCallback,
+  useRef,
   type FormEvent,
 } from "react"
 import {
@@ -115,6 +116,9 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
     deadlineAt: string
   } | null>(null)
   const [examAnswers, setExamAnswers] = useState<Record<string, string | string[] | Record<string, string>>>({})
+  const latestExamRef = useRef<{ activeExam: typeof activeExam; examAnswers: typeof examAnswers }>({ activeExam: null, examAnswers: {} })
+  const submitInFlight = useRef(false)
+  latestExamRef.current = { activeExam, examAnswers }
   const [practiceTitle, setPracticeTitle] = useState("")
   const [practiceText, setPracticeText] = useState("")
   const [practiceCourse, setPracticeCourse] = useState("")
@@ -392,6 +396,7 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
         announce(`The examination deadline had passed. Your saved answers were automatically marked: ${Number(result.data.percentage ?? result.data.score ?? 0).toFixed(1)}%.`)
         return
       }
+      submitInFlight.current = false
       setActiveExam(result.data)
       const restoredAnswers = result.data.answers || {}
       setExamAnswers(restoredAnswers)
@@ -427,7 +432,8 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
   }
 
   const submitExam = async () => {
-    if (!activeExam) return
+    if (!activeExam || submitInFlight.current) return
+    submitInFlight.current = true
     try {
       const result = await learningApi<{
         data?: { receiptCode?: string; score?: number; percentage?: number }
@@ -452,6 +458,7 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
           : `Exam submitted. Your released score is ${result.data.score}.`,
       )
     } catch (error) {
+      submitInFlight.current = false
       announce(
         error instanceof Error ? error.message : "Exam submission failed.",
       )
@@ -465,6 +472,21 @@ export function FarmerLearning({ role, announce, userId }: LearningProps) {
     const timer = window.setTimeout(() => void submitExam(), delay)
     return () => window.clearTimeout(timer)
   }, [activeExam?.id, activeExam?.deadlineAt, examAnswers])
+
+  useEffect(() => {
+    const attemptId = activeExam?.id
+    if (!attemptId || role !== "farmer") return
+    return () => {
+      const latest = latestExamRef.current
+      if (latest.activeExam?.id !== attemptId || submitInFlight.current) return
+      submitInFlight.current = true
+      const snapshot = latest.activeExam
+      void saveOfflineExam({ userId, attemptId, examId: attemptId, questions: snapshot.questions, deadlineAt: snapshot.deadlineAt, answers: latest.examAnswers, updatedAt: new Date().toISOString(), status: "submitted" }).catch(() => {}).then(async () => {
+        const result = await learningApi<{ queued?: boolean }>(`/attempts/${attemptId}/submit`, "POST", { answers: latest.examAnswers, offlineCapturedAt: new Date().toISOString() })
+        if (!result.queued) await deleteOfflineExam(attemptId)
+      }).catch(() => { submitInFlight.current = false })
+    }
+  }, [activeExam?.id, role, userId])
 
   useEffect(() => {
     if (!activeExam || role !== "farmer") return
