@@ -82,8 +82,10 @@ export const PortalRegister: React.FC<PortalRegisterProps> = ({
         position,
       }
       const identity = await firebaseRegister(email, password)
-      await exchangeFirebaseToken(identity.idToken, "register", profile)
+      // Send Firebase's verification link immediately after identity creation.
+      // Keep email delivery independent from subsequent Worker/D1 profile synchronization.
       await firebaseSendVerification(identity.idToken)
+      await exchangeFirebaseToken(identity.idToken, "register", profile)
       setLoading(false)
       setSubmitted(true)
     } catch (requestError) {
