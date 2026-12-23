@@ -82,7 +82,8 @@ export function CustomerBrowsePage() {
         subject: "Question about " + (p.title || "farm produce"),
       })
       const conversation = result.data || result.conversation || result
-      if (conversation?._id) navigate("/customer/messages?conversation=" + encodeURIComponent(conversation._id))
+      const conversationId = conversation?._id || conversation?.id
+      if (conversationId) navigate("/customer/messages?conversation=" + encodeURIComponent(conversationId))
       else navigate("/customer/messages")
     } catch (error: any) {
       announce(error.message || "Could not start a chat with this farmer.")
