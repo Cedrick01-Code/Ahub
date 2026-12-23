@@ -93,10 +93,9 @@ async function syncQueuedLearningRequests() {
         item.status = "failed"; item.error = error.message;
       } else {
         item.status = "sent"; delete item.error;
-        const match = item.method === "POST" && item.path.match(/^\\/attempts\\/([^/]+)\\/submit$/);
-        if (match) {
-          const tx = authDbTransactionDeleteExam(match[1]);
-          await tx;
+        const pathParts = String(item.path).split("/");
+        if (item.method === "POST" && pathParts[1] === "attempts" && pathParts[3] === "submit" && pathParts[2]) {
+          await authDbTransactionDeleteExam(pathParts[2]);
         }
       }
     } catch (error) {
