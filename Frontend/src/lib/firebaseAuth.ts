@@ -55,7 +55,7 @@ export async function firebaseSignIn(email: string, password: string) {
 }
 
 export async function firebaseSendVerification(idToken: string) {
-  return firebaseRequest<{ email: string }>("accounts:sendOobCode", { requestType: "VERIFY_EMAIL", idToken })
+  return firebaseRequest<{ email: string }>("accounts:sendOobCode", { requestType: "VERIFY_EMAIL", idToken, continueUrl: `${window.location.origin}/verify-email`, canHandleCodeInApp: false })
 }
 
 export async function firebaseResendVerification(email: string, password: string) {
