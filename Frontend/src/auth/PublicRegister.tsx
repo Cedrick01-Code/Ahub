@@ -2,7 +2,7 @@ import React, { useState } from "react"
 import { ArrowRight } from "lucide-react"
 import { Navbar } from "../components/Navbar"
 import { ChatbotWidget } from "../components/ChatbotWidget"
-import { exchangeFirebaseToken, firebaseRegister } from "../lib/firebaseAuth"
+import { exchangeFirebaseToken, firebaseRegister, firebaseSendVerification } from "../lib/firebaseAuth"
 import {
   getDistrictsWithProvince,
   getProvinceForDistrict,
@@ -60,8 +60,8 @@ export const PublicRegister: React.FC<PublicRegisterProps> = ({
         customerType: role === "customer" ? customerType : undefined,
       }
       const identity = await firebaseRegister(email, password)
-      // Email verification is temporarily paused; Firebase still validates credentials
-      // and the Worker creates the matching D1 account before the user signs in.
+      // Send Firebase's verification email before linking the identity to its AHub D1 profile.
+      await firebaseSendVerification(identity.idToken)
       await exchangeFirebaseToken(identity.idToken, "register", profile)
       setSubmitted(true)
     } catch (requestError) {
@@ -125,9 +125,9 @@ export const PublicRegister: React.FC<PublicRegisterProps> = ({
               <span className="public-register-success-mark" aria-hidden="true">
                 ✓
               </span>
-              <h3>Your account is ready.</h3>
+              <h3>Verify your email to continue.</h3>
               <p>
-                Your {role} account has been created. Email verification is temporarily paused, so you can sign in immediately using your email and password.
+                Your {role} account has been created. Open the verification link sent by Firebase, then sign in using your email and password.
               </p>
               <button
                 className="primary-button dark mt-5"

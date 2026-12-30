@@ -56,7 +56,12 @@ export function EmailAuthPage() {
       <h2>{verify ? "Email verification" : reset ? "Password reset" : path === "/resend-verification" ? "Resend verification email" : "Forgot password?"}</h2>
       {message && <div className="approval-notice-box" role="status">{message}</div>}
       {error && <div className="auth-error-banner" role="alert">{error}</div>}
-      {verify && !token ? <p className="auth-subtitle">The verification link is missing. Request another link from your registration email.</p> : (
+      {verify && !token ? (
+        <div className="space-y-4">
+          <p className="auth-subtitle">If you arrived here after completing the Firebase email-verification page, return to AHub and sign in. AHub will confirm your verified status with Firebase. If you did not complete that step, open the verification link in your email first.</p>
+          <button className="primary-button dark" type="button" onClick={() => navigate("/sign-in")}>Return to sign in →</button>
+        </div>
+      ) : (
         <form onSubmit={submit} className="space-y-4">
           {!verify && !reset && <label><span>Registered email address</span><input type="email" required value={email} onChange={e=>setEmail(e.target.value)} /></label>}
           {path === "/resend-verification" && <label><span>Password</span><input type="password" autoComplete="current-password" required value={currentPassword} onChange={e=>setCurrentPassword(e.target.value)} /></label>}

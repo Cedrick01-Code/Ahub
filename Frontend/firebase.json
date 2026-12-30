@@ -1,6 +1,5 @@
 {
   "hosting": {
-    "site": "ahub",
     "public": "dist",
     "ignore": [
       "firebase.json",
