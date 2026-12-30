@@ -16,6 +16,7 @@ const encoder = new TextEncoder();
 const now = () => new Date().toISOString();
 const id = () => crypto.randomUUID();
 const clean = value => typeof value === "string" ? value.trim() : "";
+export const isFirebaseEmailVerified = identity => identity?.emailVerified === true;
 const sha256 = async value => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value)))).map(x => x.toString(16).padStart(2, "0")).join("");
 const secret = env => {
   if (!env.JWT_SECRET || env.JWT_SECRET.length < 32) throw new Error("JWT_SECRET must contain at least 32 characters.");
@@ -169,7 +170,7 @@ export async function handleAuth(request, env, pathname) {
     // Require Firebase-verified email addresses for password and Google sign-in.
     // Google identities normally arrive verified; email/password users must complete the
     // Firebase verification link before the Worker issues an AHub session.
-    if (!identity.emailVerified) {
+    if (!isFirebaseEmailVerified(identity)) {
       return response({
         message: "Verify your email address using the link sent by Firebase before signing in.",
         verificationRequired: true
