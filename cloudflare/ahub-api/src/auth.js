@@ -166,8 +166,15 @@ export async function handleAuth(request, env, pathname) {
   if (method === "POST" && pathname === "/api/auth/firebase/login") {
     const body=await jsonBody(request);if(!body)return bad("A valid JSON request body is required.");
     let identity;try{identity=await verifyFirebaseIdentity(clean(body.idToken),env);}catch(error){return bad(error.message||"Firebase sign-in could not be verified.",401);}
-    // Temporary onboarding policy: email verification is not required for sign-in.
-    // Firebase ID tokens are still cryptographically verified and the D1 account must be active.
+    // Require Firebase-verified email addresses for password and Google sign-in.
+    // Google identities normally arrive verified; email/password users must complete the
+    // Firebase verification link before the Worker issues an AHub session.
+    if (!identity.emailVerified) {
+      return response({
+        message: "Verify your email address using the link sent by Firebase before signing in.",
+        verificationRequired: true
+      }, 403);
+    }
     const portal=clean(body.portal).toLowerCase();
     let user=await env.DB.prepare("SELECT * FROM users WHERE firebase_uid=? AND lower(email)=lower(?) AND portal=? LIMIT 1").bind(identity.uid,identity.email,portal).first();
     if(!user){
@@ -349,7 +356,7 @@ export async function handleAuth(request, env, pathname) {
   }
 
   if (method === "GET" && pathname === "/api/auth/email/status") {
-    return response({ configured: !!env.FIREBASE_PROJECT_ID, enabled: false, paused: true, provider: "paused", transactionalEmailProvider: "paused", mfaEnabled: false, emailVerificationRequired: false });
+    return response({ configured: !!env.FIREBASE_PROJECT_ID, enabled: !!env.FIREBASE_PROJECT_ID, paused: false, provider: "firebase", transactionalEmailProvider: "firebase-auth", mfaEnabled: false, emailVerificationRequired: true });
   }
 
   const suspendRoute = pathname.match(new RegExp("^/api/auth/users/([^/]+)/suspend$"));
