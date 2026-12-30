@@ -3489,6 +3489,7 @@ var encoder2 = new TextEncoder();
 var now = /* @__PURE__ */ __name(() => (/* @__PURE__ */ new Date()).toISOString(), "now");
 var id = /* @__PURE__ */ __name(() => crypto.randomUUID(), "id");
 var clean = /* @__PURE__ */ __name((value) => typeof value === "string" ? value.trim() : "", "clean");
+var isFirebaseEmailVerified = /* @__PURE__ */ __name((identity) => identity?.emailVerified === true, "isFirebaseEmailVerified");
 var sha256 = /* @__PURE__ */ __name(async (value) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder2.encode(value)))).map((x) => x.toString(16).padStart(2, "0")).join(""), "sha256");
 var secret = /* @__PURE__ */ __name((env) => {
   if (!env.JWT_SECRET || env.JWT_SECRET.length < 32) throw new Error("JWT_SECRET must contain at least 32 characters.");
@@ -3628,6 +3629,12 @@ async function handleAuth(request, env, pathname) {
       identity = await verifyFirebaseIdentity(clean(body.idToken), env);
     } catch (error) {
       return bad(error.message || "Firebase sign-in could not be verified.", 401);
+    }
+    if (!isFirebaseEmailVerified(identity)) {
+      return response({
+        message: "Verify your email address using the link sent by Firebase before signing in.",
+        verificationRequired: true
+      }, 403);
     }
     const portal = clean(body.portal).toLowerCase();
     let user = await env.DB.prepare("SELECT * FROM users WHERE firebase_uid=? AND lower(email)=lower(?) AND portal=? LIMIT 1").bind(identity.uid, identity.email, portal).first();
@@ -3806,7 +3813,7 @@ async function handleAuth(request, env, pathname) {
     return response({ message: "Signed out successfully." });
   }
   if (method === "GET" && pathname === "/api/auth/email/status") {
-    return response({ configured: !!env.FIREBASE_PROJECT_ID, enabled: false, paused: true, provider: "paused", transactionalEmailProvider: "paused", mfaEnabled: false, emailVerificationRequired: false });
+    return response({ configured: !!env.FIREBASE_PROJECT_ID, enabled: !!env.FIREBASE_PROJECT_ID, paused: false, provider: "firebase", transactionalEmailProvider: "firebase-auth", mfaEnabled: false, emailVerificationRequired: true });
   }
   const suspendRoute = pathname.match(new RegExp("^/api/auth/users/([^/]+)/suspend$"));
   if (method === "POST" && suspendRoute) {
@@ -6308,7 +6315,7 @@ var index_default = {
           workersAI: !!env.AI,
           weather: { openMeteoForecast: true, weatherApiAgriculture: !!env.WEATHERAPI_KEY, weatherApiHistory: !!env.WEATHERAPI_KEY },
           emailMfa: false,
-          emailVerification: false,
+          emailVerification: !!env.FIREBASE_PROJECT_ID,
           resendTransactionalEmail: env.EMAILS_ENABLED === "true" && !!(env.RESEND_API_KEY && env.EMAIL_FROM),
           translation: !!env.GOOGLE_TRANSLATE_API_KEY,
           mediaStorage: "inline-d1-limited-size"

@@ -1,1 +1,1 @@
-This folder contains the built output assets for the worker "ahub-api" generated at 2026-12-23T14:54:14.320Z.
+This folder contains the built output assets for the worker "ahub-api" generated at 2026-12-30T09:30:13.569Z.
